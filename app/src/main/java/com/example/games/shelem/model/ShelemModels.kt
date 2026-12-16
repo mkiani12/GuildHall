@@ -256,6 +256,7 @@ data class ShelemRules(
     val fivePlayerPartnerEnabled: Boolean = true,
     val freezeRuleEnabled: Boolean = false,
     val scoreSpreadWinEnabled: Boolean = false,
+    val contractOnlyScoringEnabled: Boolean = false,
     /** Lobby-configured opening bid for 3P and 5P tables; ignored at 4P. */
     val startingBid: Int = MINIMUM_BID,
     val bidStep: Int = DEFAULT_BID_STEP,
@@ -484,16 +485,38 @@ data class ShelemPlayer(
 
     /**
      * Hand sorted cleanly for display: Specials (Barcode -> Red Joker -> Black Joker)
-     * first, then alternating black/red suits (Spades, Hearts, Clubs, Diamonds) with
-     * each suit ordered Ace down to 2.
+     * first when Hokm is not yet set, then alternating black/red suits (Spades,
+     * Hearts, Clubs, Diamonds) with each suit ordered Ace down to 2.
      */
     val sortedHand: List<ShelemCard>
-        get() = hand.sortedWith(
-            compareByDescending<ShelemCard> { it.isSpecial }
+        get() = sortedHandForTrump(trumpSuit = null)
+
+    /**
+     * Hand sorted for active play once [trumpSuit] is known:
+     * - Before Hokm (`trumpSuit == null`): Specials first, then ♠ ♥ ♣ ♦.
+     * - After Hokm (`trumpSuit != null`): Preserves natural alternating suit order
+     *   (♠ ♥ ♣ ♦) and moves Jokers & Barcode immediately beside the Hokm suit
+     *   (ahead of Hokm Ace) so the full trump power block sits together.
+     */
+    fun sortedHandForTrump(trumpSuit: ShelemSuit?): List<ShelemCard> {
+        if (trumpSuit == null) {
+            return hand.sortedWith(
+                compareByDescending<ShelemCard> { it.isSpecial }
+                    .thenByDescending { it.specialStrength }
+                    .thenBy { suitVisualOrder(it.suit) }
+                    .thenByDescending { it.normalStrength },
+            )
+        }
+        val trumpOrder = suitVisualOrder(trumpSuit)
+        return hand.sortedWith(
+            compareBy<ShelemCard> { card ->
+                if (card.isSpecial) trumpOrder else suitVisualOrder(card.suit)
+            }
+                .thenByDescending { it.isSpecial }
                 .thenByDescending { it.specialStrength }
-                .thenBy { suitVisualOrder(it.suit) }
                 .thenByDescending { it.normalStrength },
         )
+    }
 
     private fun suitVisualOrder(suit: ShelemSuit?): Int = when (suit) {
         ShelemSuit.SPADES -> 0
@@ -612,6 +635,8 @@ data class ShelemRoundSummary(
     val frozenBlockedTeam: Int? = null,
     val frozenBlockedSeats: Set<Int> = emptySet(),
     val endedByScoreSpread: Boolean = false,
+    val sweptAllPoints: Boolean = false,
+    val contractOnlyCapped: Boolean = false,
 )
 
 enum class ShelemLogKind {

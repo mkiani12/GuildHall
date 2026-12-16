@@ -175,6 +175,8 @@ fun OnlineLoungeScreen(
     onSetShelemFreezeRule: (Boolean) -> Unit = {},
     shelemScoreSpreadWinEnabled: Boolean = false,
     onSetShelemScoreSpreadWin: (Boolean) -> Unit = {},
+    shelemContractOnlyScoringEnabled: Boolean = false,
+    onSetShelemContractOnlyScoring: (Boolean) -> Unit = {},
     shelemTableTheme: com.example.games.shelem.ui.theme.ShelemTableTheme = com.example.games.shelem.ui.theme.ShelemTableTheme.PERSIAN_EMERALD,
     onSelectShelemTableTheme: (com.example.games.shelem.ui.theme.ShelemTableTheme) -> Unit = {},
     hokmTargetScore: Int = com.example.games.hokm.model.HokmRules.DEFAULT_TARGET_SCORE,
@@ -439,6 +441,8 @@ fun OnlineLoungeScreen(
                             onSetShelemFreezeRule = onSetShelemFreezeRule,
                             shelemScoreSpreadWinEnabled = shelemScoreSpreadWinEnabled,
                             onSetShelemScoreSpreadWin = onSetShelemScoreSpreadWin,
+                            shelemContractOnlyScoringEnabled = shelemContractOnlyScoringEnabled,
+                            onSetShelemContractOnlyScoring = onSetShelemContractOnlyScoring,
                             shelemTableTheme = shelemTableTheme,
                             onSelectShelemTableTheme = onSelectShelemTableTheme,
                             hokmTargetScore = hokmTargetScore,
@@ -954,6 +958,8 @@ private fun OnlineWaitingRoomCard(
     onSetShelemFreezeRule: (Boolean) -> Unit,
     shelemScoreSpreadWinEnabled: Boolean,
     onSetShelemScoreSpreadWin: (Boolean) -> Unit,
+    shelemContractOnlyScoringEnabled: Boolean,
+    onSetShelemContractOnlyScoring: (Boolean) -> Unit,
     shelemTableTheme: com.example.games.shelem.ui.theme.ShelemTableTheme,
     onSelectShelemTableTheme: (com.example.games.shelem.ui.theme.ShelemTableTheme) -> Unit,
     hokmTargetScore: Int,
@@ -1416,6 +1422,20 @@ private fun OnlineWaitingRoomCard(
                             Switch(
                                 checked = shelemScoreSpreadWinEnabled,
                                 onCheckedChange = onSetShelemScoreSpreadWin,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = if (strings.isPersian) "امتیاز فقط به اندازه تعهد" else "Contract-Only Scoring",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            Switch(
+                                checked = shelemContractOnlyScoringEnabled,
+                                onCheckedChange = onSetShelemContractOnlyScoring,
                             )
                         }
                         Text(

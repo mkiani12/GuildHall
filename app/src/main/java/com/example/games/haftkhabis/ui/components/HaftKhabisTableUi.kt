@@ -56,7 +56,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -91,12 +93,17 @@ import com.example.games.haftkhabis.model.HaftKhabisPlayer
 import com.example.games.haftkhabis.model.HaftKhabisSuit
 import com.example.games.haftkhabis.ui.HaftKhabisStringBundle
 import com.example.games.haftkhabis.viewmodel.HaftKhabisDramaticCue
+import com.example.games.shelem.ui.components.CARD_THROW_DURATION_MS
+import com.example.games.shelem.ui.components.DECK_DRAW_DURATION_MS
 import com.example.games.shelem.ui.components.HumanCardThrowEasing
 import com.example.games.shelem.ui.components.PlacedOpponentEdgeFan
+import com.example.games.shelem.ui.components.ShelemCardBack
 import com.example.games.shelem.ui.components.ShelemPlayingCard
 import com.example.games.shelem.ui.components.computeCompactEdgeTableGeometry
 import com.example.games.shelem.ui.components.computeCurvedTossPose
+import com.example.games.shelem.ui.components.computeDeckDrawPose
 import com.example.games.shelem.ui.theme.ShelemDeckSkin
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -501,16 +508,22 @@ fun HaftKhabisRoundTableStage(
         )
 
         val topCard = state.topDiscard
+        val previousDiscardCard = state.discardPile.getOrNull(state.discardPile.size - 2)
         val stackDepthLayers = (state.discardPile.size - 1).coerceIn(0, 2)
 
         // 2a. Interactive Face-Down Draw Stock Pile
-        val stockPulse = rememberInfiniteTransition(label = "hk_stock_pulse")
-        val stockScale by stockPulse.animateFloat(
-            initialValue = 1f,
-            targetValue = if (canDrawFromStock) 1.04f else 1f,
-            animationSpec = infiniteRepeatable(tween(760), RepeatMode.Reverse),
-            label = "hk_stock_scale",
-        )
+        val stockScale = if (canDrawFromStock) {
+            val stockPulse = rememberInfiniteTransition(label = "hk_stock_pulse")
+            val animated by stockPulse.animateFloat(
+                initialValue = 1f,
+                targetValue = 1.04f,
+                animationSpec = infiniteRepeatable(tween(760), RepeatMode.Reverse),
+                label = "hk_stock_scale",
+            )
+            animated
+        } else {
+            1f
+        }
         val penaltyActive = state.pendingDrawPenalty > 0
 
         Box(
@@ -600,7 +613,30 @@ fun HaftKhabisRoundTableStage(
             }
         }
 
-        // 2c. Top Discard Card: Human-like curved Bézier toss from the exact throwing player's edge hand!
+        // 2b-ii. Previous discard card seated cleanly beneath the incoming thrown card
+        if (previousDiscardCard != null) {
+            Box(
+                modifier = Modifier
+                    .zIndex(20f)
+                    .graphicsLayer {
+                        translationX = discardCenter.x - cardWPx / 2f
+                        translationY = discardCenter.y - cardHPx / 2f
+                        rotationZ = if ((state.discardPile.size % 2) == 0) -2.4f else 2.4f
+                    },
+            ) {
+                ShelemPlayingCard(
+                    card = previousDiscardCard.toRenderCard(),
+                    deckSkin = deckSkin,
+                    isPersian = strings.isPersian,
+                    width = fittedCardW,
+                    height = fittedCardH,
+                    isHighlighted = false,
+                    compact = isCompact,
+                )
+            }
+        }
+
+        // 2c. Top Discard Card: Snappy 3D-tilted curved Bézier toss from the exact throwing player's edge hand
         if (topCard != null) {
             val throwerSeat = state.lastPlayedBySeat
             val throwStart = throwerSeat?.let { seatAnchors[it] } ?: Offset(discardCenter.x, discardCenter.y + 42f)
@@ -611,7 +647,7 @@ fun HaftKhabisRoundTableStage(
                 LaunchedEffect(topCard.id, state.discardPile.size) {
                     anim.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 290, easing = HumanCardThrowEasing),
+                        animationSpec = tween(durationMillis = CARD_THROW_DURATION_MS, easing = HumanCardThrowEasing),
                     )
                 }
                 val halfW = cardWPx / 2f
@@ -635,6 +671,8 @@ fun HaftKhabisRoundTableStage(
                             scaleX = pose.scale
                             scaleY = pose.scale
                             rotationZ = pose.rotationDeg
+                            rotationX = pose.rotationXDeg
+                            cameraDistance = 14f * this.density
                             alpha = pose.alpha
                         }
                         .testTag("haft_khabis_top_discard_card"),
@@ -651,6 +689,16 @@ fun HaftKhabisRoundTableStage(
                 }
             }
         }
+
+        // 2d. Silky normal stock-draw card flight (when a player draws from stock outside penalty FX)
+        HaftKhabisNormalDrawFlightOverlay(
+            state = state,
+            seatAnchors = seatAnchors,
+            stockCenter = stockCenter,
+            deckSkin = deckSkin,
+            compact = isCompact,
+            modifier = Modifier.zIndex(29f),
+        )
 
         // 3. Bold Penalty Animations, Shockwaves & Flying Penalty Cards
         HaftKhabisPenaltyFxOverlay(
@@ -690,13 +738,19 @@ private fun HaftKhabisSeatMedallion(
     compact: Boolean,
     verticalSideLayout: Boolean,
 ) {
-    val pulseTransition = rememberInfiniteTransition(label = "hk_seat_pulse")
-    val pulseAlpha by pulseTransition.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(760), RepeatMode.Reverse),
-        label = "hk_seat_alpha",
-    )
+    val shouldPulse = isActiveTurn || player.takKartVulnerable
+    val pulseAlpha = if (shouldPulse) {
+        val pulseTransition = rememberInfiniteTransition(label = "hk_seat_pulse_${player.seat}")
+        val animated by pulseTransition.animateFloat(
+            initialValue = 0.55f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(760), RepeatMode.Reverse),
+            label = "hk_seat_alpha_${player.seat}",
+        )
+        animated
+    } else {
+        1f
+    }
 
     val borderColor = when {
         player.takKartVulnerable -> HaftKhabisPalette.TakKartCatchAccent.copy(alpha = pulseAlpha)
@@ -1372,3 +1426,114 @@ fun HaftKhabisFloatingActionDock(
         }
     }
 }
+
+private data class HaftKhabisDrawFlight(
+    val id: Long,
+    val seat: Int,
+    val count: Int,
+)
+
+@Composable
+private fun HaftKhabisNormalDrawFlightOverlay(
+    state: HaftKhabisMatchState,
+    seatAnchors: Map<Int, Offset>,
+    stockCenter: Offset,
+    deckSkin: ShelemDeckSkin,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    var prevHandSizes by remember(state.sessionId, state.roundNumber) {
+        mutableStateOf(state.players.associate { it.seat to it.hand.size })
+    }
+    var activeFlight by remember(state.sessionId, state.roundNumber) {
+        mutableStateOf<HaftKhabisDrawFlight?>(null)
+    }
+
+    val handSignature = state.players.map { it.hand.size }
+    LaunchedEffect(state.stateVersion, handSignature) {
+        val penaltyAlreadyAnimates = state.lastEvent.kind == HaftKhabisEventKind.SEVEN_PENALTY_DRAWN ||
+            state.lastEvent.kind == HaftKhabisEventKind.TWO_TARGETED ||
+            state.lastEvent.kind == HaftKhabisEventKind.TAK_KART_CAUGHT
+        if (!penaltyAlreadyAnimates && state.phase == HaftKhabisPhase.PLAYING) {
+            val grower = state.players.firstOrNull { player ->
+                val prev = prevHandSizes[player.seat] ?: player.hand.size
+                prev > 0 && player.hand.size > prev
+            }
+            if (grower != null) {
+                val delta = (grower.hand.size - (prevHandSizes[grower.seat] ?: grower.hand.size)).coerceIn(1, 4)
+                activeFlight = HaftKhabisDrawFlight(
+                    id = state.stateVersion,
+                    seat = grower.seat,
+                    count = delta,
+                )
+            }
+        }
+        prevHandSizes = state.players.associate { it.seat to it.hand.size }
+    }
+
+    val flight = activeFlight ?: return
+    val targetAnchor = seatAnchors[flight.seat] ?: return
+
+    LaunchedEffect(flight.id) {
+        delay(DECK_DRAW_DURATION_MS + (flight.count - 1) * 40L + 60L)
+        if (activeFlight?.id == flight.id) {
+            activeFlight = null
+        }
+    }
+
+    val flyCardW = if (compact) 26.dp else 32.dp
+    val flyCardH = if (compact) 38.dp else 46.dp
+    val halfFlyW = with(density) { flyCardW.toPx() } / 2f
+    val halfFlyH = with(density) { flyCardH.toPx() } / 2f
+
+    Box(modifier = modifier.fillMaxSize()) {
+        for (idx in 0 until flight.count) {
+            key("hk_draw_${flight.id}_$idx") {
+                val progress = remember { Animatable(0f) }
+                LaunchedEffect(flight.id, idx) {
+                    delay(idx * 40L)
+                    progress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = DECK_DRAW_DURATION_MS, easing = HumanCardThrowEasing),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .zIndex(30f + idx)
+                        .graphicsLayer {
+                            val p = progress.value
+                            if (p <= 0.005f || p >= 0.995f) {
+                                alpha = 0f
+                            } else {
+                                val pose = computeDeckDrawPose(
+                                    stockX = stockCenter.x,
+                                    stockY = stockCenter.y,
+                                    targetX = targetAnchor.x,
+                                    targetY = targetAnchor.y,
+                                    progress = p,
+                                    fanIndex = idx,
+                                )
+                                translationX = pose.x - halfFlyW
+                                translationY = pose.y - halfFlyH
+                                scaleX = pose.scale
+                                scaleY = pose.scale
+                                rotationZ = pose.rotationDeg
+                                rotationX = pose.rotationXDeg
+                                cameraDistance = 14f * this.density
+                                alpha = pose.alpha
+                            }
+                        }
+                        .testTag("haft_khabis_draw_flight_card_$idx"),
+                ) {
+                    ShelemCardBack(
+                        deckSkin = deckSkin,
+                        width = flyCardW,
+                        height = flyCardH,
+                    )
+                }
+            }
+        }
+    }
+}
+

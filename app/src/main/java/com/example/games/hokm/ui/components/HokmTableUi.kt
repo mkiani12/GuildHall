@@ -94,11 +94,14 @@ import com.example.games.hokm.model.HokmTrumpMode
 import com.example.games.hokm.ui.HokmStringBundle
 import com.example.games.hokm.viewmodel.HokmDramaticCue
 import com.example.games.hokm.viewmodel.HokmDramaticCueKind
+import com.example.games.shelem.ui.components.CARD_THROW_DURATION_MS
 import com.example.games.shelem.ui.components.CompactEdgeSeatPoint
 import com.example.games.shelem.ui.components.HumanCardSweepEasing
 import com.example.games.shelem.ui.components.HumanCardThrowEasing
 import com.example.games.shelem.ui.components.PlacedOpponentEdgeFan
 import com.example.games.shelem.ui.components.ShelemPlayingCard
+import com.example.games.shelem.ui.components.TRICK_SWEEP_DURATION_MS
+import com.example.games.shelem.ui.components.TRICK_SWEEP_STAGGER_MS
 import com.example.games.shelem.ui.components.computeCompactEdgeTableGeometry
 import com.example.games.shelem.ui.components.computeCurvedSweepPose
 import com.example.games.shelem.ui.components.computeCurvedTossPose
@@ -718,20 +721,22 @@ private fun HokmThrownTrickCard(
     val throwProgress = remember { Animatable(0f) }
     val sweepProgress = remember { Animatable(0f) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(play.card.id) {
         throwProgress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 290, easing = HumanCardThrowEasing),
+            animationSpec = tween(durationMillis = CARD_THROW_DURATION_MS, easing = HumanCardThrowEasing),
         )
     }
 
     LaunchedEffect(sweepActive) {
         if (sweepActive) {
-            delay(playOrder * 28L)
+            delay(playOrder * TRICK_SWEEP_STAGGER_MS)
             sweepProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 300, easing = HumanCardSweepEasing),
+                animationSpec = tween(durationMillis = TRICK_SWEEP_DURATION_MS, easing = HumanCardSweepEasing),
             )
+        } else {
+            sweepProgress.snapTo(0f)
         }
     }
 
@@ -775,6 +780,8 @@ private fun HokmThrownTrickCard(
                 scaleX = pose.scale
                 scaleY = pose.scale
                 rotationZ = pose.rotationDeg
+                rotationX = pose.rotationXDeg
+                cameraDistance = 14f * density
                 alpha = pose.alpha
             }
             .testTag("hokm_trick_card_seat_${play.seat}"),

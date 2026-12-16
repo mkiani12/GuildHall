@@ -553,11 +553,7 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
 
         botTurnJob?.cancel()
         botTurnJob = viewModelScope.launch {
-            val delayMs = when {
-                state.phase == HaftKhabisPhase.CHOOSE_SUIT || state.phase == HaftKhabisPhase.CHOOSE_TARGET -> 520L
-                state.bonusPlayActive || state.drawnPlayableCardId != null -> 480L
-                else -> 620L + Random.nextLong(0, 220)
-            }
+            val delayMs = computeHumanBotDelayMs(state, seat)
             delay(delayMs)
             val latest = _uiState.value.matchState ?: return@launch
             if (actionableBotSeat(latest) != seat) return@launch
@@ -1315,5 +1311,83 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
 
     companion object {
         private const val KEY_DECK = "deck_skin"
+        private const val MAX_BOT_TURN_DELAY_MS = 2_100L
+
+        /**
+         * Human-paced bot turn delay that varies naturally with hand complexity, follow-up actions,
+         * and recent tabletop special-card animations so players can easily follow every move.
+         */
+        internal fun computeHumanBotDelayMs(
+            state: HaftKhabisMatchState,
+            seat: Int,
+            rng: Random = Random.Default,
+        ): Long {
+            val eventSettleMs = when (state.lastEvent.kind) {
+                HaftKhabisEventKind.SEVEN_PENALTY_DRAWN,
+                HaftKhabisEventKind.TWO_TARGETED,
+                HaftKhabisEventKind.TAK_KART_CAUGHT,
+                -> 420L
+
+                HaftKhabisEventKind.SEVEN_STACKED,
+                HaftKhabisEventKind.ACE_SKIPPED,
+                HaftKhabisEventKind.TEN_REVERSED,
+                HaftKhabisEventKind.JACK_SUIT_CHANGED,
+                HaftKhabisEventKind.STOCK_RESHUFFLED,
+                -> 260L
+
+                else -> 0L
+            }
+
+            val baseThinkMs = when {
+                state.phase == HaftKhabisPhase.CHOOSE_SUIT ||
+                    state.phase == HaftKhabisPhase.CHOOSE_TARGET -> {
+                    900L + rng.nextLong(0, 420)
+                }
+
+                state.lastEvent.kind == HaftKhabisEventKind.TAK_KART_DECLARED &&
+                    state.lastEvent.actorSeat == seat -> {
+                    // Crisp follow-up after announcing Tak-Kart before laying the card down
+                    560L + rng.nextLong(0, 220)
+                }
+
+                state.drawnPlayableCardId != null -> {
+                    // Wait for drawn card arrival and inspect whether to play or keep it
+                    880L + rng.nextLong(0, 340)
+                }
+
+                state.bonusPlayActive -> {
+                    // Confident but readable follow-up play after an 8
+                    820L + rng.nextLong(0, 320)
+                }
+
+                state.pendingDrawPenalty > 0 -> {
+                    // Reacting to an Evil 7 stack (checking for a counter-7 or drawing)
+                    1_020L + rng.nextLong(0, 420)
+                }
+
+                else -> {
+                    val handSize = state.playerAt(seat)?.hand?.size ?: 0
+                    val legalCount = HaftKhabisEngine.legalCards(state, seat).size
+                    when {
+                        legalCount == 0 -> {
+                            // Scanning hand before realizing no card fits and drawing from stock
+                            980L + rng.nextLong(0, 420)
+                        }
+                        legalCount == 1 || handSize <= 2 -> {
+                            // Clear or endgame play
+                            880L + rng.nextLong(0, 340)
+                        }
+                        else -> {
+                            // Weighing multiple playable cards in hand, with occasional brief hesitation
+                            val handScanMs = handSize.coerceAtMost(8) * 25L
+                            val hesitationMs = if (rng.nextFloat() < 0.16f) rng.nextLong(240, 420) else 0L
+                            1_080L + rng.nextLong(0, 460) + handScanMs + hesitationMs
+                        }
+                    }
+                }
+            }
+
+            return (baseThinkMs + eventSettleMs).coerceAtMost(MAX_BOT_TURN_DELAY_MS)
+        }
     }
 }

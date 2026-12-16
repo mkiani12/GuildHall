@@ -830,9 +830,9 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
             )
         }
         trickHoldJob = viewModelScope.launch {
-            delay(1_150L)
+            delay(780L)
             _uiState.update { it.copy(trickSweepActive = true) }
-            delay(380L)
+            delay(370L)
             _uiState.update { current ->
                 current.copy(
                     heldCompletedTrick = null,

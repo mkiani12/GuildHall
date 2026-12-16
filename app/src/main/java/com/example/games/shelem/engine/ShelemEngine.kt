@@ -187,14 +187,14 @@ object ShelemEngine {
         if (bidding.currentSeat != seat) {
             return reject(state, "It is not your turn to bid.", "نوبت پیشنهاد شما نیست.")
         }
-        if (bidding.hasPassed(seat)) {
-            return reject(state, "You have already passed.", "شما قبلاً پاس کرده‌اید.")
-        }
         val player = state.playerAt(seat) ?: return reject(
             state,
             "Unknown seat.",
             "صندلی نامعتبر.",
         )
+        if (bidding.hasPassed(seat) || player.hasPassed) {
+            return reject(state, "You have already passed.", "شما قبلاً پاس کرده‌اید.")
+        }
         if (amount <= bidding.highestBid) {
             return reject(
                 state,
@@ -288,7 +288,7 @@ object ShelemEngine {
         if (bidding.currentSeat != seat) {
             return reject(state, "It is not your turn to bid.", "نوبت پیشنهاد شما نیست.")
         }
-        if (bidding.hasPassed(seat)) {
+        if (bidding.hasPassed(seat) || state.playerAt(seat)?.hasPassed == true) {
             return reject(state, "You have already passed.", "شما قبلاً پاس کرده‌اید.")
         }
         if (bidding.highestBid > 0 && bidding.highestBidderSeat == seat) {
@@ -324,17 +324,14 @@ object ShelemEngine {
         }
 
         val highestBidder = bidding.highestBidderSeat
-        val stillActive = state.players.filter { p ->
-            p.seat !in passed && (highestBidder == null || p.seat == highestBidder || bidding.highestBid == 0)
-        }
-        // The current highest bidder is allowed to win when everyone else passes.
-        if (bidding.highestBid > 0) {
+        // The current highest bidder wins immediately once every other seat has passed.
+        if (bidding.highestBid > 0 && highestBidder != null) {
             val others = state.players.filter { it.seat != highestBidder }
             if (others.all { it.seat in passed }) {
                 val biddingDone = bidding.copy(
                     passedSeats = passed,
                     bids = entries,
-                    currentSeat = highestBidder ?: seat,
+                    currentSeat = highestBidder,
                 )
                 return finishBidding(
                     logged.copy(bidding = biddingDone),
@@ -343,31 +340,31 @@ object ShelemEngine {
             }
         }
 
-        if (bidding.highestBid == 0 && stillActive.size <= 1) {
+        val updatedBidding = bidding.copy(passedSeats = passed, bids = entries)
+        val nextSeat = nextActiveBidder(
+            state = logged,
+            bidding = updatedBidding,
+            fromSeat = seat,
+        )
+        if (nextSeat == null) {
+            if (bidding.highestBid > 0 && highestBidder != null) {
+                return finishBidding(
+                    logged.copy(bidding = updatedBidding.copy(currentSeat = highestBidder)),
+                    nowEpochMs,
+                )
+            }
             return ShelemMoveResult.accepted(
                 redeal(
-                    logged.copy(bidding = bidding.copy(passedSeats = passed, bids = entries)),
+                    logged.copy(bidding = updatedBidding),
                     nowEpochMs,
                     Random.Default,
                 ).state,
             )
         }
-
-        val nextSeat = nextActiveBidder(
-            state = logged,
-            bidding = bidding.copy(passedSeats = passed, bids = entries),
-            fromSeat = seat,
-        ) ?: highestBidder ?: return ShelemMoveResult.accepted(
-            redeal(
-                logged.copy(bidding = bidding.copy(passedSeats = passed, bids = entries)),
-                nowEpochMs,
-                Random.Default,
-            ).state,
-        )
         return ShelemMoveResult.accepted(
             bump(
                 logged.copy(
-                    bidding = bidding.copy(passedSeats = passed, bids = entries, currentSeat = nextSeat),
+                    bidding = updatedBidding.copy(currentSeat = nextSeat),
                     currentSeat = nextSeat,
                 ),
                 nowEpochMs,
@@ -1048,7 +1045,9 @@ object ShelemEngine {
     }
 
     fun canAct(state: ShelemMatchState, seat: Int): Boolean = when (state.phase) {
-        ShelemPhase.BIDDING -> state.bidding?.currentSeat == seat
+        ShelemPhase.BIDDING -> state.bidding?.currentSeat == seat &&
+            state.bidding.hasPassed(seat) != true &&
+            state.playerAt(seat)?.hasPassed != true
         ShelemPhase.PARTNER_SELECTION -> state.declarerSeat == seat
         ShelemPhase.PARTNER_RESPONSE -> state.partnerState?.pendingCandidateSeat == seat
         ShelemPhase.WIDOW_DISCARD,
@@ -1368,26 +1367,39 @@ object ShelemEngine {
         }
         val teamEarned = (0..1).map { team -> teamCardPoints[team] + teamTricks[team] * 5 }
         val bid = state.bidding?.highestBid ?: 0
-        val contractMade = teamEarned[declaringTeam] >= bid
-        val slam = bid == rules.slamBid
+        val declaringEarned = teamEarned[declaringTeam]
+        val defendingEarned = teamEarned[defendingTeam]
+        val contractMade = declaringEarned >= bid
+        val bidSlam = bid > 0 && bid == rules.slamBid
+        val sweptAllPoints = declaringEarned >= rules.totalPoints && defendingEarned == 0
         val individual = state.rules.playerCount == ShelemPlayerCount.THREE ||
             state.rules.playerCount == ShelemPlayerCount.FIVE
         val declaringSeatCount = state.players.count { it.teamId == declaringTeam }
         // Optional Double Penalty: defenders collected strictly more than half the table.
-        // It only doubles a PARTNERED declaring side (5P partner). A 3P declarer and a 5P
-        // solo declarer have no partner to double, so they take the simple penalty only.
-        val doubleNegative = doubleNegativeApplies(state, contractMade, teamEarned[defendingTeam])
-        val basePenalty = if (slam) bid * 2 else bid
-        val declaringSeatDelta = individualDeclaringSeatDelta(bid, slam, contractMade, doubleNegative)
+        // It only doubles a PARTNERED declaring side (4P teams or 5P partner). A 3P declarer
+        // and a 5P solo declarer have no partner to double, so they take the simple penalty only.
+        val doubleNegative = doubleNegativeApplies(state, contractMade, defendingEarned)
+        val declaringDelta = declaringSideDelta(
+            bid = bid,
+            earned = declaringEarned,
+            totalPoints = rules.totalPoints,
+            bidSlam = bidSlam,
+            sweptAllPoints = sweptAllPoints,
+            contractOnlyScoringEnabled = rules.contractOnlyScoringEnabled,
+            contractMade = contractMade,
+            doubleNegative = doubleNegative,
+        )
+        val contractOnlyCapped = contractMade &&
+            rules.contractOnlyScoringEnabled &&
+            !bidSlam &&
+            ((!sweptAllPoints && declaringEarned > bid) || (sweptAllPoints && bid < rules.totalPoints))
 
         val deltas = MutableList(2) { 0 }
-        deltas[defendingTeam] = teamEarned[defendingTeam]
+        deltas[defendingTeam] = defendingEarned
         deltas[declaringTeam] = if (individual) {
-            declaringSeatDelta * declaringSeatCount
-        } else if (contractMade) {
-            if (slam) teamEarned[declaringTeam] * 2 else teamEarned[declaringTeam]
+            declaringDelta * declaringSeatCount
         } else {
-            -basePenalty * if (doubleNegative) 2 else 1
+            declaringDelta
         }
 
         var frozenBlockedTeam: Int? = null
@@ -1408,7 +1420,7 @@ object ShelemEngine {
             List(state.seatCount) { 0 }
         }
         val rawSeatDeltas = if (individual) {
-            allocateSeatDeltas(state, declaringSeatDelta, declaringTeam)
+            allocateSeatDeltas(state, declaringDelta, declaringTeam)
         } else {
             state.players.map { player -> deltas.getOrElse(player.teamId) { 0 } }
         }
@@ -1481,7 +1493,7 @@ object ShelemEngine {
             teamEarnedPoints = teamEarned,
             teamScoreDelta = deltas,
             contractMade = contractMade,
-            slam = slam,
+            slam = bidSlam,
             doubleNegative = doubleNegative,
             cumulativeScores = cumulative,
             seatScoreDeltas = seatDeltas,
@@ -1489,6 +1501,8 @@ object ShelemEngine {
             frozenBlockedTeam = frozenBlockedTeam,
             frozenBlockedSeats = frozenBlockedSeats,
             endedByScoreSpread = endedByScoreSpread,
+            sweptAllPoints = sweptAllPoints,
+            contractOnlyCapped = contractOnlyCapped,
         )
         val phaseFinished = winnerTeam != null || winnerSeat != null
         val nextPhase = if (phaseFinished) ShelemPhase.MATCH_OVER else ShelemPhase.HAND_SCORING
@@ -1556,22 +1570,63 @@ object ShelemEngine {
     }
 
     /**
-     * The score one declaring seat receives in a 3P/5P individual hand.
-     *
-     * A made contract pays exactly the bid to the declarer and, in 5P, independently to
-     * the partner as well. It is never the earned points and never split. A failed
-     * contract is -bid, doubled to -2x bid only for a partnered double negative.
+     * Unified declaring-side score delta across 3P, 4P, and 5P tables:
+     *  - Bid Shelem (`bid == totalPoints`):
+     *      - Made: `+3 × totalPoints` (triple! e.g. +600 with Jokers).
+     *      - Failed: `-1 × totalPoints` normally (e.g. -200), or `-2 × totalPoints` (-400)
+     *        when Double Negative triggers.
+     *  - Unbid Shelem sweep (normal bid, declaring side captures all table points):
+     *      - Contract-Only ON: `+2 × bid` (e.g. bid 145 -> +290).
+     *      - Contract-Only OFF: `+2 × totalPoints` (e.g. Jokers -> +400).
+     *  - Normal made contract (not a sweep):
+     *      - Contract-Only ON: `+bid`.
+     *      - Contract-Only OFF: `+earned`.
+     *  - Normal failed contract: `-bid` (or `-2 × bid` on Double Negative).
+     */
+    internal fun declaringSideDelta(
+        bid: Int,
+        earned: Int,
+        totalPoints: Int,
+        bidSlam: Boolean,
+        sweptAllPoints: Boolean,
+        contractOnlyScoringEnabled: Boolean,
+        contractMade: Boolean,
+        doubleNegative: Boolean,
+    ): Int {
+        if (contractMade) {
+            return when {
+                bidSlam -> totalPoints * 3
+                sweptAllPoints -> if (contractOnlyScoringEnabled) bid * 2 else totalPoints * 2
+                contractOnlyScoringEnabled -> bid
+                else -> earned
+            }
+        }
+        val basePenalty = if (bidSlam) totalPoints else bid
+        return -basePenalty * if (doubleNegative) 2 else 1
+    }
+
+    /**
+     * Legacy convenience wrapper for tests checking individual declaring-seat deltas.
      */
     internal fun individualDeclaringSeatDelta(
         bid: Int,
         slam: Boolean,
         contractMade: Boolean,
         doubleNegative: Boolean,
-    ): Int {
-        if (contractMade) return bid
-        val basePenalty = if (slam) bid * 2 else bid
-        return -basePenalty * if (doubleNegative) 2 else 1
-    }
+        earned: Int = bid,
+        totalPoints: Int = if (slam) bid else maxOf(bid, earned),
+        sweptAllPoints: Boolean = slam && contractMade,
+        contractOnlyScoringEnabled: Boolean = false,
+    ): Int = declaringSideDelta(
+        bid = bid,
+        earned = earned,
+        totalPoints = totalPoints,
+        bidSlam = slam,
+        sweptAllPoints = sweptAllPoints,
+        contractOnlyScoringEnabled = contractOnlyScoringEnabled,
+        contractMade = contractMade,
+        doubleNegative = doubleNegative,
+    )
 
     internal fun allocateSeatDeltas(
         state: ShelemMatchState,
@@ -1614,19 +1669,18 @@ object ShelemEngine {
         fromSeat: Int,
     ): Int? {
         val highest = bidding.highestBidderSeat
-        val highestPassed = highest == null || highest in bidding.passedSeats
-        val contenders = state.players.filter { seat ->
-            seat.seat !in bidding.passedSeats &&
-                (!highestPassed || seat.seat != highest)
+        val activeSeats = state.players.filter { player ->
+            player.seat !in bidding.passedSeats && !player.hasPassed
         }
-        if (contenders.isEmpty()) return null
+        if (activeSeats.isEmpty()) return null
         if (highest != null && bidding.highestBid > 0) {
-            val nonHighest = contenders.filter { it.seat != highest }
-            if (nonHighest.isEmpty()) return null
+            val challengers = activeSeats.filter { it.seat != highest }
+            if (challengers.isEmpty()) return null
         }
         for (offset in 1..state.seatCount) {
             val seat = (fromSeat + offset) % state.seatCount
-            if (state.players.any { it.seat == seat && it.seat !in bidding.passedSeats }) {
+            val eligible = activeSeats.any { it.seat == seat }
+            if (eligible) {
                 return seat
             }
         }

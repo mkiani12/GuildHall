@@ -102,6 +102,7 @@ data class ShelemUiState(
     val fivePlayerPartnerEnabled: Boolean = true,
     val freezeRuleEnabled: Boolean = false,
     val scoreSpreadWinEnabled: Boolean = false,
+    val contractOnlyScoringEnabled: Boolean = false,
     val startingBid: Int = ShelemRules.MINIMUM_BID,
     val bidStep: Int = ShelemRules.DEFAULT_BID_STEP,
     val rules: ShelemRules = ShelemRules.DEFAULT,
@@ -347,6 +348,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                     fivePlayerPartner = current.fivePlayerPartnerEnabled,
                     freezeRule = current.freezeRuleEnabled,
                     scoreSpreadWin = current.scoreSpreadWinEnabled,
+                    contractOnlyScoring = current.contractOnlyScoringEnabled,
                     startingBid = current.startingBid,
                     bidStep = current.bidStep,
                 ),
@@ -366,6 +368,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                     fivePlayerPartner = current.fivePlayerPartnerEnabled,
                     freezeRule = current.freezeRuleEnabled,
                     scoreSpreadWin = current.scoreSpreadWinEnabled,
+                    contractOnlyScoring = current.contractOnlyScoringEnabled,
                     startingBid = current.startingBid,
                     bidStep = current.bidStep,
                 ),
@@ -385,6 +388,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                     fivePlayerPartner = enabled,
                     freezeRule = current.freezeRuleEnabled,
                     scoreSpreadWin = current.scoreSpreadWinEnabled,
+                    contractOnlyScoring = current.contractOnlyScoringEnabled,
                     startingBid = current.startingBid,
                     bidStep = current.bidStep,
                 ),
@@ -404,6 +408,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                     fivePlayerPartner = current.fivePlayerPartnerEnabled,
                     freezeRule = enabled,
                     scoreSpreadWin = current.scoreSpreadWinEnabled,
+                    contractOnlyScoring = current.contractOnlyScoringEnabled,
                     startingBid = current.startingBid,
                     bidStep = current.bidStep,
                 ),
@@ -423,6 +428,27 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                     fivePlayerPartner = current.fivePlayerPartnerEnabled,
                     freezeRule = current.freezeRuleEnabled,
                     scoreSpreadWin = enabled,
+                    contractOnlyScoring = current.contractOnlyScoringEnabled,
+                    startingBid = current.startingBid,
+                    bidStep = current.bidStep,
+                ),
+            )
+        }
+    }
+
+    fun setContractOnlyScoringEnabled(enabled: Boolean) {
+        _uiState.update { current ->
+            current.copy(
+                contractOnlyScoringEnabled = enabled,
+                rules = rulesFor(
+                    count = current.selectedPlayerCount,
+                    variant = current.selectedDeckVariant,
+                    target = current.selectedTargetScore,
+                    doubleNegative = current.doubleNegativeEnabled,
+                    fivePlayerPartner = current.fivePlayerPartnerEnabled,
+                    freezeRule = current.freezeRuleEnabled,
+                    scoreSpreadWin = current.scoreSpreadWinEnabled,
+                    contractOnlyScoring = enabled,
                     startingBid = current.startingBid,
                     bidStep = current.bidStep,
                 ),
@@ -443,6 +469,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                     fivePlayerPartner = current.fivePlayerPartnerEnabled,
                     freezeRule = current.freezeRuleEnabled,
                     scoreSpreadWin = current.scoreSpreadWinEnabled,
+                    contractOnlyScoring = current.contractOnlyScoringEnabled,
                     startingBid = safeBid,
                     bidStep = current.bidStep,
                 ),
@@ -885,6 +912,11 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
             }
         } ?: return false
         val player = state.playerAt(seat) ?: return false
+        if (state.phase == ShelemPhase.BIDDING &&
+            (state.bidding?.hasPassed(seat) == true || player.hasPassed)
+        ) {
+            return false
+        }
         return state.currentSeat == seat && !player.isBot
     }
 
@@ -2080,6 +2112,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         fivePlayerPartner: Boolean = _uiState.value.fivePlayerPartnerEnabled,
         freezeRule: Boolean = _uiState.value.freezeRuleEnabled,
         scoreSpreadWin: Boolean = _uiState.value.scoreSpreadWinEnabled,
+        contractOnlyScoring: Boolean = _uiState.value.contractOnlyScoringEnabled,
         startingBid: Int = _uiState.value.startingBid,
         bidStep: Int = _uiState.value.bidStep,
         tableFeltId: String = _uiState.value.tableTheme.storageKey,
@@ -2091,6 +2124,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         fivePlayerPartnerEnabled = fivePlayerPartner,
         freezeRuleEnabled = freezeRule,
         scoreSpreadWinEnabled = scoreSpreadWin,
+        contractOnlyScoringEnabled = contractOnlyScoring,
         startingBid = startingBid,
         bidStep = bidStep,
         tableFeltId = tableFeltId,
@@ -2225,7 +2259,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         const val KEY_TABLE = "table_theme"
         const val KEY_LOOK_VERSION = "look_version"
         const val LOOK_VERSION = 2
-        const val TRICK_HOLD_MS = 1_200L
-        const val TRICK_SWEEP_MS = 380L
+        const val TRICK_HOLD_MS = 780L
+        const val TRICK_SWEEP_MS = 370L
     }
 }

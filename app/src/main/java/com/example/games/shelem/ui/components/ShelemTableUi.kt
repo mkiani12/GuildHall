@@ -2180,8 +2180,11 @@ fun ShelemRoundTableStage(
                     key(playKey) {
                         ThrownTrickCard(
                             play = play,
+                            playOrder = playIndex,
                             seatPoint = seatPoint,
                             winnerPoint = winnerPoint,
+                            centerX = geometry.cx,
+                            centerY = geometry.cy,
                             sweepActive = trickSweepActive && heldCompletedTrick != null,
                             cardW = trickCardW,
                             cardH = trickCardH,
@@ -2193,58 +2196,6 @@ fun ShelemRoundTableStage(
                             deckSkin = deckSkin,
                             isPersian = strings.isPersian,
                             compact = compactTable,
-                        )
-                    }
-                }
-
-                // Center trick pot / winner callout pill
-                val trickPts = if (heldCompletedTrick != null) {
-                    heldCompletedTrick.points
-                } else {
-                    plays.sumOf { it.card.points } + 5
-                }
-                val leadSuit = displayedTrick?.leadSuit
-                val winnerName = if (heldCompletedTrick != null && winnerSeat != null) {
-                    state.playerAt(winnerSeat)?.name?.let(strings::seatName)
-                } else {
-                    null
-                }
-                if (leadSuit != null || displayedTrick?.specialLead == true || winnerName != null) {
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (winnerName != null) ShelemPalette.BidLeaderBg else ShelemPalette.HudPillDark.copy(alpha = 0.86f),
-                        border = BorderStroke(
-                            width = if (winnerName != null) 1.3.dp else 0.8.dp,
-                            color = if (winnerName != null) ShelemPalette.BrassGlow else ShelemPalette.HudPillBorder,
-                        ),
-                        shadowElevation = if (winnerName != null) 6.dp else 1.dp,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 2.dp)
-                            .zIndex(if (winnerName != null) 22f else 18f)
-                            .testTag("shelem_trick_pot_pill"),
-                    ) {
-                        val badgeText = if (winnerName != null) {
-                            if (strings.isPersian) "★ $winnerName +${strings.digits(trickPts)}" else "★ $winnerName +$trickPts"
-                        } else {
-                            buildString {
-                                if (displayedTrick?.specialLead == true) {
-                                    append("★ ")
-                                } else if (leadSuit != null) {
-                                    append(leadSuit.symbol)
-                                    append(" ")
-                                }
-                                append("+${strings.digits(trickPts)}")
-                            }
-                        }
-                        Text(
-                            text = badgeText,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = if (winnerName != null) 10.5.sp else 10.sp,
-                                fontWeight = FontWeight.Black,
-                            ),
-                            color = if (winnerName != null) ShelemPalette.BidLeaderText else ShelemPalette.FiligreeGoldBright,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
                         )
                     }
                 }
@@ -2369,18 +2320,76 @@ fun ShelemRoundTableStage(
             }
         }
 
-        // 4. Viewer's South table anchor pill (shows viewer's own Bid / High-Bidder / Role / Frozen status)
+        // 4. South HUD stack: trick pot/winner pill sits cleanly ABOVE viewer status tags
+        // (Frozen / Declarer / Partner / Bid) so points can never slip underneath status pills.
         val viewerPlayer = state.playerAt(viewerSeat)
-        if (viewerPlayer != null) {
-            ShelemViewerSouthAnchor(
-                player = viewerPlayer,
-                state = state,
-                strings = strings,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 2.dp)
-                    .zIndex(26f),
-            )
+        val trickWinnerSeat = displayedTrick?.winnerSeat
+        val trickPts = if (heldCompletedTrick != null) {
+            heldCompletedTrick.points
+        } else {
+            plays.sumOf { it.card.points } + 5
+        }
+        val leadSuit = displayedTrick?.leadSuit
+        val winnerName = if (heldCompletedTrick != null && trickWinnerSeat != null) {
+            state.playerAt(trickWinnerSeat)?.name?.let(strings::seatName)
+        } else {
+            null
+        }
+        val showTrickPotPill = plays.isNotEmpty() &&
+            (leadSuit != null || displayedTrick?.specialLead == true || winnerName != null)
+
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .zIndex(28f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        ) {
+            if (showTrickPotPill) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (winnerName != null) ShelemPalette.BidLeaderBg else ShelemPalette.HudPillDark.copy(alpha = 0.92f),
+                    border = BorderStroke(
+                        width = if (winnerName != null) 1.3.dp else 0.9.dp,
+                        color = if (winnerName != null) ShelemPalette.BrassGlow else ShelemPalette.FiligreeGold.copy(alpha = 0.72f),
+                    ),
+                    shadowElevation = if (winnerName != null) 6.dp else 2.dp,
+                    modifier = Modifier.testTag("shelem_trick_pot_pill"),
+                ) {
+                    val badgeText = if (winnerName != null) {
+                        if (strings.isPersian) "★ $winnerName +${strings.digits(trickPts)}" else "★ $winnerName +$trickPts"
+                    } else {
+                        buildString {
+                            if (displayedTrick?.specialLead == true) {
+                                append("★ ")
+                            } else if (leadSuit != null) {
+                                append(leadSuit.symbol)
+                                append(" ")
+                            }
+                            append("+${strings.digits(trickPts)}")
+                        }
+                    }
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = if (winnerName != null) 10.sp else 9.5.sp,
+                            fontWeight = FontWeight.Black,
+                        ),
+                        color = if (winnerName != null) ShelemPalette.BidLeaderText else ShelemPalette.FiligreeGoldBright,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+            if (viewerPlayer != null) {
+                ShelemViewerSouthAnchor(
+                    player = viewerPlayer,
+                    state = state,
+                    strings = strings,
+                    compactLabels = showTrickPotPill,
+                )
+            }
         }
 
         // 5. Dramatic Contract-Broken & Double-Penalty Shockwave Banner
@@ -2399,15 +2408,19 @@ fun ShelemRoundTableStage(
 }
 
 /**
- * Spring-animated card physically thrown from a player's seat perimeter to their directional
- * inner-ellipse lane closest to that player, then swept smoothly into the winning player's seat
- * after the 1.2s completed-trick hold. Intentionally displays ZERO player-name text captions.
+ * GPU-layer curved-arc thrown trick card:
+ * - Zero composition-phase reads of animation state (0 recompositions/frame at 60–120fps)
+ * - Snappy curved wrist-flick toss with subtle 3D perspective lift onto the directional lane
+ * - Two-stage staggered gather-and-glide trick collection into the winning seat.
  */
 @Composable
 private fun ThrownTrickCard(
     play: com.example.games.shelem.model.ShelemPlay,
+    playOrder: Int,
     seatPoint: OvalSeatPoint,
     winnerPoint: OvalSeatPoint?,
+    centerX: Float,
+    centerY: Float,
     sweepActive: Boolean,
     cardW: androidx.compose.ui.unit.Dp,
     cardH: androidx.compose.ui.unit.Dp,
@@ -2423,57 +2436,68 @@ private fun ThrownTrickCard(
     val throwProgress = remember { Animatable(0f) }
     val sweepProgress = remember { Animatable(0f) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(play.card.id) {
         throwProgress.animateTo(
             targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMediumLow,
-            ),
+            animationSpec = tween(durationMillis = CARD_THROW_DURATION_MS, easing = HumanCardThrowEasing),
         )
     }
 
     LaunchedEffect(sweepActive) {
         if (sweepActive) {
+            kotlinx.coroutines.delay(playOrder * TRICK_SWEEP_STAGGER_MS)
             sweepProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 340, easing = FastOutSlowInEasing),
+                animationSpec = tween(durationMillis = TRICK_SWEEP_DURATION_MS, easing = HumanCardSweepEasing),
             )
+        } else {
+            sweepProgress.snapTo(0f)
         }
     }
 
-    val t = throwProgress.value
-    val s = sweepProgress.value
-    val startX = seatPoint.seatCenterX - cardWPx / 2f
-    val startY = seatPoint.seatCenterY - cardHPx / 2f
-    val landX = seatPoint.cardLandingX - cardWPx / 2f
-    val landY = seatPoint.cardLandingY - cardHPx / 2f
-
-    val throwX = startX + (landX - startX) * t
-    val throwY = startY + (landY - startY) * t
-
-    val targetWinnerX = (winnerPoint?.seatCenterX ?: seatPoint.cardLandingX) - cardWPx / 2f
-    val targetWinnerY = (winnerPoint?.seatCenterY ?: seatPoint.cardLandingY) - cardHPx / 2f
-
-    val curX = throwX + (targetWinnerX - throwX) * s
-    val curY = throwY + (targetWinnerY - throwY) * s
-    val baseScale = (0.72f + 0.28f * t) * (if (isWinner && !sweepActive) 1.07f else 1f)
-    val curScale = baseScale * (1f - 0.62f * s)
-    val baseRot = seatPoint.cardAngleDeg + (1f - t) * (if (seatPoint.cardAngleDeg >= 0f) 18f else -18f)
-    val curRot = baseRot * (1f - s)
-    val throwAlpha = (0.35f + 0.65f * t).coerceIn(0f, 1f)
-    val sweepAlpha = (1f - ((s - 0.55f) / 0.45f).coerceIn(0f, 1f))
-    val finalAlpha = (throwAlpha * sweepAlpha).coerceIn(0f, 1f)
+    val spinSign = if (cos(seatPoint.angleRad) >= 0.0) -1f else 1f
+    val halfW = cardWPx / 2f
+    val halfH = cardHPx / 2f
+    val winnerHighlight = isWinner && !sweepActive
 
     Box(
         modifier = Modifier
-            .offset { IntOffset(curX.roundToInt(), curY.roundToInt()) }
             .zIndex(zOrder)
             .graphicsLayer {
-                scaleX = curScale
-                scaleY = curScale
-                rotationZ = curRot
-                alpha = finalAlpha
+                val tossPose = computeCurvedTossPose(
+                    startX = seatPoint.seatCenterX,
+                    startY = seatPoint.seatCenterY,
+                    landX = seatPoint.cardLandingX,
+                    landY = seatPoint.cardLandingY,
+                    progress = throwProgress.value,
+                    finalAngleDeg = seatPoint.cardAngleDeg,
+                    spinSign = spinSign,
+                    isWinnerHighlight = winnerHighlight,
+                )
+                val sp = sweepProgress.value
+                val pose = if (sp > 0.001f) {
+                    computeCurvedSweepPose(
+                        fromX = tossPose.x,
+                        fromY = tossPose.y,
+                        targetX = winnerPoint?.seatCenterX ?: seatPoint.cardLandingX,
+                        targetY = winnerPoint?.seatCenterY ?: seatPoint.cardLandingY,
+                        centerX = centerX,
+                        centerY = centerY,
+                        sweepProgress = sp,
+                        baseAngleDeg = tossPose.rotationDeg,
+                        baseScale = tossPose.scale,
+                    )
+                } else {
+                    tossPose
+                }
+                translationX = pose.x - halfW
+                translationY = pose.y - halfH
+                scaleX = pose.scale
+                scaleY = pose.scale
+                rotationZ = pose.rotationDeg
+                rotationX = pose.rotationXDeg
+                cameraDistance = 14f * density
+                alpha = pose.alpha
             }
             .testTag("shelem_trick_card_seat_${play.seat}"),
     ) {
@@ -2643,13 +2667,17 @@ private fun ShelemTableSeatNode(
         state.declarerSeat != null &&
         (state.solo || state.partnerSeat != null)
 
-    val pulseTransition = rememberInfiniteTransition(label = "shelem_seat_pulse_${player.seat}")
-    val pulseAlpha by pulseTransition.animateFloat(
-        initialValue = 0.58f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(720), RepeatMode.Reverse),
-        label = "shelem_seat_pulse_alpha",
-    )
+    val pulseAlpha = if (isActiveTurn) {
+        val pulseTransition = rememberInfiniteTransition(label = "shelem_seat_pulse_${player.seat}")
+        pulseTransition.animateFloat(
+            initialValue = 0.60f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(720), RepeatMode.Reverse),
+            label = "shelem_seat_pulse_alpha",
+        ).value
+    } else {
+        1f
+    }
 
     val containerColor = when {
         isHighestBidder -> ShelemPalette.SeatCardActive
@@ -2852,6 +2880,7 @@ private fun ShelemViewerSouthAnchor(
     state: ShelemMatchState,
     strings: ShelemStringBundle,
     modifier: Modifier = Modifier,
+    compactLabels: Boolean = false,
 ) {
     val isBidding = state.phase == ShelemPhase.BIDDING
     val bidding = state.bidding
@@ -2869,7 +2898,7 @@ private fun ShelemViewerSouthAnchor(
     Row(
         modifier = modifier.testTag("shelem_viewer_south_anchor"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         if (isBidding) {
             ShelemSeatBidBadge(
@@ -2892,13 +2921,25 @@ private fun ShelemViewerSouthAnchor(
             ) {
                 Text(
                     text = if (isDeclarer) {
-                        if (strings.isPersian) "★ شما حاکمید" else "★ You are Declarer"
+                        if (compactLabels) {
+                            if (strings.isPersian) "★ حاکم" else "★ Declarer"
+                        } else {
+                            if (strings.isPersian) "★ شما حاکمید" else "★ You are Declarer"
+                        }
                     } else {
-                        if (strings.isPersian) "شما شریک هستید" else "You are Partner"
+                        if (compactLabels) {
+                            if (strings.isPersian) "شریک" else "Partner"
+                        } else {
+                            if (strings.isPersian) "شما شریک هستید" else "You are Partner"
+                        }
                     },
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Black),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = if (compactLabels) 9.5.sp else 10.sp,
+                        fontWeight = FontWeight.Black,
+                    ),
                     color = if (isDeclarer) ShelemPalette.DeclarerCrownGold else ShelemPalette.PartnerEmerald,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = if (compactLabels) 7.dp else 9.dp, vertical = 2.dp),
                 )
             }
         }

@@ -187,7 +187,7 @@ data class ShelemPenaltyGuide(
             val slam = safeBid > 0 && safeBid == rules.slamBid
             val simple = when {
                 safeBid == 0 -> 0
-                slam -> safeBid * 2
+                slam -> rules.totalPoints
                 else -> safeBid
             }
             // Only a partnered declaring side can double. 3P has no partner, and a

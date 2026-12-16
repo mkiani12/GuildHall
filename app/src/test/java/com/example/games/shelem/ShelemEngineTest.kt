@@ -922,11 +922,15 @@ class ShelemEngineTest {
                         summary.teamScoreDelta.sum(),
                         summary.seatScoreDeltas.sum(),
                     )
-                    // The declaring side is paid the bid per seat, never the earned
-                    // points and never a split. A 5P partner gets the same independent bid.
-                    val expectedDeclaring = ShelemEngine.individualDeclaringSeatDelta(
+                    val declaringEarned = summary.teamCardPoints[summary.declaringTeam] +
+                        summary.teamTrickCounts[summary.declaringTeam] * 5
+                    val expectedDeclaring = ShelemEngine.declaringSideDelta(
                         bid = summary.bid,
-                        slam = summary.slam,
+                        earned = declaringEarned,
+                        totalPoints = cfg.rules.totalPoints,
+                        bidSlam = summary.slam,
+                        sweptAllPoints = summary.sweptAllPoints,
+                        contractOnlyScoringEnabled = cfg.rules.contractOnlyScoringEnabled,
                         contractMade = summary.contractMade,
                         doubleNegative = summary.doubleNegative,
                     )

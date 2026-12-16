@@ -174,9 +174,12 @@ fun ShelemMatchWorkspaceScreen(
 
     val viewerSeat = uiState.viewingSeat ?: 0
     val viewerPlayer = state.playerAt(viewerSeat)
+    val viewerPassedAuction = state.phase == ShelemPhase.BIDDING &&
+        (state.bidding?.hasPassed(viewerSeat) == true || viewerPlayer?.hasPassed == true)
     val isViewerTurn = state.currentSeat == viewerSeat &&
         viewerPlayer != null &&
         !viewerPlayer.isBot &&
+        !viewerPassedAuction &&
         uiState.privacyCurtainSeat == null &&
         uiState.heldCompletedTrick == null
 
@@ -258,7 +261,7 @@ fun ShelemMatchWorkspaceScreen(
     }
 
     val viewerHand = remember(viewerPlayer?.hand, state.trumpSuit) {
-        viewerPlayer?.sortedHand.orEmpty()
+        viewerPlayer?.sortedHandForTrump(state.trumpSuit).orEmpty()
     }
     val raisedCard = remember(viewerHand, raisedCardId) {
         raisedCardId?.let { id -> viewerHand.firstOrNull { it.id == id } }

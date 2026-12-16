@@ -77,16 +77,16 @@ class ShelemPenaltyGuideTest {
     }
 
     @Test
-    fun fourPlayerJokersSlamDoublesTheBidBeforeTheNegative() {
+    fun fourPlayerJokersSlamUsesTableTotalPenaltyAndDoublesWhenOverHalf() {
         val guide = ShelemPenaltyGuide.derive(fourJokers, 200)
         assertEquals(200, guide.tableTotal)
         assertTrue(guide.slam)
-        assertEquals(400, guide.simplePenalty)
-        assertEquals(800, guide.doublePenalty)
-        assertEquals(800, guide.scaleMax)
+        assertEquals(200, guide.simplePenalty)
+        assertEquals(400, guide.doublePenalty)
+        assertEquals(400, guide.scaleMax)
         assertEquals(105, guide.threshold)
-        assertEquals(400, guide.penaltyMagnitude(doubleNegative = false))
-        assertEquals(800, guide.penaltyMagnitude(doubleNegative = true))
+        assertEquals(200, guide.penaltyMagnitude(doubleNegative = false))
+        assertEquals(400, guide.penaltyMagnitude(doubleNegative = true))
     }
 
     @Test
@@ -147,13 +147,13 @@ class ShelemPenaltyGuideTest {
     }
 
     @Test
-    fun fivePlayerSoloSlamDoublesOnlyOnceOnTheBid() {
+    fun fivePlayerSoloSlamUsesSingleTableTotalPenalty() {
         val guide = ShelemPenaltyGuide.derive(fiveJokers, 215, solo = true)
         assertTrue(guide.slam)
-        assertEquals(430, guide.simplePenalty)
-        assertEquals(430, guide.doublePenalty)
-        assertEquals(430, guide.scaleMax)
-        assertEquals(430, guide.penaltyMagnitude(doubleNegative = true))
+        assertEquals(215, guide.simplePenalty)
+        assertEquals(215, guide.doublePenalty)
+        assertEquals(215, guide.scaleMax)
+        assertEquals(215, guide.penaltyMagnitude(doubleNegative = true))
     }
 
     @Test
@@ -373,8 +373,8 @@ class ShelemPenaltyGuideTest {
         val guide = ShelemPenaltyGuide.derive(state)
         assertEquals(215, guide.bid)
         assertTrue(guide.slam)
-        assertEquals(430, guide.simplePenalty)
-        assertEquals(430, guide.doublePenalty)
+        assertEquals(215, guide.simplePenalty)
+        assertEquals(215, guide.doublePenalty)
         assertFalse(guide.doubleEnabled)
         assertEquals(ShelemPenaltyArmedRule.NONE, guide.armedRule)
     }

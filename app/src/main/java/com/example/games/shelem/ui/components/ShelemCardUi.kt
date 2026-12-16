@@ -1,12 +1,12 @@
 package com.example.games.shelem.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
@@ -50,11 +50,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,7 +69,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.launch
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -119,7 +121,14 @@ fun ShelemPlayingCard(
     originBadgeLabel: String? = null,
     originAccentColor: Color = ShelemPalette.FiligreeGoldBright,
 ) {
-    val shape = RoundedCornerShape(if (compact) 8.dp else 11.dp)
+    val shape = remember(compact) { RoundedCornerShape(if (compact) 8.dp else 11.dp) }
+    val faceBrush = remember(card.kind, deckSkin.faceTop, deckSkin.faceBottom) {
+        if (card.isSpecial) {
+            specialCardBrush(card.kind)
+        } else {
+            Brush.verticalGradient(listOf(deckSkin.faceTop, deckSkin.faceBottom))
+        }
+    }
     val isBoldPlayable = isHighlighted || isPlayableReady
     val showOriginBadge = isOriginHighlighted && !originBadgeLabel.isNullOrBlank()
     val borderColor = when {
@@ -174,15 +183,7 @@ fun ShelemPlayingCard(
                 spotColor = shadowTint,
             )
             .clip(shape)
-            .then(
-                if (card.isSpecial) {
-                    Modifier.background(specialCardBrush(card.kind))
-                } else {
-                    Modifier.background(
-                        Brush.verticalGradient(listOf(deckSkin.faceTop, deckSkin.faceBottom)),
-                    )
-                },
-            )
+            .background(faceBrush)
             .border(borderWidth, borderColor, shape)
             .semantics { contentDescription = a11yLabel },
     ) {
@@ -814,6 +815,9 @@ fun ShelemFannedHand(
 
         val hasSubsetFilter = !isBuryMode && canInteract && legalCardIds.isNotEmpty() && legalCardIds.size < count
 
+        val density = LocalDensity.current
+        val coroutineScope = rememberCoroutineScope()
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -868,8 +872,6 @@ fun ShelemFannedHand(
                             (centerFrac * centerFrac * 9.5f).dp
                         }
 
-                        var dragOffsetY by remember(card.id) { mutableFloatStateOf(0f) }
-
                         val targetLift = when {
                             isSelectedBury -> (-14).dp
                             isRaised -> (-24).dp
@@ -877,53 +879,110 @@ fun ShelemFannedHand(
                             else -> 0.dp
                         }
 
-                        // Smooth spring-driven X, Y, and Rotation transitions for automatic suit/rank sorting
-                        val animX by animateDpAsState(
-                            targetValue = targetX,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioLowBouncy,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
-                            label = "shelem_card_x_${card.id}",
-                        )
-                        val animY by animateDpAsState(
-                            targetValue = rowBaseOffsetY + targetLift + fanArchDp,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
-                            label = "shelem_card_y_${card.id}",
-                        )
-                        val animRot by animateFloatAsState(
-                            targetValue = if (isRaised) 0f else fanRotation,
-                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                            label = "shelem_card_rot_${card.id}",
-                        )
-                        // Only single-card trick preview inflates/promotes; multi-select Widow Burial
-                        // keeps exact deck z-order, normal scale, and fan angle so adjacent cards
-                        // never slip underneath and remain 100% visible & tappable.
-                        val scale by animateFloatAsState(
-                            targetValue = if (isRaised) 1.07f else 1f,
-                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                            label = "shelem_card_scale_${card.id}",
-                        )
+                        val targetXPx = with(density) { targetX.toPx() }
+                        val targetYPx = with(density) { (rowBaseOffsetY + targetLift + fanArchDp).toPx() }
+                        val targetRot = if (isRaised) 0f else fanRotation
+                        val targetScale = if (isRaised) 1.07f else 1f
+
+                        // Zero-recomposition GPU-layer Animatables: every hand reflow, Hokm auto-resort,
+                        // card raise, and swipe drag reads `.value` ONLY inside `graphicsLayer { ... }`,
+                        // eliminating 60-120fps recomposition and relayout of all 10-16 playing cards.
+                        val animXPx = remember(card.id) { Animatable(targetXPx) }
+                        val animYPx = remember(card.id) { Animatable(targetYPx) }
+                        val animRot = remember(card.id) { Animatable(targetRot) }
+                        val animScale = remember(card.id) { Animatable(targetScale) }
+                        val dragOffsetYPx = remember(card.id) { Animatable(0f) }
+
+                        LaunchedEffect(targetXPx, targetYPx, targetRot, targetScale) {
+                            launch {
+                                animXPx.animateTo(
+                                    targetValue = targetXPx,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMedium,
+                                    ),
+                                )
+                            }
+                            launch {
+                                animYPx.animateTo(
+                                    targetValue = targetYPx,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioLowBouncy,
+                                        stiffness = Spring.StiffnessMedium,
+                                    ),
+                                )
+                            }
+                            launch {
+                                animRot.animateTo(
+                                    targetValue = targetRot,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMedium,
+                                    ),
+                                )
+                            }
+                            launch {
+                                animScale.animateTo(
+                                    targetValue = targetScale,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMedium,
+                                    ),
+                                )
+                            }
+                        }
+
+                        val cardInteraction = remember(card.id) { MutableInteractionSource() }
+                        val isCardPressed by cardInteraction.collectIsPressedAsState()
+                        val pressScale = remember(card.id) { Animatable(1f) }
+                        LaunchedEffect(isCardPressed, canInteract, isLegal) {
+                            pressScale.animateTo(
+                                targetValue = if (isCardPressed && canInteract && isLegal) 0.955f else 1f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessHigh,
+                                ),
+                            )
+                        }
 
                         val swipeModifier = if (!isBuryMode && isLegal && canInteract) {
                             Modifier.pointerInput(card.id, isLegal, canInteract) {
                                 detectVerticalDragGestures(
                                     onDragEnd = {
-                                        if (dragOffsetY < -64f) {
+                                        val finalDrag = dragOffsetYPx.value
+                                        if (finalDrag < -58f) {
                                             haptics.cardTap()
                                             onPlayCard(card.id)
                                             onRaiseCard(null)
-                                        } else if (dragOffsetY < -18f) {
+                                        } else if (finalDrag < -16f) {
                                             onRaiseCard(card.id)
                                         }
-                                        dragOffsetY = 0f
+                                        coroutineScope.launch {
+                                            dragOffsetYPx.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                                    stiffness = Spring.StiffnessMedium,
+                                                ),
+                                            )
+                                        }
                                     },
-                                    onDragCancel = { dragOffsetY = 0f },
+                                    onDragCancel = {
+                                        coroutineScope.launch {
+                                            dragOffsetYPx.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = spring(
+                                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                                    stiffness = Spring.StiffnessMedium,
+                                                ),
+                                            )
+                                        }
+                                    },
                                     onVerticalDrag = { _, dragAmount ->
-                                        dragOffsetY = (dragOffsetY + dragAmount).coerceIn(-120f, 18f)
+                                        val nextDrag = (dragOffsetYPx.value + dragAmount).coerceIn(-128f, 16f)
+                                        coroutineScope.launch {
+                                            dragOffsetYPx.snapTo(nextDrag)
+                                        }
                                     },
                                 )
                             }
@@ -938,26 +997,19 @@ fun ShelemFannedHand(
                             else -> index.toFloat()
                         }
 
-                        val cardInteraction = remember(card.id) { MutableInteractionSource() }
-                        val isCardPressed by cardInteraction.collectIsPressedAsState()
-                        val pressScaleState = animateFloatAsState(
-                            targetValue = if (isCardPressed && canInteract && isLegal) 0.955f else 1f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessHigh,
-                            ),
-                            label = "shelem_card_press_${card.id}",
-                        )
-
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .offset(x = animX, y = animY)
-                                .offset { IntOffset(0, dragOffsetY.roundToInt()) }
                                 .zIndex(cardZOrder)
                                 .graphicsLayer {
-                                    val s = scale * pressScaleState.value
-                                    rotationZ = animRot
+                                    val dragY = dragOffsetYPx.value
+                                    val dragTilt = (dragY / -128f).coerceIn(0f, 1f) * -8f
+                                    val s = animScale.value * pressScale.value
+                                    translationX = animXPx.value
+                                    translationY = animYPx.value + dragY
+                                    rotationZ = animRot.value
+                                    rotationX = dragTilt
+                                    cameraDistance = 14f * density.density
                                     scaleX = s
                                     scaleY = s
                                 }
@@ -1025,9 +1077,9 @@ fun ShelemFannedHand(
 
                             if (isRaised) {
                                 val bobTransition = rememberInfiniteTransition(label = "raised_chevron_bob_${card.id}")
-                                val bobY by bobTransition.animateFloat(
-                                    initialValue = -10f,
-                                    targetValue = -14.5f,
+                                val bobYState = bobTransition.animateFloat(
+                                    initialValue = with(density) { (-10).dp.toPx() },
+                                    targetValue = with(density) { (-14.5).dp.toPx() },
                                     animationSpec = infiniteRepeatable(
                                         animation = tween(560, easing = FastOutSlowInEasing),
                                         repeatMode = RepeatMode.Reverse,
@@ -1040,7 +1092,7 @@ fun ShelemFannedHand(
                                     shadowElevation = 5.dp,
                                     modifier = Modifier
                                         .align(Alignment.TopCenter)
-                                        .offset(y = bobY.dp)
+                                        .graphicsLayer { translationY = bobYState.value }
                                         .size(20.dp),
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {

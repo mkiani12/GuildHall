@@ -59,7 +59,7 @@ class ShelemIndividualScoringTest {
             ),
         )
         assertEquals(
-            215,
+            645,
             ShelemEngine.individualDeclaringSeatDelta(
                 bid = 215,
                 slam = true,

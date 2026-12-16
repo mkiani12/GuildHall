@@ -99,6 +99,7 @@ fun ShelemPassAndPlayLobbyScreen(
     onSetFivePlayerPartner: (Boolean) -> Unit,
     onSetFreezeRule: (Boolean) -> Unit = {},
     onSetScoreSpreadWin: (Boolean) -> Unit = {},
+    onSetContractOnlyScoring: (Boolean) -> Unit = {},
     onSetStartingBid: (Int) -> Unit,
     onSelectTableTheme: (ShelemTableTheme) -> Unit,
     onSelectDeckSkin: (ShelemDeckSkin) -> Unit,
@@ -272,6 +273,7 @@ fun ShelemPassAndPlayLobbyScreen(
             onSetFivePlayerPartner = onSetFivePlayerPartner,
             onSetFreezeRule = onSetFreezeRule,
             onSetScoreSpreadWin = onSetScoreSpreadWin,
+            onSetContractOnlyScoring = onSetContractOnlyScoring,
             onSetStartingBid = onSetStartingBid,
             onSelectTableTheme = onSelectTableTheme,
             onSelectDeckSkin = onSelectDeckSkin,
@@ -424,6 +426,7 @@ fun ShelemNearbyLobbyScreen(
     onSetFivePlayerPartner: (Boolean) -> Unit,
     onSetFreezeRule: (Boolean) -> Unit = {},
     onSetScoreSpreadWin: (Boolean) -> Unit = {},
+    onSetContractOnlyScoring: (Boolean) -> Unit = {},
     onSetStartingBid: (Int) -> Unit,
     onSelectTableTheme: (ShelemTableTheme) -> Unit,
     onSelectDeckSkin: (ShelemDeckSkin) -> Unit,
@@ -641,6 +644,7 @@ fun ShelemNearbyLobbyScreen(
             onSetFivePlayerPartner = onSetFivePlayerPartner,
             onSetFreezeRule = onSetFreezeRule,
             onSetScoreSpreadWin = onSetScoreSpreadWin,
+            onSetContractOnlyScoring = onSetContractOnlyScoring,
             onSetStartingBid = onSetStartingBid,
             onSelectTableTheme = onSelectTableTheme,
             onSelectDeckSkin = onSelectDeckSkin,
@@ -671,6 +675,9 @@ private fun buildShelemSummaryPills(
     if (rules.scoreSpreadWinEnabled) {
         add(if (strings.isPersian) "اختلاف > هدف" else "Spread > Goal")
     }
+    if (rules.contractOnlyScoringEnabled) {
+        add(if (strings.isPersian) "امتیاز فقط به اندازه تعهد" else "Contract-Only")
+    }
     add(tableTheme.title(strings.isPersian))
     add(deckSkin.title(strings.isPersian))
 }
@@ -690,6 +697,7 @@ private fun ShelemMatchSettingsModal(
     onSetFivePlayerPartner: (Boolean) -> Unit,
     onSetFreezeRule: (Boolean) -> Unit,
     onSetScoreSpreadWin: (Boolean) -> Unit,
+    onSetContractOnlyScoring: (Boolean) -> Unit,
     onSetStartingBid: (Int) -> Unit,
     onSelectTableTheme: (ShelemTableTheme) -> Unit,
     onSelectDeckSkin: (ShelemDeckSkin) -> Unit,
@@ -860,6 +868,33 @@ private fun ShelemMatchSettingsModal(
                 checked = uiState.scoreSpreadWinEnabled,
                 onCheckedChange = onSetScoreSpreadWin,
                 modifier = Modifier.testTag("shelem_score_spread_switch"),
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (strings.isPersian) "امتیاز فقط به اندازه تعهد" else "Contract-Only Scoring",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                )
+                Text(
+                    text = if (strings.isPersian) {
+                        "تیم حاکم فقط به اندازه تعهد امتیاز می‌گیرد؛ شلم بدون اعلام ۲× تعهد (در حالت خاموش ۲× کل امتیاز) و شلم اعلام‌شده ۳× دارد"
+                    } else {
+                        "Declaring side earns only their bid on wins; unbid sweep pays 2× bid (or 2× total when OFF). Bid Shelem pays 3×"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = uiState.contractOnlyScoringEnabled,
+                onCheckedChange = onSetContractOnlyScoring,
+                modifier = Modifier.testTag("shelem_contract_only_switch"),
             )
         }
 

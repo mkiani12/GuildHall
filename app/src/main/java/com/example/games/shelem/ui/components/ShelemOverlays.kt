@@ -213,7 +213,9 @@ fun ShelemHandSummaryDialog(
     val declarerName = state.playerAt(summary.declarerSeat)?.name?.let(strings::seatName).orEmpty()
     val partnerName = summary.partnerSeat?.let { state.playerAt(it)?.name }?.let(strings::seatName)
     val outcomeBadge = when {
-        summary.slam && summary.contractMade -> if (strings.isPersian) "شلم کبیر موفق!" else "GRAND SHELEM MADE!"
+        summary.slam && summary.contractMade -> if (strings.isPersian) "شلم اعلام‌شده (۳×) موفق!" else "BID SHELEM (3×) MADE!"
+        summary.sweptAllPoints && summary.contractMade -> if (strings.isPersian) "شلم کامل (۲×) موفق!" else "SHELEM SWEEP (2×) MADE!"
+        summary.contractMade && summary.contractOnlyCapped -> if (strings.isPersian) "تعهد تکمیل شد (سقف تعهد)" else "Contract Fulfilled (Bid Cap)"
         summary.contractMade -> if (strings.isPersian) "تعهد با موفقیت تکمیل شد" else "Contract Fulfilled"
         summary.doubleNegative -> if (strings.isPersian) "منفی دوبرابر!" else "DOUBLE NEGATIVE!"
         else -> if (strings.isPersian) "تعهد شکست خورد" else "Contract Set"
@@ -1050,6 +1052,17 @@ fun ShelemScoreboardDialog(
                                 "پایان زودهنگام با اختلاف امتیاز فعال: اگر اختلاف نفر/تیم اول با آخر از ${strings.digits(state.rules.targetScore)} بگذرد، صدرنشین فوراً برنده است."
                             } else {
                                 "Score-Spread Early Win ON: if top minus bottom exceeds ${state.rules.targetScore}, the leader wins immediately."
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = BurnishedGold,
+                        )
+                    }
+                    if (state.rules.contractOnlyScoringEnabled) {
+                        Text(
+                            text = if (strings.isPersian) {
+                                "امتیاز فقط به اندازه تعهد فعال: در صورت برد فقط امتیاز تعهد (و در شلم بدون اعلام ۲× تعهد) ثبت می‌شود؛ شلم اعلام‌شده ۳× کل امتیاز دارد."
+                            } else {
+                                "Contract-Only Scoring ON: made contracts pay bid only (2× bid on unbid sweep); Bid Shelem pays 3× total points."
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = BurnishedGold,

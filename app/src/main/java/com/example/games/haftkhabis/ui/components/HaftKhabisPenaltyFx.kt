@@ -8,7 +8,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -30,7 +29,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -41,15 +39,15 @@ import com.example.games.haftkhabis.model.HaftKhabisEventKind
 import com.example.games.haftkhabis.model.HaftKhabisMatchState
 import com.example.games.haftkhabis.ui.HaftKhabisStringBundle
 import com.example.games.haftkhabis.viewmodel.HaftKhabisDramaticCue
+import com.example.games.shelem.ui.components.DECK_DRAW_DURATION_MS
 import com.example.games.shelem.ui.components.HumanCardThrowEasing
 import com.example.games.shelem.ui.components.ShelemCardBack
-import com.example.games.shelem.ui.components.computeCurvedTossPose
+import com.example.games.shelem.ui.components.computeDeckDrawPose
 import com.example.games.shelem.ui.theme.ShelemDeckSkin
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.pow
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -392,13 +390,12 @@ private fun HaftKhabisPenaltyFxBurst(
                     key("${cue.id}_fly_$idx") {
                         val flyProgress = remember { Animatable(0f) }
                         LaunchedEffect(Unit) {
-                            delay(idx * 65L)
+                            delay(idx * 45L)
                             flyProgress.animateTo(
                                 targetValue = 1f,
-                                animationSpec = tween(durationMillis = 380, easing = HumanCardThrowEasing),
+                                animationSpec = tween(durationMillis = DECK_DRAW_DURATION_MS, easing = HumanCardThrowEasing),
                             )
                         }
-                        val spinSign = if (idx % 2 == 0) 1f else -1f
                         Box(
                             modifier = Modifier
                                 .zIndex(34f + idx)
@@ -407,22 +404,22 @@ private fun HaftKhabisPenaltyFxBurst(
                                     if (fp <= 0.005f || fp >= 0.995f) {
                                         alpha = 0f
                                     } else {
-                                        val pose = computeCurvedTossPose(
-                                            startX = stockCenter.x,
-                                            startY = stockCenter.y,
-                                            landX = flyingTarget.x,
-                                            landY = flyingTarget.y,
+                                        val pose = computeDeckDrawPose(
+                                            stockX = stockCenter.x,
+                                            stockY = stockCenter.y,
+                                            targetX = flyingTarget.x,
+                                            targetY = flyingTarget.y,
                                             progress = fp,
-                                            finalAngleDeg = spinSign * 14f,
-                                            spinSign = spinSign,
+                                            fanIndex = idx,
                                         )
-                                        val arrivalFade = (1f - ((fp - 0.72f) / 0.28f).coerceIn(0f, 1f))
                                         translationX = pose.x - halfFlyW
                                         translationY = pose.y - halfFlyH
                                         scaleX = pose.scale
                                         scaleY = pose.scale
                                         rotationZ = pose.rotationDeg
-                                        alpha = (pose.alpha * arrivalFade).coerceIn(0f, 1f)
+                                        rotationX = pose.rotationXDeg
+                                        cameraDistance = 14f * this.density
+                                        alpha = pose.alpha
                                     }
                                 }
                                 .testTag("haft_khabis_penalty_flying_card_$idx"),
@@ -454,14 +451,10 @@ private fun HaftKhabisPenaltyFxBurst(
                     border = BorderStroke(1.6.dp, primaryColor),
                     shadowElevation = 8.dp,
                     modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                (focalCenter.x - badgeHalfW).roundToInt(),
-                                (focalCenter.y - badgeHalfH - floatUpPx).roundToInt(),
-                            )
-                        }
                         .zIndex(38f)
                         .graphicsLayer {
+                            translationX = focalCenter.x - badgeHalfW
+                            translationY = focalCenter.y - badgeHalfH - floatUpPx
                             scaleX = popScale
                             scaleY = popScale
                             alpha = badgeAlpha
