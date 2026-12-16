@@ -324,7 +324,7 @@ data class HeartsRules(
         val PLAYER_COUNT_CHOICES = listOf(2, 3, 4, 5)
         val CANCELLING_PLAYER_COUNT_CHOICES = listOf(4, 5, 6, 7, 8, 9, 10)
         val TARGET_SCORE_CHOICES = listOf(50, 75, 100)
-        val CANCELLING_TARGET_SCORE_CHOICES = listOf(100, 150, 200)
+        val CANCELLING_TARGET_SCORE_CHOICES = listOf(50, 100, 150, 200)
         val DEFAULT = HeartsRules()
 
         fun playerCountChoicesFor(variant: HeartsVariant): List<Int> = when (variant) {

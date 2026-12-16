@@ -11,6 +11,7 @@ class HokmStringBundle(val isPersian: Boolean) {
     val title: String get() = if (isPersian) "حُکم" else "Hokm"
     val subtitle: String get() = if (isPersian) "بازی کارتی چهارنفره ایرانی · کُت و بام" else "Classic 4-Player Persian Trump · Kot & Baam"
     val scoreboard: String get() = if (isPersian) "جدول امتیازات" else "Scoreboard"
+    val lastTrick: String get() = if (isPersian) "دست قبلی" else "Last Trick"
     val pastRounds: String get() = if (isPersian) "تاریخچه دورها" else "Past Rounds"
     val teamA: String get() = if (isPersian) "تیم ۱ (شما و یار)" else "Team A (South & North)"
     val teamB: String get() = if (isPersian) "تیم ۲ (حریفان)" else "Team B (East & West)"

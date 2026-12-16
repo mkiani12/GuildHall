@@ -697,6 +697,8 @@ fun HokmMatchWorkspaceScreen(
             strings = strings,
             initialTab = scoreboardInitialTab,
             onDismiss = { showScoreboardDialog = false },
+            viewerSeat = viewerSeat,
+            deckSkin = uiState.deckSkin,
         )
     }
 
@@ -708,6 +710,7 @@ fun HokmMatchWorkspaceScreen(
             deckSkin = uiState.deckSkin,
             strings = strings,
             onDismiss = { showLastTrickDialog = false },
+            viewerSeat = viewerSeat,
         )
     }
 

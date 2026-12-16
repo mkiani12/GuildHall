@@ -20,6 +20,7 @@ import com.example.games.hearts.model.HeartsPhase
 import com.example.games.hearts.model.HeartsRoundSummary
 import com.example.games.hearts.model.HeartsRules
 import com.example.games.hearts.model.HeartsSeatDraft
+import com.example.games.hearts.model.HeartsVariant
 import com.example.games.hearts.ui.screens.HeartsMatchWorkspaceScreen
 import com.example.games.hearts.ui.screens.HeartsPassAndPlayLobbyScreen
 import com.example.games.hearts.viewmodel.HeartsUiState
@@ -92,6 +93,54 @@ class HeartsUiAndWorkspaceTest {
 
         composeTestRule.onNodeWithTag("hearts_pass_start_btn").performClick()
         assertTrue(started)
+    }
+
+    @Test
+    fun cancellingModeOffersFiftyPointTargetInSettings() {
+        assertEquals(
+            listOf(50, 75, 100),
+            HeartsRules.targetScoreChoicesFor(HeartsVariant.CLASSIC),
+        )
+        assertEquals(
+            listOf(50, 100, 150, 200),
+            HeartsRules.targetScoreChoicesFor(HeartsVariant.CANCELLING),
+        )
+        var target = 50
+        val rules = HeartsRules(variant = HeartsVariant.CANCELLING, playerCount = 4, targetScore = target)
+        val uiState = HeartsUiState(
+            localPlayerId = "p0",
+            localDisplayName = "Saba",
+            variant = HeartsVariant.CANCELLING,
+            playerCount = 4,
+            targetScore = target,
+            rules = rules,
+            passAndPlaySeats = sampleSeats(),
+        )
+        composeTestRule.setContent {
+            GuildHallTheme {
+                HeartsPassAndPlayLobbyScreen(
+                    uiState = uiState,
+                    onSelectTargetScore = { target = it },
+                    onSetJackOfDiamondsBonus = {},
+                    onSelectBotDifficulty = {},
+                    onSelectDeckSkin = {},
+                    onUpdateSeatName = { _, _ -> },
+                    onToggleSeatBot = {},
+                    onSelectSeatDifficulty = { _, _ -> },
+                    onResumeSavedMatch = {},
+                    onDiscardSavedMatch = {},
+                    onStartMatch = {},
+                    onBack = {},
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("hearts_lobby_settings_btn").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("hearts_match_settings_sheet").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("hearts_target_50").assertIsDisplayed().performClick()
+        assertEquals(50, target)
     }
 
     @Test

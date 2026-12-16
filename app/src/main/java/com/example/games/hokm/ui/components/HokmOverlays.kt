@@ -1,7 +1,9 @@
 package com.example.games.hokm.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,11 +16,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -48,11 +52,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -70,10 +81,18 @@ import com.example.games.hokm.model.HokmRoundSummary
 import com.example.games.hokm.model.HokmTrick
 import com.example.games.hokm.ui.HokmStringBundle
 import com.example.games.shelem.ui.components.ShelemPlayingCard
+import com.example.games.shelem.ui.components.computeNonOverlappingTrickLayout
+import com.example.games.shelem.ui.components.shelemSeatAngleDegrees
+import com.example.games.shelem.ui.theme.ShelemCosmetics
 import com.example.games.shelem.ui.theme.ShelemDeckSkin
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 enum class HokmScoreboardTab {
     STANDINGS,
+    LAST_TRICK,
     PAST_ROUNDS,
 }
 
@@ -84,6 +103,8 @@ fun HokmScoreboardDialog(
     strings: HokmStringBundle,
     initialTab: HokmScoreboardTab = HokmScoreboardTab.STANDINGS,
     onDismiss: () -> Unit,
+    viewerSeat: Int = 0,
+    deckSkin: ShelemDeckSkin = ShelemCosmetics.defaultDeckSkin,
 ) {
     var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
 
@@ -118,12 +139,16 @@ fun HokmScoreboardDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = if (activeTab == HokmScoreboardTab.PAST_ROUNDS) Icons.Default.History else Icons.Default.Scoreboard,
+                            imageVector = if (activeTab != HokmScoreboardTab.STANDINGS) Icons.Default.History else Icons.Default.Scoreboard,
                             contentDescription = null,
                             tint = BurnishedGold,
                         )
                         Text(
-                            text = if (activeTab == HokmScoreboardTab.PAST_ROUNDS) strings.pastRounds else strings.scoreboard,
+                            text = when (activeTab) {
+                                HokmScoreboardTab.PAST_ROUNDS -> strings.pastRounds
+                                HokmScoreboardTab.LAST_TRICK -> strings.lastTrick
+                                HokmScoreboardTab.STANDINGS -> strings.scoreboard
+                            },
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
                         )
                     }
@@ -140,7 +165,7 @@ fun HokmScoreboardDialog(
                     }
                 }
 
-                // Segmented Tab Switcher (Standings vs Past Rounds)
+                // Segmented Tab Switcher (Standings vs Last Trick vs Past Rounds)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -161,6 +186,27 @@ fun HokmScoreboardDialog(
                                 text = strings.scoreboard,
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
                                 color = if (standingsSelected) BurnishedGold else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+
+                    val lastTrickSelected = activeTab == HokmScoreboardTab.LAST_TRICK
+                    Surface(
+                        onClick = { activeTab = HokmScoreboardTab.LAST_TRICK },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (lastTrickSelected) BurnishedGold.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        border = BorderStroke(1.2.dp, if (lastTrickSelected) BurnishedGold else MaterialTheme.colorScheme.outline),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 44.dp)
+                            .testTag("hokm_scoreboard_tab_last"),
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
+                            Text(
+                                text = strings.lastTrick,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                color = if (lastTrickSelected) BurnishedGold else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                             )
                         }
@@ -259,6 +305,13 @@ fun HokmScoreboardDialog(
                                 )
                             }
                         }
+                    } else if (activeTab == HokmScoreboardTab.LAST_TRICK) {
+                        HokmLastTrickContent(
+                            state = state,
+                            strings = strings,
+                            deckSkin = deckSkin,
+                            viewerSeat = viewerSeat,
+                        )
                     } else {
                         if (state.roundHistory.isEmpty()) {
                             Surface(
@@ -714,74 +767,384 @@ fun HokmLastTrickDialog(
     deckSkin: ShelemDeckSkin,
     strings: HokmStringBundle,
     onDismiss: () -> Unit,
+    viewerSeat: Int = 0,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    val winnerName = state.playerAt(lastTrick.winnerSeat)?.name.orEmpty()
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(24.dp),
             color = HokmPalette.DockGlassBg,
             border = BorderStroke(1.4.dp, ShelemPalette.FiligreeGold),
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 520.dp)
                 .testTag("hokm_last_trick_dialog"),
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        text = if (strings.isPersian) "دست قبلی (#${strings.digits(lastTrick.index + 1)})" else "Previous Trick (#${lastTrick.index + 1})",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
-                        color = ShelemPalette.FiligreeGoldBright,
+                    Icon(
+                        imageVector = Icons.Default.History,
+                        contentDescription = null,
+                        tint = BurnishedGold,
+                        modifier = Modifier.size(22.dp),
                     )
-                    IconButton(onClick = onDismiss) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (strings.isPersian) {
+                                "دست قبلی (#${strings.digits(lastTrick.index + 1)})"
+                            } else {
+                                "Last Trick (#${lastTrick.index + 1})"
+                            },
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
+                            color = ShelemPalette.FiligreeGoldBright,
+                        )
+                        Text(
+                            text = when {
+                                winnerName.isNotBlank() && strings.isPersian -> "برنده: $winnerName"
+                                winnerName.isNotBlank() -> "Won by $winnerName"
+                                strings.isPersian -> "بدون برنده"
+                                else -> "No winner"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = IvoryCardSurface.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("hokm_last_trick_close_btn"),
+                    ) {
                         Icon(Icons.Default.Close, contentDescription = null, tint = IvoryCardSurface)
                     }
                 }
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val playCount = lastTrick.plays.size.coerceAtLeast(1)
-                    val gap = 8.dp
-                    val fittedW = ((maxWidth - gap * (playCount - 1)) / playCount).coerceIn(42.dp, 58.dp)
-                    val fittedH = (fittedW.value * 1.44f).dp
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
-                    ) {
-                        lastTrick.plays.forEach { play ->
-                            val isWinner = lastTrick.winnerSeat == play.seat
-                            Column(
-                                modifier = Modifier.width(fittedW),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                ShelemPlayingCard(
-                                    card = play.card.toRenderCard(),
-                                    deckSkin = deckSkin,
-                                    isPersian = strings.isPersian,
-                                    width = fittedW,
-                                    height = fittedH,
-                                    isTrump = state.trumpMode?.suit != null && play.card.suit == state.trumpMode.suit,
-                                    isHighlighted = isWinner,
-                                    compact = true,
-                                    modifier = Modifier.testTag("hokm_last_trick_card_${play.seat}"),
-                                )
-                                Text(
-                                    text = state.playerAt(play.seat)?.name.orEmpty(),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                    color = if (isWinner) ShelemPalette.LegalGlowGold else IvoryCardSurface.copy(alpha = 0.85f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
+                HokmLastTrickSpatialTable(
+                    trick = lastTrick,
+                    state = state,
+                    viewerSeat = viewerSeat,
+                    strings = strings,
+                    deckSkin = deckSkin,
+                    cardWidth = 54.dp,
+                    cardHeight = 78.dp,
+                    tagPrefix = "hokm_last_trick_dialog",
+                    legacyCardTagPrefix = "hokm_last_trick_card",
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The last completed trick, shown as the cards that were actually laid down.
+ *
+ * In Hokm a trick is one lead plus one answer from every seat. This view keeps the most
+ * recent completed trick until the next one finishes (the engine keeps
+ * [HokmMatchState.lastTrick] for exactly that), so the table can always look back at what
+ * was just played.
+ */
+@Composable
+private fun HokmLastTrickContent(
+    state: HokmMatchState,
+    strings: HokmStringBundle,
+    deckSkin: ShelemDeckSkin,
+    viewerSeat: Int,
+    modifier: Modifier = Modifier,
+) {
+    val trick = state.lastTrick
+    if (trick == null || trick.plays.isEmpty()) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+            modifier = modifier
+                .fillMaxWidth()
+                .testTag("hokm_last_trick_empty"),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.History,
+                    contentDescription = null,
+                    tint = BurnishedGold,
+                    modifier = Modifier.size(22.dp),
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = if (strings.isPersian) "هنوز دستی بازی نشده" else "No trick played yet",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (strings.isPersian) {
+                            "با کامل شدن اولین دست، کارت‌های همان دست اینجا نمایش داده می‌شود."
+                        } else {
+                            "The first completed trick appears here with every card that was played."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
+        return
+    }
+
+    val winnerName = trick.winnerSeat?.let { state.playerAt(it)?.name }.orEmpty()
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("hokm_last_trick_content"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = buildString {
+                append(if (strings.isPersian) "دست ${strings.digits(trick.index + 1)}" else "Trick ${trick.index + 1}")
+                if (winnerName.isNotBlank()) {
+                    append(" · ")
+                    append(if (strings.isPersian) "برنده $winnerName" else "won by $winnerName")
+                }
+            },
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+            color = ShelemPalette.FiligreeGoldBright,
+        )
+
+        HokmLastTrickSpatialTable(
+            trick = trick,
+            state = state,
+            viewerSeat = viewerSeat,
+            strings = strings,
+            deckSkin = deckSkin,
+            cardWidth = 46.dp,
+            cardHeight = 66.dp,
+            tagPrefix = "hokm_last_trick",
+        )
+    }
+}
+
+/**
+ * Miniature table for a completed Hokm trick.
+ *
+ * Each card is pinned to the same polar seat slot the live table uses for that player, so the
+ * recap reads like the moment the trick landed: the viewer at the south edge, the seat to
+ * their right on the east, their partner across the north, and their left on the west. The
+ * numbered badge on each card records the actual play order.
+ */
+@Composable
+private fun HokmLastTrickSpatialTable(
+    trick: HokmTrick,
+    state: HokmMatchState,
+    viewerSeat: Int,
+    strings: HokmStringBundle,
+    deckSkin: ShelemDeckSkin,
+    cardWidth: Dp,
+    cardHeight: Dp,
+    tagPrefix: String,
+    legacyCardTagPrefix: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    val seatCount = state.seatCount.coerceAtLeast(1)
+    val density = LocalDensity.current
+    val cardWidthPx = with(density) { cardWidth.toPx() }
+    val cardHeightPx = with(density) { cardHeight.toPx() }
+    val labelExtraWPx = with(density) { 18.dp.toPx() }
+    val nameHeightPx = with(density) { 16.sp.toPx() }
+    val gapPx = with(density) { 2.dp.toPx() }
+    val edgePx = with(density) { 4.dp.toPx() }
+    val minSlotGapPx = with(density) { 5.dp.toPx() }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(cardHeight * 3f + 40.dp)
+            .testTag("${tagPrefix}_spatial_table"),
+    ) {
+        val stageW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val stageH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val cx = stageW / 2f
+        val cy = stageH / 2f
+
+        val seatAngles = remember(seatCount) {
+            (0 until seatCount).map { rel -> shelemSeatAngleDegrees(rel, seatCount) * PI / 180.0 }
+        }
+        val preferredSlotW = cardWidthPx + labelExtraWPx
+        val preferredSlotH = cardHeightPx + nameHeightPx + gapPx
+        val slotLayout = remember(stageW, stageH, seatCount, preferredSlotW, preferredSlotH) {
+            computeNonOverlappingTrickLayout(
+                arenaLeft = edgePx,
+                arenaTop = edgePx,
+                arenaRight = (stageW - edgePx).coerceAtLeast(edgePx + 24f),
+                arenaBottom = (stageH - edgePx).coerceAtLeast(edgePx + 24f),
+                seatAnglesRad = seatAngles,
+                preferredCardW = preferredSlotW,
+                preferredCardH = preferredSlotH,
+                minGapPx = minSlotGapPx,
+                maxWinnerScale = 1.0f,
+            )
+        }
+        val slotScale = (slotLayout.cardWPx / preferredSlotW.coerceAtLeast(1f)).coerceIn(0.60f, 1.0f)
+        val fittedCardW = with(density) { (cardWidthPx * slotScale).toDp() }
+        val fittedCardH = with(density) { (cardHeightPx * slotScale).toDp() }
+        val fittedSlotW = with(density) { slotLayout.cardWPx.toDp() }
+        val fittedSlotWPx = slotLayout.cardWPx
+        val fittedSlotHPx = slotLayout.cardHPx
+
+        val feltRx = (stageW * 0.5f - edgePx).coerceAtLeast(24f)
+        val feltRy = (stageH * 0.5f - edgePx).coerceAtLeast(24f)
+
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(HokmPalette.SapphireCarpetGlow, HokmPalette.SapphireCarpetBase),
+                    center = Offset(cx, cy),
+                    radius = (feltRx + feltRy) * 0.5f,
+                ),
+                topLeft = Offset(cx - feltRx, cy - feltRy),
+                size = Size(feltRx * 2f, feltRy * 2f),
+            )
+            drawOval(
+                color = ShelemPalette.FiligreeGold.copy(alpha = 0.5f),
+                topLeft = Offset(cx - feltRx, cy - feltRy),
+                size = Size(feltRx * 2f, feltRy * 2f),
+                style = Stroke(width = 1.2.dp.toPx()),
+            )
+        }
+
+        trick.plays.forEachIndexed { playIndex, play ->
+            val player = state.playerAt(play.seat) ?: return@forEachIndexed
+            val relative = ((play.seat - viewerSeat) % seatCount + seatCount) % seatCount
+            val slot = slotLayout.slots.getOrElse(relative) { slotLayout.slots.first() }
+            val rad = seatAngles[relative]
+            val sinA = sin(rad).toFloat()
+            // The viewer's south slot carries its label below the card so the felt centre stays
+            // empty; every other slot carries it above, away from the middle of the table.
+            val nameBelow = sinA > 0.55f
+            val x = slot.centerX - fittedSlotWPx / 2f
+            val y = slot.centerY - fittedSlotHPx / 2f
+            val maxX = (stageW - fittedSlotWPx).coerceAtLeast(0f)
+            val maxY = (stageH - fittedSlotHPx).coerceAtLeast(0f)
+            val isWinner = play.seat == trick.winnerSeat
+
+            Column(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            x.roundToInt().coerceIn(0, maxX.roundToInt()),
+                            y.roundToInt().coerceIn(0, maxY.roundToInt()),
+                        )
+                    }
+                    .width(fittedSlotW)
+                    .testTag("${tagPrefix}_seat_${play.seat}"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (!nameBelow) {
+                    HokmLastTrickName(
+                        name = player.name,
+                        order = playIndex + 1,
+                        orderTag = "${tagPrefix}_order_$playIndex",
+                        isWinner = isWinner,
+                        strings = strings,
+                        modifier = Modifier.testTag("${tagPrefix}_name_$playIndex"),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(width = fittedCardW, height = fittedCardH)
+                        .testTag("${tagPrefix}_card_$playIndex"),
+                ) {
+                    ShelemPlayingCard(
+                        card = play.card.toRenderCard(),
+                        deckSkin = deckSkin,
+                        isPersian = strings.isPersian,
+                        width = fittedCardW,
+                        height = fittedCardH,
+                        isTrump = state.trumpMode?.suit != null && play.card.suit == state.trumpMode.suit,
+                        isHighlighted = isWinner,
+                        compact = true,
+                        modifier = if (legacyCardTagPrefix != null) {
+                            Modifier.testTag("${legacyCardTagPrefix}_${play.seat}")
+                        } else {
+                            Modifier
+                        },
+                    )
+                }
+                if (nameBelow) {
+                    HokmLastTrickName(
+                        name = player.name,
+                        order = playIndex + 1,
+                        orderTag = "${tagPrefix}_order_$playIndex",
+                        isWinner = isWinner,
+                        strings = strings,
+                        modifier = Modifier.testTag("${tagPrefix}_name_$playIndex"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HokmLastTrickName(
+    name: String,
+    order: Int,
+    orderTag: String,
+    isWinner: Boolean,
+    strings: HokmStringBundle,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        // The play-order number lives beside the name, never on the card face: the top-left
+        // corner rank is the player's first read and must stay fully visible.
+        Surface(
+            shape = CircleShape,
+            color = if (isWinner) ShelemPalette.FiligreeGoldBright else HokmPalette.HudPillDark,
+            border = BorderStroke(0.8.dp, ShelemPalette.FiligreeGold),
+            modifier = Modifier
+                .size(12.dp)
+                .testTag(orderTag),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = strings.digits(order),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 6.5.sp,
+                        fontWeight = FontWeight.Black,
+                    ),
+                    color = if (isWinner) HokmPalette.SapphireCarpetBase else ShelemPalette.FiligreeGoldBright,
+                )
+            }
+        }
+        Text(
+            text = name.substringBefore(" "),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 9.sp,
+                fontWeight = if (isWinner) FontWeight.Black else FontWeight.Medium,
+            ),
+            color = if (isWinner) ShelemPalette.FiligreeGoldBright else IvoryCardSurface.copy(alpha = 0.9f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

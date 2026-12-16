@@ -756,6 +756,8 @@ fun HeartsMatchWorkspaceScreen(
             strings = strings,
             initialTab = scoreboardInitialTab,
             onDismiss = { showScoreboardDialog = false },
+            viewerSeat = viewerSeat,
+            deckSkin = uiState.deckSkin,
         )
     }
 

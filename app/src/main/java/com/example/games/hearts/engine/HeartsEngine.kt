@@ -37,7 +37,7 @@ data class HeartsResult(
  * - Hearts Broken lead rule (cannot lead Hearts until broken, unless hand holds only Hearts)
  * - Optional Omnibus Jack of Diamonds (-10 pts) bonus
  * - Interactive Shoot the Moon choice (+26 to rivals OR -26 to shooter)
- * - Lowest-score victory at 50/75/100 target with automatic tie-breaker hand
+ * - Lowest-score victory at configurable 50+ target with automatic tie-breaker hand
  */
 object HeartsEngine {
 

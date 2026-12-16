@@ -968,14 +968,15 @@ fun HeartsMatchSettingsModal(
             }
         }
 
-        // 2. Target Score (50/75/100 Classic or 100/150/200 Cancelling)
+        // 2. Target Score (50/75/100 Classic or 50/100/150/200 Cancelling)
         Text(
             text = if (strings.isPersian) "سقف امتیاز پایان بازی (کمترین امتیاز برنده است)" else "Match Target Score (Lowest Score Wins)",
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
         )
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             scoreChoices.forEach { score ->
                 FilterChip(
