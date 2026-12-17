@@ -1,5 +1,8 @@
 package com.example.games.deadofwinter.ui.components
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -86,6 +89,7 @@ fun DowItemInfoDialog(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .fillMaxHeight(0.9f)
                     .padding(horizontal = 18.dp)
                     .clickable(enabled = false) {}
                     .testTag("dow_item_info_dialog"),
@@ -95,7 +99,10 @@ fun DowItemInfoDialog(
                 shadowElevation = 18.dp,
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(

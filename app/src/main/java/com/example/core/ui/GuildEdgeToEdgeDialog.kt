@@ -36,6 +36,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -222,6 +223,7 @@ fun GuildEdgeToEdgeDialog(
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val configuration = LocalConfiguration.current
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(
@@ -232,6 +234,15 @@ fun GuildEdgeToEdgeDialog(
         ),
     ) {
         val dialogView = LocalView.current
+        LaunchedEffect(configuration) {
+            dialogView.post {
+                (dialogView.parent as? DialogWindowProvider)?.window?.setLayout(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+                dialogView.requestLayout()
+            }
+        }
         SideEffect {
             val window = (dialogView.parent as? DialogWindowProvider)?.window
             if (window != null) {

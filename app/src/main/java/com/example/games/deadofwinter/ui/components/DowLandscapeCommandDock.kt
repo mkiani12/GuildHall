@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Science
@@ -90,6 +91,7 @@ import com.example.core.ui.BeveledLacquerCtaButton
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.engine.DowEngine
+import com.example.games.deadofwinter.model.DowVariant
 import com.example.games.deadofwinter.model.DowAbilityKind
 import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowModule
@@ -98,7 +100,7 @@ import com.example.games.deadofwinter.model.DowPlayerState
 import com.example.games.deadofwinter.model.DowSurvivorState
 import com.example.games.deadofwinter.ui.DowStrings
 
-enum class DowLandscapeDockTab { SQUAD, ACTIONS, HAND }
+enum class DowLandscapeDockTab { SURVIVORS, ACTIONS, HAND }
 
 /**
  * Slim gilded edge pull-tab shown on the right edge of the map when the tactical dock is collapsed.
@@ -220,6 +222,7 @@ fun DowLandscapeCommandDock(
     strings: DowStrings,
     onSelectDie: (Int) -> Unit,
     onSelectSurvivor: (String) -> Unit,
+    onInspectSurvivor: (String) -> Unit = {},
     onFocusLocation: (String) -> Unit,
     onToggleCard: (String) -> Unit,
     onMoveSelected: (String, String?) -> Unit,
@@ -252,7 +255,7 @@ fun DowLandscapeCommandDock(
     val p = DeadOfWinterPalette
     val haptics = rememberBoardHaptics()
     val listState = rememberLazyListState()
-    var activeTab by rememberSaveable { mutableStateOf(DowLandscapeDockTab.SQUAD) }
+    var activeTab by rememberSaveable { mutableStateOf(DowLandscapeDockTab.SURVIVORS) }
     var searchExtraNoise by rememberSaveable { mutableIntStateOf(0) }
     var selectedColonyGate by rememberSaveable(focusedGateIndex) { mutableIntStateOf(focusedGateIndex ?: 0) }
     var itemSheetCardId by remember { mutableStateOf<String?>(null) }
@@ -461,14 +464,14 @@ fun DowLandscapeCommandDock(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             val handCount = viewer?.hand?.size ?: 0
-                            val squadCount = viewer?.livingSurvivors()?.size ?: 0
+                            val survivorCount = viewer?.livingSurvivors()?.size ?: 0
                             DowDockTabButton(
-                                selected = activeTab == DowLandscapeDockTab.SQUAD,
-                                label = "${strings.t("Squad", "تیم")} (${strings.digit(squadCount)})",
+                                selected = activeTab == DowLandscapeDockTab.SURVIVORS,
+                                label = "${strings.survivors} (${strings.digit(survivorCount)})",
                                 icon = Icons.Default.Groups,
-                                onClick = { activeTab = DowLandscapeDockTab.SQUAD },
-                                testTag = "dow_dock_tab_squad",
-                                modifier = Modifier.weight(1f),
+                                onClick = { activeTab = DowLandscapeDockTab.SURVIVORS },
+                                testTag = "dow_dock_tab_survivors",
+                                modifier = Modifier.weight(1.18f),
                             )
                             DowDockTabButton(
                                 selected = activeTab == DowLandscapeDockTab.ACTIONS,
@@ -476,7 +479,7 @@ fun DowLandscapeCommandDock(
                                 icon = Icons.Default.Gavel,
                                 onClick = { activeTab = DowLandscapeDockTab.ACTIONS },
                                 testTag = "dow_dock_tab_actions",
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(0.91f),
                             )
                             DowDockTabButton(
                                 selected = activeTab == DowLandscapeDockTab.HAND,
@@ -484,7 +487,7 @@ fun DowLandscapeCommandDock(
                                 icon = Icons.Default.Style,
                                 onClick = { activeTab = DowLandscapeDockTab.HAND },
                                 testTag = "dow_dock_tab_hand",
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(0.91f),
                             )
                         }
                         HorizontalDivider(color = BurnishedGold.copy(alpha = 0.22f))
@@ -492,7 +495,7 @@ fun DowLandscapeCommandDock(
                 }
 
                 when (activeTab) {
-                    DowLandscapeDockTab.SQUAD -> dowDockSquadItems(
+                    DowLandscapeDockTab.SURVIVORS -> dowDockSquadItems(
                         state = state,
                         viewer = viewer,
                         selectedSurvivorId = selectedSurvivor?.instanceId,
@@ -502,6 +505,7 @@ fun DowLandscapeCommandDock(
                             onSelectSurvivor(survId)
                             viewer?.survivorById(survId)?.locationId?.let(onFocusLocation)
                         },
+                        onInspectSurvivor = onInspectSurvivor,
                         onToggleRest = onToggleRest,
                         onUseAbility = onUseAbility,
                         onInspectEquipped = { equippedInfoCardId = it },
@@ -522,7 +526,7 @@ fun DowLandscapeCommandDock(
                         onAttackZombie = onAttackZombie,
                         onAttackBandit = onAttackBandit,
                         onAttackSurvivor = onAttackSurvivor,
-                        onSearch = { onSearch(searchExtraNoise) },
+                        onSearch = { onSearch(0) },
                         onRepeatSearch = onRepeatSearch,
                         onDrawScavengerGear = onDrawScavengerGear,
                         onBarricade = onBarricade,
@@ -649,6 +653,45 @@ fun DowLandscapeCommandDock(
 }
 
 @Composable
+private fun DowDockConditionSeal(
+    countText: String,
+    active: Boolean,
+    accent: Color,
+    testTag: String,
+    art: @Composable () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = if (active) accent.copy(alpha = 0.16f) else DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.55f),
+        border = BorderStroke(
+            width = if (active) 1.dp else 0.7.dp,
+            color = if (active) accent.copy(alpha = 0.82f) else DeadOfWinterPalette.FrostTableBorder,
+        ),
+        modifier = Modifier.testTag(testTag),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 3.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.size(16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                art()
+            }
+            Text(
+                text = countText,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Black,
+                color = if (active) DeadOfWinterPalette.SnowdriftPaper else DeadOfWinterPalette.GlacierIce.copy(alpha = 0.6f),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
 private fun DowDockTabButton(
     selected: Boolean,
     label: String,
@@ -671,23 +714,23 @@ private fun DowDockTabButton(
             .testTag(testTag),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 5.dp),
+            modifier = Modifier.padding(horizontal = 2.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = if (selected) BurnishedGoldBright else p.GlacierIce,
-                modifier = Modifier.size(13.dp),
+                modifier = Modifier.size(12.dp),
             )
             Text(
                 text = label,
-                fontSize = 9.5.sp,
+                fontSize = 8.5.sp,
                 fontWeight = if (selected) FontWeight.Black else FontWeight.SemiBold,
                 color = if (selected) p.SnowdriftPaper else p.GlacierIce,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
             )
         }
     }
@@ -701,6 +744,7 @@ private fun LazyListScope.dowDockSquadItems(
     isMyTurn: Boolean,
     strings: DowStrings,
     onSelectSurvivor: (String) -> Unit,
+    onInspectSurvivor: (String) -> Unit,
     onToggleRest: (String) -> Unit,
     onUseAbility: (String) -> Unit,
     onInspectEquipped: (String) -> Unit,
@@ -730,8 +774,9 @@ private fun LazyListScope.dowDockSquadItems(
             val name = def?.let { if (strings.isPersian) it.nameFa else it.name } ?: surv.cardId
             val locName = DowBoard.nameFor(surv.locationId, strings.isPersian)
             val isSelected = surv.instanceId == selectedSurvivorId
-            val hasActiveAbility = def != null && def.abilityKind != DowAbilityKind.NONE && !surv.abilityUsedThisRound
-            val canRest = isMyTurn && surv.locationId == DowBoard.COLONY_ID && !surv.restedThisTurn
+            val hasActiveAbility = def != null && def.isManualAbility && !surv.abilityUsedThisRound
+            val restVariantEnabled = state.settings.hasVariant(DowVariant.REST)
+            val canRest = restVariantEnabled && isMyTurn && surv.locationId == DowBoard.COLONY_ID && !surv.restedThisTurn
 
             Surface(
                 onClick = { onSelectSurvivor(surv.instanceId) },
@@ -808,6 +853,45 @@ private fun LazyListScope.dowDockSquadItems(
                         }
                     }
 
+                    // Frostbite & Bleed illustrated status seals — always shown on every survivor
+                    // card in the Survivor tab, lit when active and muted at zero.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DowDockConditionSeal(
+                            countText = strings.digit(surv.wounds),
+                            active = surv.wounds > 0,
+                            accent = DeadOfWinterPalette.BiohazardCrimson,
+                            testTag = "dow_dock_bleed_${surv.instanceId}",
+                            art = { DowBleedArt(size = 16.dp) },
+                        )
+                        DowDockConditionSeal(
+                            countText = strings.digit(surv.frostbite),
+                            active = surv.frostbite > 0,
+                            accent = DeadOfWinterPalette.FrostbiteCyan,
+                            testTag = "dow_dock_frost_${surv.instanceId}",
+                            art = { DowFrostbiteArt(size = 16.dp) },
+                        )
+                        if (surv.despair > 0) {
+                            DowDockConditionSeal(
+                                countText = strings.digit(surv.despair),
+                                active = true,
+                                accent = DeadOfWinterPalette.DespairViolet,
+                                testTag = "dow_dock_despair_${surv.instanceId}",
+                                art = {
+                                    Icon(
+                                        imageVector = Icons.Default.Warning,
+                                        contentDescription = strings.despair,
+                                        tint = DeadOfWinterPalette.DespairViolet,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                },
+                            )
+                        }
+                    }
+
                     // Equipped gear badges (clickable for full card info)
                     if (surv.equippedItemIds.isNotEmpty()) {
                         FlowRow(
@@ -841,11 +925,38 @@ private fun LazyListScope.dowDockSquadItems(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
+                        if (def != null &&
+                            (def.abilityText.isNotBlank() || def.abilityTextFa.isNotBlank())
+                        ) {
+                            OutlinedButton(
+                                onClick = { onInspectSurvivor(surv.instanceId) },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.75f)),
+                                modifier = Modifier
+                                    .heightIn(min = 34.dp)
+                                    .testTag("dow_dock_view_ability_${surv.instanceId}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Info,
+                                    contentDescription = null,
+                                    tint = BurnishedGoldBright,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Spacer(Modifier.width(3.dp))
+                                Text(
+                                    text = strings.t("Info", "اطلاعات"),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BurnishedGoldBright,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                         if (def != null && def.abilityKind != DowAbilityKind.NONE) {
                             OutlinedButton(
                                 onClick = { onUseAbility(surv.instanceId) },
                                 enabled = isMyTurn && hasActiveAbility,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                 border = BorderStroke(
                                     1.dp,
                                     if (isMyTurn && hasActiveAbility) BurnishedGold else p.FrostTableBorder,
@@ -856,21 +967,21 @@ private fun LazyListScope.dowDockSquadItems(
                                     .testTag("dow_dock_ability_${surv.instanceId}"),
                             ) {
                                 Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = BurnishedGoldBright, modifier = Modifier.size(12.dp))
-                                Spacer(Modifier.width(4.dp))
+                                Spacer(Modifier.width(3.dp))
                                 Text(
-                                    text = if (surv.abilityUsedThisRound) strings.t("Used", "استفاده‌شده") else strings.ability,
-                                    fontSize = 9.5.sp,
+                                    text = if (surv.abilityUsedThisRound) strings.t("Used", "استفاده‌شده") else strings.useAbility,
+                                    fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = p.SnowdriftPaper,
                                     maxLines = 1,
                                 )
                             }
                         }
-                        if (surv.locationId == DowBoard.COLONY_ID) {
+                        if (surv.locationId == DowBoard.COLONY_ID && (restVariantEnabled || surv.isResting)) {
                             OutlinedButton(
                                 onClick = { onToggleRest(surv.instanceId) },
                                 enabled = canRest,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                 border = BorderStroke(
                                     1.dp,
                                     if (surv.isResting) p.GlacierIce else p.FrostTableBorder,
@@ -883,9 +994,10 @@ private fun LazyListScope.dowDockSquadItems(
                                 Spacer(Modifier.width(3.dp))
                                 Text(
                                     text = if (surv.isResting) strings.t("Resting", "در استراحت") else strings.t("Rest", "استراحت"),
-                                    fontSize = 9.5.sp,
+                                    fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = p.SnowdriftPaper,
+                                    maxLines = 1,
                                 )
                             }
                         }
@@ -1069,7 +1181,7 @@ private fun LazyListScope.dowDockActionItems(
                                 color = BurnishedGoldBright,
                             )
                             Text(
-                                text = "+${strings.digit(searchExtraNoise)} ${strings.noise}",
+                                text = "${strings.noise} ${strings.digit(locState?.noise ?: 0)}/3",
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = p.NoiseAmber,
@@ -1077,29 +1189,18 @@ private fun LazyListScope.dowDockActionItems(
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            for (n in 0..3) {
-                                val chosen = n == searchExtraNoise
-                                Surface(
-                                    onClick = { onSearchNoiseChanged(n) },
-                                    shape = RoundedCornerShape(7.dp),
-                                    color = if (chosen) p.NoiseAmber.copy(alpha = 0.28f) else p.FrostTableNight,
-                                    border = BorderStroke(1.dp, if (chosen) p.NoiseAmber else p.FrostTableBorder),
-                                    modifier = Modifier.size(30.dp).testTag("dow_dock_noise_$n"),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = strings.digit(n),
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Black,
-                                            color = p.SnowdriftPaper,
-                                        )
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.width(2.dp))
+                            Text(
+                                text = strings.t(
+                                    "Reveal 1 card, then choose whether to make noise for more.",
+                                    "۱ کارت رو شود، سپس انتخاب کنید برای کارت بیشتر سر و صدا ایجاد کنید.",
+                                ),
+                                fontSize = 8.5.sp,
+                                color = p.GlacierIce,
+                                modifier = Modifier.weight(1f),
+                            )
                             Button(
                                 onClick = onSearch,
                                 enabled = canSearch,
@@ -1109,7 +1210,6 @@ private fun LazyListScope.dowDockActionItems(
                                     contentColor = p.WeatheredInk,
                                 ),
                                 modifier = Modifier
-                                    .weight(1f)
                                     .heightIn(min = 34.dp)
                                     .testTag("dow_dock_action_search"),
                             ) {

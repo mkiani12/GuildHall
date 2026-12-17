@@ -115,6 +115,7 @@ object GameCatalog {
     const val HOKM_ID = "hokm_classic"
     const val HEARTS_ID = "hearts_classic"
     const val HAFT_KHABIS_ID = "haft_khabis"
+    const val WINGSPAN_ID = "wingspan"
 
     val allGames: List<GameDescriptor> = listOf(
         GameDescriptor(
@@ -289,6 +290,26 @@ object GameCatalog {
                 GuildPlayMode.NEARBY_LOCAL,
                 GuildPlayMode.PASS_AND_PLAY,
                 GuildPlayMode.ONLINE,
+            ),
+            hasInteractiveTutorial = true,
+            hasRulesAid = true,
+        ),
+        GameDescriptor(
+            gameId = WINGSPAN_ID,
+            category = GameCategory.BOARD_GAMES,
+            titleEn = "Wingspan",
+            titleFa = "وینگ‌اسپن",
+            subtitleEn = "Build a dawn aviary across forest, grassland, and wetland with 72 real bird species and all four expansions.",
+            subtitleFa = "در جنگل، چمنزار و تالاب یک پرنده‌ستان بسازید؛ با ۷۲ گونه پرنده واقعی و هر چهار بسته الحاقی.",
+            badgeEn = "4 ROUNDS · 72 BIRDS · 4 EXPANSIONS",
+            badgeFa = "۴ دور · ۷۲ پرنده · ۴ بسته الحاقی",
+            iconRes = R.drawable.img_wingspan_icon,
+            bannerRes = R.drawable.img_wingspan_hero,
+            minPlayers = 1,
+            maxPlayers = 5,
+            estimatedMinutes = 45,
+            supportedModes = listOf(
+                GuildPlayMode.PASS_AND_PLAY,
             ),
             hasInteractiveTutorial = true,
             hasRulesAid = true,

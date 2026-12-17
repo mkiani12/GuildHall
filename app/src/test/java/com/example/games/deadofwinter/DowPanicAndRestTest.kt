@@ -10,6 +10,7 @@ import com.example.games.deadofwinter.model.DowActionTypes
 import com.example.games.deadofwinter.model.DowDieInstance
 import com.example.games.deadofwinter.model.DowGameSettings
 import com.example.games.deadofwinter.model.DowLocationState
+import com.example.games.deadofwinter.model.DowVariant
 import com.example.games.deadofwinter.ui.components.DowInjurySeverity
 import com.example.games.deadofwinter.ui.components.computeInjuryProfile
 import org.junit.Assert.assertEquals
@@ -29,7 +30,7 @@ class DowPanicAndRestTest {
                 LobbySeat("p2", "Bram", 1),
             ),
             mode = GameMode.PASS_AND_PLAY,
-            settings = DowGameSettings(randomSeed = 1101L, crossroadsEnabled = false),
+            settings = DowGameSettings(randomSeed = 1101L, crossroadsEnabled = false, variants = listOf(DowVariant.PANIC.name)),
             sessionId = "dow_panic_unit",
         )
         val p1 = base.players.first()
@@ -60,13 +61,22 @@ class DowPanicAndRestTest {
                 actionType = DowActionTypes.SEARCH,
                 survivorId = searcher.instanceId,
                 dieId = highDie.id,
-                noise = 1,
+                noise = 0,
             ),
         )
         assertTrue(searchOutcome.accepted)
+        val noiseOutcome = DowEngine.applyAction(
+            searchOutcome.state,
+            DowAction(
+                senderId = p1.id,
+                actionType = DowActionTypes.REPEAT_SEARCH,
+                survivorId = searcher.instanceId,
+            ),
+        )
+        assertTrue(noiseOutcome.errorMessage, noiseOutcome.accepted)
 
         val keepOutcome = DowEngine.applyAction(
-            searchOutcome.state,
+            noiseOutcome.state,
             DowAction(
                 senderId = p1.id,
                 actionType = DowActionTypes.RESOLVE_SEARCH,
@@ -119,7 +129,7 @@ class DowPanicAndRestTest {
                 LobbySeat("p2", "Bram", 1),
             ),
             mode = GameMode.PASS_AND_PLAY,
-            settings = DowGameSettings(randomSeed = 1102L, crossroadsEnabled = false),
+            settings = DowGameSettings(randomSeed = 1102L, crossroadsEnabled = false, variants = listOf(DowVariant.REST.name)),
             sessionId = "dow_rest_unit",
         )
         val p1 = base.players.first()

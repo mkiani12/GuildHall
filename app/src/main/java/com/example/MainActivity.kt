@@ -75,6 +75,9 @@ import com.example.games.chinatown.ui.screens.MatchWorkspaceScreen
 import com.example.games.chinatown.ui.screens.NearbyLocalLobbyScreen
 import com.example.games.chinatown.ui.screens.PassAndPlayLobbyScreen
 import com.example.games.chinatown.viewmodel.GameSessionViewModel
+import com.example.games.deadofwinter.debug.DowDebug
+import com.example.games.deadofwinter.debug.DowDebugCategory
+import com.example.games.deadofwinter.debug.DowDebugScenarios
 import com.example.games.deadofwinter.model.DowPhase
 import com.example.games.deadofwinter.ui.DowStrings
 import com.example.games.deadofwinter.ui.screens.DowMatchWorkspaceScreen
@@ -102,6 +105,12 @@ import com.example.games.shelem.ui.screens.ShelemNearbyLobbyScreen
 import com.example.games.shelem.ui.screens.ShelemPassAndPlayLobbyScreen
 import com.example.games.shelem.ui.screens.ShelemTutorialScreen
 import com.example.games.shelem.viewmodel.ShelemSessionViewModel
+import com.example.games.wingspan.debug.WingspanDebug
+import com.example.games.wingspan.debug.WingspanDebugCategory
+import com.example.games.wingspan.ui.screens.WingspanMatchScreen
+import com.example.games.wingspan.ui.screens.WingspanSetupScreen
+import com.example.games.wingspan.ui.screens.WingspanTutorialScreen
+import com.example.games.wingspan.viewmodel.WingspanSessionViewModel
 import com.example.games.hokm.model.HokmPhase
 import com.example.games.hokm.model.HokmPlayMode
 import com.example.games.hokm.ui.screens.HokmMatchWorkspaceScreen
@@ -176,6 +185,9 @@ object GuildHallRoutes {
     const val HAFT_KHABIS_PASS_AND_PLAY = "haft_khabis_pass_and_play"
     const val HAFT_KHABIS_NEARBY = "haft_khabis_nearby"
     const val HAFT_KHABIS_MATCH = "haft_khabis_match"
+    const val WINGSPAN_TUTORIAL = "wingspan_tutorial"
+    const val WINGSPAN_PASS_AND_PLAY = "wingspan_pass_and_play"
+    const val WINGSPAN_MATCH = "wingspan_match"
 
     fun gameLauncher(gameId: String): String = "game_launcher/$gameId"
     fun playerProfile(uid: String? = null): String =
@@ -223,6 +235,7 @@ fun GuildHallApp(
     hokmViewModel: HokmSessionViewModel = viewModel(),
     heartsViewModel: HeartsSessionViewModel = viewModel(),
     haftKhabisViewModel: HaftKhabisSessionViewModel = viewModel(),
+    wingspanViewModel: WingspanSessionViewModel = viewModel(),
 ) {
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -241,6 +254,7 @@ fun GuildHallApp(
     val heartsNearbyState by heartsViewModel.nearbyState.collectAsStateWithLifecycle()
     val haftKhabisUiState by haftKhabisViewModel.uiState.collectAsStateWithLifecycle()
     val haftKhabisNearbyState by haftKhabisViewModel.nearbyState.collectAsStateWithLifecycle()
+    val wingspanUiState by wingspanViewModel.uiState.collectAsStateWithLifecycle()
 
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
@@ -252,6 +266,61 @@ fun GuildHallApp(
     }
     val systemIsDark = isSystemInDarkTheme()
     val isDarkTheme = uiState.themeMode.isDark(systemIsDark)
+
+    // Dev-build deep link for automated emulator scenario runs:
+    //   adb shell am start ... --es dow_debug_scenario "ability:alexis_grey" --ez dow_debug_autorun true
+    LaunchedEffect(Unit) {
+        if (!DowDebug.isDebugBuild) return@LaunchedEffect
+        val activity = context as? android.app.Activity ?: return@LaunchedEffect
+        val intent = activity.intent ?: return@LaunchedEffect
+        val scenarioId = intent.getStringExtra("dow_debug_scenario")
+        if (scenarioId.isNullOrBlank()) return@LaunchedEffect
+        val tab = intent.getStringExtra("dow_debug_tab")
+        val autorun = intent.getBooleanExtra("dow_debug_autorun", false)
+        val autoplay = intent.getBooleanExtra("dow_debug_autoplay", false)
+        DowDebug.log(
+            DowDebugCategory.NAV,
+            "Debug intent received",
+            "scenario=$scenarioId autorun=$autorun autoplay=$autoplay tab=$tab",
+        )
+        if (dowViewModel.loadDebugScenario(scenarioId)) {
+            if (autoplay) {
+                dowViewModel.debugAutoPlayToEnd()
+            } else if (autorun) {
+                DowDebugScenarios.build(scenarioId)?.scriptedAction?.let { action ->
+                    dowViewModel.debugRunScriptedAction(action)
+                }
+            }
+            if (!tab.isNullOrBlank()) DowDebug.requestPanel(tab)
+            navController.navigate(GuildHallRoutes.DOW_MATCH) { launchSingleTop = true }
+        }
+    }
+
+    // Dev-build Wingspan debug engine deep link:
+    //   adb shell am start ... --es wingspan_debug_scenario "full_game_all_4p" --ez wingspan_debug_autoplay true --es wingspan_debug_tab LOGS
+    LaunchedEffect(Unit) {
+        if (!WingspanDebug.isDebugBuild) return@LaunchedEffect
+        val activity = context as? android.app.Activity ?: return@LaunchedEffect
+        val intent = activity.intent ?: return@LaunchedEffect
+        val scenarioId = intent.getStringExtra("wingspan_debug_scenario")
+        if (scenarioId.isNullOrBlank()) return@LaunchedEffect
+        val tab = intent.getStringExtra("wingspan_debug_tab")
+        val autoplay = intent.getBooleanExtra("wingspan_debug_autoplay", false)
+        val speedExtra = intent.getIntExtra("wingspan_debug_speed", 0)
+        WingspanDebug.log(
+            WingspanDebugCategory.NAV,
+            "Wingspan debug intent received",
+            "scenario=$scenarioId autoplay=$autoplay speed=$speedExtra tab=$tab",
+        )
+        if (wingspanViewModel.loadDebugScenario(scenarioId)) {
+            if (speedExtra > 0) wingspanViewModel.setDebugAutoplaySpeed(speedExtra.toLong())
+            if (autoplay) {
+                wingspanViewModel.debugAutoPlayToEnd((if (speedExtra > 0) speedExtra else 90).toLong())
+            }
+            if (!tab.isNullOrBlank()) WingspanDebug.requestPanel(tab)
+            navController.navigate(GuildHallRoutes.WINGSPAN_MATCH) { launchSingleTop = true }
+        }
+    }
 
     // Sync Android status/navigation bar icon polarity only when polarity actually changes,
     // avoiding a redundant Frame-1 enableEdgeToEdge WMS SurfaceSyncGroup relayout.
@@ -310,6 +379,9 @@ fun GuildHallApp(
     }
     LaunchedEffect(uiState.localDisplayName, uiState.localAvatarId) {
         marsViewModel.syncProfile(uiState.localDisplayName, uiState.localAvatarId)
+    }
+    LaunchedEffect(uiState.localDisplayName, uiState.localAvatarId) {
+        wingspanViewModel.syncProfile(uiState.localDisplayName, uiState.localAvatarId)
     }
     LaunchedEffect(uiState.activeOnlineRoom) {
         marsViewModel.syncOnlineRoom(uiState.activeOnlineRoom)
@@ -568,6 +640,7 @@ fun GuildHallApp(
             GuildHallRoutes.HOKM_MATCH -> GameCatalog.HOKM_ID
             GuildHallRoutes.HEARTS_MATCH -> GameCatalog.HEARTS_ID
             GuildHallRoutes.HAFT_KHABIS_MATCH -> GameCatalog.HAFT_KHABIS_ID
+            GuildHallRoutes.WINGSPAN_MATCH -> GameCatalog.WINGSPAN_ID
             else -> ""
         }
         viewModel.setActiveMatchPresence(activeGame)
@@ -1422,6 +1495,7 @@ fun GuildHallApp(
                         GameCatalog.HOKM_ID -> hokmUiState.savedLocalMatch
                         GameCatalog.HEARTS_ID -> heartsUiState.savedLocalMatch
                         GameCatalog.HAFT_KHABIS_ID -> haftKhabisUiState.savedLocalMatch
+                        GameCatalog.WINGSPAN_ID -> null
                         else -> uiState.savedLocalMatch
                     }
                     GameLauncherScreen(
@@ -1475,6 +1549,10 @@ fun GuildHallApp(
                                     GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.HAFT_KHABIS_PASS_AND_PLAY)
                                     GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                                 }
+                                GameCatalog.WINGSPAN_ID -> when (mode) {
+                                    GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.WINGSPAN_PASS_AND_PLAY)
+                                    else -> Unit
+                                }
                                 else -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                             }
                         },
@@ -1502,6 +1580,9 @@ fun GuildHallApp(
                                     launchSingleTop = true
                                 }
                                 GameCatalog.HAFT_KHABIS_ID -> navController.navigate(GuildHallRoutes.HAFT_KHABIS_TUTORIAL) {
+                                    launchSingleTop = true
+                                }
+                                GameCatalog.WINGSPAN_ID -> navController.navigate(GuildHallRoutes.WINGSPAN_TUTORIAL) {
                                     launchSingleTop = true
                                 }
                             }
@@ -2251,6 +2332,48 @@ fun GuildHallApp(
                             onDismiss = viewModel::dismissEndGameAwards,
                         )
                     }
+                }
+
+                composable(GuildHallRoutes.WINGSPAN_TUTORIAL) {
+                    WingspanTutorialScreen(
+                        onBack = { navController.popBackStack() },
+                        onStartSetup = {
+                            viewModel.recordExternalMissionEvent(MissionEvent.TutorialCompleted(GameCatalog.WINGSPAN_ID))
+                            navController.navigate(GuildHallRoutes.WINGSPAN_PASS_AND_PLAY) { launchSingleTop = true }
+                        },
+                    )
+                }
+
+                composable(GuildHallRoutes.WINGSPAN_PASS_AND_PLAY) {
+                    WingspanSetupScreen(
+                        uiState = wingspanUiState,
+                        onToggleExpansion = wingspanViewModel::toggleExpansion,
+                        onSelectAllExpansions = wingspanViewModel::selectAllExpansions,
+                        onClearExpansions = { wingspanViewModel.setExpansions(emptySet()) },
+                        onSetPlayerCount = wingspanViewModel::setPlayerCount,
+                        onUpdateSeatName = wingspanViewModel::updateSeatName,
+                        onToggleSeatBot = wingspanViewModel::toggleSeatBot,
+                        onCycleBotDifficulty = wingspanViewModel::cycleSeatBotDifficulty,
+                        onStartMatch = {
+                            wingspanViewModel.startMatch()
+                            navController.navigate(GuildHallRoutes.WINGSPAN_MATCH) { launchSingleTop = true }
+                        },
+                        onOpenTutorial = {
+                            navController.navigate(GuildHallRoutes.WINGSPAN_TUTORIAL) { launchSingleTop = true }
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(GuildHallRoutes.WINGSPAN_MATCH) {
+                    WingspanMatchScreen(
+                        uiState = wingspanUiState,
+                        viewModel = wingspanViewModel,
+                        onBack = { navController.popBackStack() },
+                        onExitToHub = {
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                    )
                 }
 
                 composable(GuildHallRoutes.SHELEM_TUTORIAL) {

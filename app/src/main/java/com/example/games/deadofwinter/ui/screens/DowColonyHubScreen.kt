@@ -89,6 +89,7 @@ import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.data.DowPanicDeck
 import com.example.games.deadofwinter.engine.DowEngine
+import com.example.games.deadofwinter.model.DowVariant
 import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowLocationState
 import com.example.games.deadofwinter.model.DowPhase
@@ -185,7 +186,10 @@ fun DowColonyHubScreen(
     val totalOutskirtsNoise = remember(state.colony.noise, state.locations) {
         DowPanicDeck.totalNoise(state)
     }
-    val panicTriggered = state.activePanic != null || totalOutskirtsNoise >= DowPanicDeck.NOISE_THRESHOLD
+    val panicVariantEnabled = state.settings.hasVariant(DowVariant.PANIC)
+    val restVariantEnabled = state.settings.hasVariant(DowVariant.REST)
+    val panicTriggered = panicVariantEnabled &&
+        (state.activePanic != null || totalOutskirtsNoise >= DowPanicDeck.NOISE_THRESHOLD)
     val canBoostDieWithFood = isMyTurn &&
         colony.food > 0 &&
         selectedDieIndex >= 0 &&
@@ -234,7 +238,7 @@ fun DowColonyHubScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         // The command deck floats over the bottom of the board; keep the last card
         // reachable above the collapsed bar instead of hiding behind it.
-        contentPadding = PaddingValues(bottom = 96.dp),
+        contentPadding = PaddingValues(start = 2.dp, end = 2.dp, top = 2.dp, bottom = 140.dp),
     ) {
         // 1. CUSTOM TABLETOP COLONY ARTWORK HERO + SCENARIO + PHYSICAL MORALE & ROUND TRACKERS
         item(key = "colony_hero_board") {
@@ -552,15 +556,18 @@ fun DowColonyHubScreen(
                                 kind = DowPhysicalTokenKind.NOISE,
                                 count = totalOutskirtsNoise,
                                 title = strings.noise.uppercase(),
-                                subtitle = if (panicTriggered) {
-                                    strings.t(
+                                subtitle = when {
+                                    panicTriggered -> strings.t(
                                         "PANIC TRIGGERED (${strings.ratio(totalOutskirtsNoise, DowPanicDeck.NOISE_THRESHOLD)})",
                                         "وحشت فعال شد (${strings.ratio(totalOutskirtsNoise, DowPanicDeck.NOISE_THRESHOLD)})",
                                     )
-                                } else {
-                                    strings.t(
+                                    panicVariantEnabled -> strings.t(
                                         "Panic at ${strings.digit(DowPanicDeck.NOISE_THRESHOLD)} (${strings.ratio(totalOutskirtsNoise, DowPanicDeck.NOISE_THRESHOLD)})",
                                         "وحشت در ${strings.digit(DowPanicDeck.NOISE_THRESHOLD)} (${strings.ratio(totalOutskirtsNoise, DowPanicDeck.NOISE_THRESHOLD)})",
+                                    )
+                                    else -> strings.t(
+                                        "Noise tokens in the outskirts (Panic variant is off)",
+                                        "نشانه‌های سر و صدا در حومه (واریانت وحشت خاموش است)",
                                     )
                                 },
                                 strings = strings,
@@ -570,7 +577,7 @@ fun DowColonyHubScreen(
                                 } else {
                                     strings.t("Panic Deck", "دسته وحشت")
                                 },
-                                actionEnabled = true,
+                                actionEnabled = panicVariantEnabled,
                                 actionTestTag = "dow_hub_open_panic_btn",
                                 onActionClick = onOpenPanicDeck,
                                 modifier = Modifier
@@ -1080,7 +1087,7 @@ fun DowColonyHubScreen(
                                 if (def != null) {
                                     val canTriggerAbility = isMyTurn &&
                                         owner.id == viewer?.id &&
-                                        !def.passive &&
+                                        def.isManualAbility &&
                                         !surv.abilityUsedThisRound &&
                                         def.abilityText.isNotBlank() &&
                                         (def.abilityCost == 0 || (selectedDieValue != null && selectedDieValue >= def.abilityCost))
@@ -1167,8 +1174,8 @@ fun DowColonyHubScreen(
                                             surv.instanceId
                                         }
                                     },
-                                    canToggleRest = isMyTurn && owner.id == viewer?.id && surv.locationId == DowBoard.COLONY_ID,
-                                    onToggleRest = if (owner.id == viewer?.id && surv.locationId == DowBoard.COLONY_ID) {
+                                    canToggleRest = restVariantEnabled && isMyTurn && owner.id == viewer?.id && surv.locationId == DowBoard.COLONY_ID,
+                                    onToggleRest = if (restVariantEnabled && owner.id == viewer?.id && surv.locationId == DowBoard.COLONY_ID) {
                                         { onToggleRest(surv.instanceId) }
                                     } else {
                                         null

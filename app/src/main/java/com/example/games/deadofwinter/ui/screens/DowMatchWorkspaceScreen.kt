@@ -45,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -80,12 +81,18 @@ import com.example.core.ui.LeaveTableConfirmDialog
 import com.example.core.ui.TabletopAtmosphereBackground
 import com.example.games.chinatown.model.GameMode
 import com.example.games.deadofwinter.data.DowBoard
+import com.example.games.deadofwinter.debug.DowDebugCategory
+import com.example.games.deadofwinter.debug.DowDebug
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.engine.DowBetrayalEngine
 import com.example.games.deadofwinter.engine.DowDiceSystem
+import com.example.games.deadofwinter.model.DowVariant
+import com.example.games.deadofwinter.model.DowActionTypes
 import com.example.games.deadofwinter.model.DowPhase
 import com.example.games.deadofwinter.ui.DowStrings
+import com.example.games.deadofwinter.ui.components.DowAbilityCardPickerDialog
 import com.example.games.deadofwinter.ui.components.DowAbilityDicePickerDialog
+import com.example.games.deadofwinter.ui.components.DowActionStoryOverlay
 import com.example.games.deadofwinter.ui.components.DowActionFocusPulse
 import com.example.games.deadofwinter.ui.components.DowArchiveDialog
 import com.example.games.deadofwinter.ui.components.DowArchiveTab
@@ -100,12 +107,17 @@ import com.example.games.deadofwinter.ui.components.DowCollapsedDockPullTab
 import com.example.games.deadofwinter.ui.components.DowColonyPhaseDriver
 import com.example.games.deadofwinter.ui.components.DowColonyPhaseReportDialog
 import com.example.games.deadofwinter.ui.components.DowCrisisBoardOverlay
+import com.example.games.deadofwinter.ui.components.DowCrisisIntelRevealDialog
 import com.example.games.deadofwinter.ui.components.DowCrisisResolutionLogSheet
 import com.example.games.deadofwinter.ui.components.DowCrossroadsDeckDrawer
+import com.example.games.deadofwinter.ui.components.DowDebugPanel
+import com.example.games.deadofwinter.ui.components.DowDebugPanelDialog
 import com.example.games.deadofwinter.ui.components.DowCrossroadsEventModal
 import com.example.games.deadofwinter.ui.components.DowExileVotingOverlay
 import com.example.games.deadofwinter.ui.components.DowExpandedDockEdgeHandle
 import com.example.games.deadofwinter.ui.components.DowExposureRollStrip
+import com.example.games.deadofwinter.ui.components.DowExposureRollEvent
+import com.example.games.deadofwinter.ui.components.DowExposureRollOverlay
 import com.example.games.deadofwinter.ui.components.DowLandscapeCommandDock
 import com.example.games.deadofwinter.ui.components.DowLandscapeTopHud
 import com.example.games.deadofwinter.ui.components.DowLocationInspectorDialog
@@ -117,7 +129,9 @@ import com.example.games.deadofwinter.ui.components.DowScavengerDrawModal
 import com.example.games.deadofwinter.ui.components.DowSearchDialog
 import com.example.games.deadofwinter.ui.components.DowSnowboundTownMap
 import com.example.games.deadofwinter.ui.components.DowStarvationPenaltyOverlay
+import com.example.games.deadofwinter.ui.components.DowSurvivorDetailSheet
 import com.example.games.deadofwinter.ui.components.DowStoryObjectiveDialog
+import com.example.games.deadofwinter.ui.components.DowSecretObjectiveDialog
 import com.example.games.deadofwinter.ui.components.DowVictoryOverlay
 import com.example.games.deadofwinter.viewmodel.DowActionFeedback
 import com.example.games.deadofwinter.viewmodel.DowActionFocus
@@ -191,15 +205,21 @@ fun DowMatchWorkspaceScreen(
     var showArchive by rememberSaveable { mutableStateOf(false) }
     var showRivalsSheet by rememberSaveable { mutableStateOf(false) }
     var showStoryObjective by rememberSaveable { mutableStateOf(false) }
+    var showSecretObjective by rememberSaveable { mutableStateOf(false) }
+    var showDebugPanel by rememberSaveable { mutableStateOf(false) }
+    var debugInitialTab by rememberSaveable { mutableStateOf("STATE") }
     var showCrossroadsDrawer by rememberSaveable { mutableStateOf(false) }
     var showBetrayerPanel by rememberSaveable { mutableStateOf(false) }
     var manualCrisisOverlayOpen by rememberSaveable { mutableStateOf(false) }
     var manualExileOverlayOpen by rememberSaveable { mutableStateOf(false) }
     var manualPanicOverlayOpen by rememberSaveable { mutableStateOf(false) }
     var inspectedLocationId by rememberSaveable { mutableStateOf<String?>(null) }
+    var detailSurvivorId by rememberSaveable { mutableStateOf<String?>(null) }
 
     BackHandler(enabled = !showLeaveConfirm) {
         when {
+            showDebugPanel -> showDebugPanel = false
+            showSecretObjective -> showSecretObjective = false
             showMatchMenu -> showMatchMenu = false
             showRivalsSheet -> showRivalsSheet = false
             showStoryObjective -> showStoryObjective = false
@@ -215,6 +235,7 @@ fun DowMatchWorkspaceScreen(
             uiState.colonyPhaseSequence != null -> viewModel.skipColonyPhaseSequence()
             manualCrisisOverlayOpen -> manualCrisisOverlayOpen = false
             uiState.crisisBoardOverlayRound != null -> viewModel.dismissCrisisBoardOverlay()
+            detailSurvivorId != null -> detailSurvivorId = null
             inspectedLocationId != null -> inspectedLocationId = null
             focusedLocationId != null -> {
                 focusedLocationId = null
@@ -262,12 +283,24 @@ fun DowMatchWorkspaceScreen(
         DowBetrayalEngine.canAccessBetrayerPanel(state, viewer?.id)
     }
 
+    val debugTabRequest by DowDebug.panelTabRequest.collectAsState()
+    LaunchedEffect(debugTabRequest) {
+        val requested = debugTabRequest ?: return@LaunchedEffect
+        if (DowDebug.isDebugBuild) {
+            debugInitialTab = requested
+            showDebugPanel = true
+            DowDebug.log(DowDebugCategory.UI, "Debug panel opened via request", "tab=$requested")
+        }
+        DowDebug.clearPanelRequest()
+    }
+
     LaunchedEffect(viewer?.id, canAccessBetrayer) {
         if (!canAccessBetrayer) showBetrayerPanel = false
     }
     LaunchedEffect(uiState.privacyCurtainForPlayerId) {
         if (uiState.privacyCurtainForPlayerId != null) {
             showRivalsSheet = false
+            detailSurvivorId = null
             focusedLocationId = null
             focusedGateIndex = null
         }
@@ -348,6 +381,7 @@ fun DowMatchWorkspaceScreen(
     }
 
     var rollToastVisible by remember { mutableStateOf(false) }
+    var exposureRollEvent by remember { mutableStateOf<DowExposureRollEvent?>(null) }
     LaunchedEffect(state.revision, uiState.lastRolls) {
         if (uiState.lastRolls.isNotEmpty()) {
             rollToastVisible = true
@@ -357,6 +391,32 @@ fun DowMatchWorkspaceScreen(
             rollToastVisible = false
         }
     }
+    LaunchedEffect(state.revision, uiState.lastRolls) {
+        val exposureRoll = uiState.lastRolls.lastOrNull {
+            it.label == "Exposure" && !it.face.isNullOrBlank()
+        }
+        if (exposureRoll != null) {
+            val storyType = uiState.actionStories.lastOrNull()?.actionType
+            val attackStory = storyType == DowActionTypes.ATTACK_ZOMBIE ||
+                storyType == DowActionTypes.ATTACK_SURVIVOR ||
+                storyType == DowActionTypes.ATTACK_BANDIT ||
+                storyType == DowActionTypes.CHOOSE_BITE_SPREAD
+            // Attack sequence: the attack story popup appears first, then the 1-second d12 roll.
+            if (attackStory && uiState.animationsEnabled) delay(650L)
+            exposureRollEvent = DowExposureRollEvent(
+                id = state.revision.toLong() * 1_000L +
+                    (exposureRoll.face?.hashCode()?.and(0xFFF) ?: 0),
+                roll = exposureRoll,
+            )
+        } else if (uiState.lastRolls.isEmpty()) {
+            exposureRollEvent = null
+        }
+    }
+    val exposureRollOverlayVisible = exposureRollEvent != null
+    val activeActionStory = uiState.actionStories.firstOrNull()
+    val actionStoryVisible = activeActionStory != null &&
+        uiState.privacyCurtainForPlayerId == null &&
+        !state.isOver()
 
     val narrationBlockedByModal = state.activeCrossroads?.playerId == viewer?.id ||
         state.activePanic != null ||
@@ -368,20 +428,22 @@ fun DowMatchWorkspaceScreen(
         manualExileOverlayOpen ||
         showCrossroadsDrawer ||
         showRivalsSheet ||
+        detailSurvivorId != null ||
         showBetrayerPanel ||
         uiState.colonyReport != null ||
         uiState.starvationPenaltyReport != null ||
         uiState.crisisBoardOverlayRound != null ||
         uiState.lastExileVerdict != null ||
         uiState.moraleTargetedExilePrompt != null ||
-        showMatchMenu || showStoryObjective || showArchive || showCrisisResolutionLog
+        showMatchMenu || showStoryObjective || showSecretObjective || showArchive || showCrisisResolutionLog
 
     LaunchedEffect(narrationBlockedByModal) {
         if (narrationBlockedByModal) viewModel.clearBotActionNotices()
     }
-    val inspectionPaused = inspectedLocationId != null || manualCrisisOverlayOpen ||
+    val inspectionPaused = inspectedLocationId != null || detailSurvivorId != null ||
+        exposureRollOverlayVisible || showDebugPanel || manualCrisisOverlayOpen ||
         manualPanicOverlayOpen || manualExileOverlayOpen || showCrossroadsDrawer ||
-        showRivalsSheet || showBetrayerPanel || showMatchMenu || showStoryObjective ||
+        showRivalsSheet || showBetrayerPanel || showMatchMenu || showStoryObjective || showSecretObjective ||
         showArchive || showCrisisResolutionLog || showLeaveConfirm
     DisposableEffect(inspectionPaused) {
         viewModel.setPresentationPaused(inspectionPaused)
@@ -428,6 +490,23 @@ fun DowMatchWorkspaceScreen(
                 onOpenBetrayer = { if (canAccessBetrayer) showBetrayerPanel = true },
                 onOpenRules = { showArchive = true },
                 onOpenMatchMenu = { showMatchMenu = true },
+                onOpenStory = {
+                    showStoryObjective = true
+                    showSecretObjective = false
+                    DowDebug.log(DowDebugCategory.UI, "Story chip opened story overlay")
+                },
+                viewingPlayer = viewer,
+                onOpenSecretObjective = {
+                    showSecretObjective = !showSecretObjective
+                    showStoryObjective = false
+                    DowDebug.log(DowDebugCategory.UI, "Secret chip toggled secret overlay", "open=$showSecretObjective")
+                },
+                showDebugButton = DowDebug.isDebugBuild,
+                onOpenDebug = {
+                    debugInitialTab = "STATE"
+                    showDebugPanel = true
+                    DowDebug.log(DowDebugCategory.UI, "Debug HUD button tapped")
+                },
             )
 
             // 2. Main Horizontal Survival War-Table: Full-Height Snowbound Town Map + Collapsible Right Dock
@@ -437,9 +516,9 @@ fun DowMatchWorkspaceScreen(
                     .weight(1f),
             ) {
                 val adaptiveDockWidth = when {
-                    maxWidth >= 760.dp -> 296.dp
-                    maxWidth >= 600.dp -> 252.dp
-                    else -> 208.dp
+                    maxWidth >= 760.dp -> 276.dp
+                    maxWidth >= 600.dp -> 236.dp
+                    else -> 200.dp
                 }
                 Row(modifier = Modifier.fillMaxSize()) {
                     Box(
@@ -463,6 +542,7 @@ fun DowMatchWorkspaceScreen(
                         boardFxEvent = if (showWorkspaceOverlays) activeBoardFx else null,
                         strings = strings,
                         onTapLocation = { locId ->
+                            DowDebug.log(DowDebugCategory.UI, "Map location tapped", "loc=$locId focused=$focusedLocationId gate=$focusedGateIndex")
                             viewModel.selectLocation(locId)
                             if (focusedLocationId == locId && focusedGateIndex == null) {
                                 inspectedLocationId = locId
@@ -487,6 +567,10 @@ fun DowMatchWorkspaceScreen(
                                 viewModel.selectLocation(surv.locationId)
                             }
                         },
+                        onInspectSurvivor = { survId ->
+                            DowDebug.log(DowDebugCategory.UI, "Survivor token inspected", "survivor=$survId")
+                            detailSurvivorId = survId
+                        },
                         onMoveHere = { destId, fuelId ->
                             viewModel.moveSelected(destId, fuelId)
                             focusedLocationId = destId
@@ -498,6 +582,7 @@ fun DowMatchWorkspaceScreen(
                         onCleanWaste = viewModel::cleanWaste,
                         onContainRaxxon = viewModel::containRaxxon,
                         onInspectLocation = { locId ->
+                            DowDebug.log(DowDebugCategory.UI, "Location inspector opened", "loc=$locId")
                             focusedLocationId = null
                             focusedGateIndex = null
                             viewModel.selectLocation(locId)
@@ -751,6 +836,7 @@ fun DowMatchWorkspaceScreen(
                         strings = strings,
                         onSelectDie = viewModel::selectDie,
                         onSelectSurvivor = viewModel::selectSurvivor,
+                        onInspectSurvivor = { detailSurvivorId = it },
                         onFocusLocation = { locId ->
                             viewModel.selectLocation(locId)
                             focusedLocationId = locId
@@ -795,7 +881,97 @@ fun DowMatchWorkspaceScreen(
                 }
             }
         }
-    }
+        }
+
+        if ((showStoryObjective || showSecretObjective) && uiState.privacyCurtainForPlayerId == null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(57f),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (showStoryObjective) {
+                    DowStoryObjectiveDialog(
+                        state = state,
+                        strings = strings,
+                        onDismiss = { showStoryObjective = false },
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp)
+                            .widthIn(max = 420.dp),
+                    )
+                } else if (showSecretObjective) {
+                    DowSecretObjectiveDialog(
+                        state = state,
+                        playerId = viewer?.id,
+                        strings = strings,
+                        onDismiss = { showSecretObjective = false },
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp)
+                            .widthIn(max = 420.dp),
+                    )
+                }
+            }
+        }
+
+        if (uiState.crisisIntelReveal.isNotEmpty() && uiState.privacyCurtainForPlayerId == null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(58f),
+                contentAlignment = Alignment.Center,
+            ) {
+                DowCrisisIntelRevealDialog(
+                    cardIds = uiState.crisisIntelReveal,
+                    strings = strings,
+                    onDismiss = viewModel::dismissCrisisIntelReveal,
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .widthIn(max = 420.dp),
+                )
+            }
+        }
+
+        DowActionStoryOverlay(
+            story = activeActionStory?.takeIf { actionStoryVisible },
+            strings = strings,
+            animationsEnabled = uiState.animationsEnabled,
+            onFinished = { storyId -> viewModel.consumeActionStory(storyId) },
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(55f),
+        )
+
+        DowExposureRollOverlay(
+            event = exposureRollEvent?.takeIf { uiState.privacyCurtainForPlayerId == null },
+            strings = strings,
+            animationsEnabled = uiState.animationsEnabled,
+            onFinished = { exposureRollEvent = null },
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(60f),
+        )
+
+        // Inline (non-Dialog) debug console: fills the rotating landscape workspace reliably on
+        // every window size, including small phones where a separate Dialog window can end up
+        // mis-sized during the orientation change.
+        if (showDebugPanel && DowDebug.isDebugBuild) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(100f),
+            ) {
+                DowDebugPanel(
+                    uiState = uiState,
+                    viewModel = viewModel,
+                    strings = strings,
+                    initialTab = debugInitialTab,
+                    onClose = {
+                        showDebugPanel = false
+                        DowDebug.log(DowDebugCategory.UI, "Debug panel closed")
+                    },
+                )
+            }
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -826,6 +1002,7 @@ fun DowMatchWorkspaceScreen(
             onHandOff = viewModel::handOff,
             onRequestCard = viewModel::requestCard,
             onDismiss = { inspectedLocationId = null },
+            onInspectSurvivor = { detailSurvivorId = it },
         )
     }
 
@@ -851,7 +1028,7 @@ fun DowMatchWorkspaceScreen(
 
     if (showCrossroadsDrawer && uiState.privacyCurtainForPlayerId == null && !state.isOver()) {
         val activeId = state.activePlayer()?.id
-        val canReadWatchCard = viewer != null && !viewer.isBot && activeId != null && activeId == viewer.id
+        val canReadWatchCard = com.example.games.deadofwinter.ui.components.dowCanInspectArmedWatchCard(viewer, activeId)
         DowCrossroadsDeckDrawer(
             state = state,
             selectedSurvivorId = selectedSurvivor?.instanceId,
@@ -883,6 +1060,7 @@ fun DowMatchWorkspaceScreen(
             state = state,
             strings = strings,
             onKeepCard = viewModel::resolveSearch,
+            onMakeNoise = viewModel::makeSearchNoise,
         )
     }
 
@@ -951,7 +1129,8 @@ fun DowMatchWorkspaceScreen(
         )
     }
 
-    if ((state.activePanic != null || manualPanicOverlayOpen) &&
+    if (state.settings.hasVariant(DowVariant.PANIC) &&
+        (state.activePanic != null || manualPanicOverlayOpen) &&
         colonySequence == null &&
         starvationReport == null && uiState.colonyReport == null &&
         uiState.privacyCurtainForPlayerId == null &&
@@ -1076,16 +1255,18 @@ fun DowMatchWorkspaceScreen(
                     onClick = { showCrossroadsDrawer = true },
                 ),
             )
-            add(
-                GuildMenuActionItem(
-                    id = "dow_panic",
-                    title = strings.t("Panic Deck", "دسته کارت وحشت"),
-                    subtitle = strings.t("View colony noise threshold & panic cards", "مشاهده آستانه سر و صدا و کارت‌های وحشت"),
-                    icon = Icons.Default.Warning,
-                    accent = DeadOfWinterPalette.NoiseAmber,
-                    onClick = { manualPanicOverlayOpen = true },
-                ),
-            )
+            if (state.settings.hasVariant(DowVariant.PANIC)) {
+                add(
+                    GuildMenuActionItem(
+                        id = "dow_panic",
+                        title = strings.t("Panic Deck", "دسته کارت وحشت"),
+                        subtitle = strings.t("View colony noise threshold & panic cards", "مشاهده آستانه سر و صدا و کارت‌های وحشت"),
+                        icon = Icons.Default.Warning,
+                        accent = DeadOfWinterPalette.NoiseAmber,
+                        onClick = { manualPanicOverlayOpen = true },
+                    ),
+                )
+            }
             add(
                 GuildMenuActionItem(
                     id = "dow_animations_toggle",
@@ -1155,11 +1336,22 @@ fun DowMatchWorkspaceScreen(
         )
     }
 
-    if (showStoryObjective) {
-        DowStoryObjectiveDialog(
-            state = state,
+    val cardPickerSurvivor = uiState.abilityCardPickerSurvivorId?.let { viewer?.survivorById(it) }
+    val cardPickerDef = cardPickerSurvivor?.let { DowContent.survivorById(it.cardId) }
+    if (cardPickerSurvivor != null && cardPickerDef != null && viewer != null &&
+        uiState.privacyCurtainForPlayerId == null
+    ) {
+        val eligibleCards = viewer.hand.mapNotNull { DowContent.itemById(it) }.filter { item ->
+            item.kind != com.example.games.deadofwinter.model.DowItemKind.EXPERIMENT &&
+                (cardPickerDef.abilityCardKind == null || item.kind == cardPickerDef.abilityCardKind)
+        }
+        DowAbilityCardPickerDialog(
+            survivorName = if (strings.isPersian) cardPickerDef.nameFa else cardPickerDef.name,
+            requiredKind = cardPickerDef.abilityCardKind,
+            cards = eligibleCards,
             strings = strings,
-            onDismiss = { showStoryObjective = false },
+            onPick = viewModel::confirmAbilityCard,
+            onDismiss = viewModel::dismissAbilityCardPicker,
         )
     }
 
@@ -1197,12 +1389,29 @@ fun DowMatchWorkspaceScreen(
         )
     }
 
-    if (showRivalsSheet && uiState.privacyCurtainForPlayerId == null) {
+    if (showRivalsSheet && uiState.privacyCurtainForPlayerId == null && detailSurvivorId == null) {
         DowRivalsSheet(
             state = state,
             viewingPlayerId = viewer?.id,
             strings = strings,
             onDismiss = { showRivalsSheet = false },
+            onInspectSurvivor = { survivorId ->
+                // Keep the Players dossier behind the survivor sheet so dismissing it returns
+                // to the player list instead of closing both layers.
+                detailSurvivorId = survivorId
+            },
+        )
+    }
+
+    val activeDetailSurvivorId = detailSurvivorId
+    if (activeDetailSurvivorId != null && uiState.privacyCurtainForPlayerId == null &&
+        state.allSurvivors().any { it.second.instanceId == activeDetailSurvivorId }
+    ) {
+        DowSurvivorDetailSheet(
+            state = state,
+            survivorId = activeDetailSurvivorId,
+            strings = strings,
+            onDismiss = { detailSurvivorId = null },
         )
     }
 

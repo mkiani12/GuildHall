@@ -1,6 +1,7 @@
 package com.example.games.deadofwinter.data
 
 import com.example.games.deadofwinter.model.DowAbilityKind
+import com.example.games.deadofwinter.model.DowItemKind
 import com.example.games.deadofwinter.model.DowSet
 import com.example.games.deadofwinter.model.DowSurvivorDef
 
@@ -136,7 +137,8 @@ object DowSurvivors {
         influence = 2, attack = 5, search = 1, set = DowSet.LONG_NIGHT,
         abilityKind = DowAbilityKind.REMOVE_DESPAIR, abilityValue = 1, abilityCost = 0,
         abilityOncePerRound = true, passive = false,
-        abilityText = "Once per round you may place a non-event card from your hand into the waste pile without using its effect to remove all wound and Despair (TLN)|despair tokens from a survivor that shares a location with Cole. Cole may use this ability on himself.", abilityTextFa = "یک بار در هر دور یک نشانه ناامیدی را از یک بازمانده در همان مکان برمی‌دارد.", tags = listOf(),
+        abilityText = "Once per round you may place a non-event card from your hand into the waste pile without using its effect to remove all wound and Despair (TLN)|despair tokens from a survivor that shares a location with Cole. Cole may use this ability on himself.", abilityTextFa = "یک بار در هر دور می‌تواند یک کارت غیررویداد از دستش را بدون اجرای اثرش به زباله بیندازد تا همه زخم‌ها و نشانه‌های ناامیدی یک بازمانده در مکان خود را بردارد.", tags = listOf(),
+        abilityNeedsCard = true,
     ),
     DowSurvivorDef(
         id = "danica_walker", name = "Danica Walker", role = "Student", roleFa = "دانش‌آموز",
@@ -169,9 +171,10 @@ object DowSurvivors {
     DowSurvivorDef(
         id = "edward_white", name = "Edward White", role = "Chemist", roleFa = "شیمی‌دان",
         influence = 4, attack = 4, search = 3, set = DowSet.BASE,
-        abilityKind = DowAbilityKind.KILL_ZOMBIES, abilityValue = 2, abilityCost = 1,
+        abilityKind = DowAbilityKind.KILL_ZOMBIES, abilityValue = 3, abilityCost = 1,
         abilityOncePerRound = true, passive = false,
-        abilityText = "(1+) Once per round, when performing an attack with Edward, you may play a medicine card to kill 3 zombies instead of just 1. Do not roll for exposure. Do not use the ability on the medicine card.", abilityTextFa = "یک بار در هر دور می‌تواند زامبی‌ها را در مکان خود بدون تاس مواجهه بکشد.", tags = listOf("COLONY"),
+        abilityText = "(1+) Once per round, when performing an attack with Edward, you may play a medicine card to kill 3 zombies instead of just 1. Do not roll for exposure. Do not use the ability on the medicine card.", abilityTextFa = "(۱+) یک بار در هر دور، می‌تواند یک کارت دارو از دستش را بدون اجرای اثرش کنار بگذارد تا ۳ زامبی را در مکان خود بدون تاس مواجهه بکشد.", tags = listOf("COLONY"),
+        abilityNeedsCard = true, abilityCardKind = DowItemKind.MEDICINE,
     ),
     DowSurvivorDef(
         id = "elijah_jordan", name = "Elijah Jordan", role = "DJ", roleFa = "دی‌جی",
@@ -382,7 +385,7 @@ object DowSurvivors {
     DowSurvivorDef(
         id = "loretta_clay", name = "Loretta Clay", role = "Cook", roleFa = "آشپز",
         influence = 2, attack = 2, search = 4, set = DowSet.BASE,
-        abilityKind = DowAbilityKind.GAIN_FOOD, abilityValue = 2, abilityCost = 0,
+        abilityKind = DowAbilityKind.GAIN_FOOD, abilityValue = 2, abilityCost = 4,
         abilityOncePerRound = true, passive = false,
         abilityText = "(4) Once per round you may add 2 food tokens to the food supply.", abilityTextFa = "یک بار در هر دور ۲ واحد غذا به انبار اضافه می‌کند.", tags = listOf("COLONY"),
     ),
@@ -496,7 +499,8 @@ object DowSurvivors {
         influence = 3, attack = 2, search = 2, set = DowSet.PROMO,
         abilityKind = DowAbilityKind.ATTACK_NO_EXPOSURE, abilityValue = 1, abilityCost = 4,
         abilityOncePerRound = true, passive = false,
-        abilityText = "(4+) Discard a Junk card (without using its effect) to perform an attack. Do not roll for exposure.", abilityTextFa = "هنگام حمله، تاس مواجهه نمی‌ریزد.", tags = listOf(),
+        abilityText = "(4+) Discard a Junk card (without using its effect) to perform an attack. Do not roll for exposure.", abilityTextFa = "(۴+) یک کارت آشغال از دست خود دور می‌اندازد تا حمله‌ای بدون تاس مواجهه انجام دهد.", tags = listOf(),
+        abilityNeedsCard = true, abilityCardKind = DowItemKind.JUNK,
     ),
     DowSurvivorDef(
         id = "scott_wheeler", name = "Scott Wheeler", role = "Marketing Rep", roleFa = "نماینده بازاریابی",
@@ -531,9 +535,9 @@ object DowSurvivors {
     DowSurvivorDef(
         id = "thomas_heart", name = "Thomas Heart", role = "Soldier", roleFa = "سرباز",
         influence = 6, attack = 1, search = 3, set = DowSet.BASE,
-        abilityKind = DowAbilityKind.CRISIS_STUDY, abilityValue = 2, abilityCost = 0,
+        abilityKind = DowAbilityKind.KILL_ZOMBIES, abilityValue = 2, abilityCost = 5,
         abilityOncePerRound = true, passive = false,
-        abilityText = "Once per round you may look at the top 2 cards of the crisis deck and place them back in any order. Then you may say exactly 2 words to all players about the crisis cards, nothing more.", abilityTextFa = "یک بار در هر دور می‌تواند کارت‌های بحران را بررسی کند.", tags = listOf(),
+        abilityText = "(5+) Once per round you may kill 2 zombies at the colony. Do not roll for exposure.", abilityTextFa = "(۵+) یک بار در هر دور می‌تواند ۲ زامبی را در کلنی بدون ریسک تاس مواجهه بکشد.", tags = listOf("COLONY"),
     ),
     )
 }

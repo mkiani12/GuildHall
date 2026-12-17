@@ -1,5 +1,6 @@
 package com.example.games.deadofwinter.ui.components
 
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -150,19 +151,19 @@ fun DowCrisisBoardOverlay(
             modifier = Modifier
                 .widthIn(max = 620.dp)
                 .fillMaxWidth(0.95f)
-                .heightIn(max = 700.dp)
+                .fillMaxHeight(0.92f)
                 .testTag("dow_crisis_board_overlay"),
             shape = RoundedCornerShape(22.dp),
             color = DeadOfWinterPalette.SnowdriftPaper,
             border = BorderStroke(2.2.dp, BurnishedGold),
             shadowElevation = 24.dp,
         ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 CrisisParchmentBackdrop(modifier = Modifier.matchParentSize())
 
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .fillMaxSize()
                         .navigationBarsPadding(),
                 ) {
                         // 1. Wax-Sealed Crimson Tabletop Crisis Header
@@ -224,14 +225,18 @@ fun DowCrisisBoardOverlay(
                                             letterSpacing = 0.8.sp,
                                         ),
                                         color = BurnishedGoldBright,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        maxLines = 2,
+                                        softWrap = true,
+                                        lineHeight = 12.sp,
+                                        overflow = TextOverflow.Visible,
                                     )
                                     Text(
                                         text = if (strings.isPersian) crisis.titleFa else crisis.titleEn,
                                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
                                         color = DeadOfWinterPalette.SnowdriftPaper,
-                                        maxLines = 1,
+                                        maxLines = 2,
+                                        softWrap = true,
+                                        lineHeight = 18.sp,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
@@ -254,9 +259,9 @@ fun DowCrisisBoardOverlay(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f, fill = false)
+                                .weight(1f)
                                 .verticalScroll(rememberScrollState())
-                                .padding(15.dp),
+                                .padding(start = 15.dp, end = 15.dp, top = 15.dp, bottom = 28.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             DowFramedCardArtBanner(

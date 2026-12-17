@@ -760,7 +760,7 @@ class DowRedesignedUiTest {
                 LobbySeat("p2", "Bram", 1),
             ),
             mode = GameMode.PASS_AND_PLAY,
-            settings = DowGameSettings(randomSeed = 1150L, crossroadsEnabled = false),
+            settings = DowGameSettings(randomSeed = 1150L, crossroadsEnabled = false, variants = listOf(DowVariant.PANIC.name)),
             sessionId = "dow_panic_overlay_ui",
         ).let { match ->
             match.copy(
@@ -833,7 +833,7 @@ class DowRedesignedUiTest {
                 LobbySeat("p2", "Bram", 1),
             ),
             mode = GameMode.PASS_AND_PLAY,
-            settings = DowGameSettings(randomSeed = 1151L, crossroadsEnabled = false),
+            settings = DowGameSettings(randomSeed = 1151L, crossroadsEnabled = false, variants = listOf(DowVariant.REST.name)),
             sessionId = "dow_rest_toggle_ui",
         ).let { match ->
             val p1 = match.players[0]
@@ -1065,8 +1065,17 @@ class DowRedesignedUiTest {
                             ),
                         )
                         if (searchOutcome.accepted) {
-                            val keepOutcome = DowEngine.applyAction(
+                            val noiseOutcome = DowEngine.applyAction(
                                 searchOutcome.state,
+                                com.example.games.deadofwinter.model.DowAction(
+                                    senderId = "p1",
+                                    actionType = com.example.games.deadofwinter.model.DowActionTypes.REPEAT_SEARCH,
+                                    survivorId = survId,
+                                ),
+                            )
+                            val afterNoise = if (noiseOutcome.accepted) noiseOutcome.state else searchOutcome.state
+                            val keepOutcome = DowEngine.applyAction(
+                                afterNoise,
                                 com.example.games.deadofwinter.model.DowAction(
                                     senderId = "p1",
                                     actionType = com.example.games.deadofwinter.model.DowActionTypes.RESOLVE_SEARCH,
@@ -1083,7 +1092,6 @@ class DowRedesignedUiTest {
         composeTestRule.onNodeWithTag("dow_colony_hub_screen")
             .performScrollToKey("colony_location_search")
         composeTestRule.onNodeWithTag("dow_colony_hub_search_panel").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("dow_hub_search_noise_1").performScrollTo().assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("dow_hub_search_btn").performScrollTo().assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
 

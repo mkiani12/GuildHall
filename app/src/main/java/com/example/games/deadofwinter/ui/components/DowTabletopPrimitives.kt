@@ -71,6 +71,10 @@ fun dowLocationArtworkRes(locationId: String): Int = when (locationId) {
     DowBoard.SCHOOL -> R.drawable.img_dow_loc_school
     DowBoard.LIBRARY -> R.drawable.img_dow_loc_library
     DowBoard.GAS -> R.drawable.img_dow_loc_gas
+    DowBoard.RAXXON -> R.drawable.img_dow_loc_raxxon
+    DowBoard.BANDIT_HIDEOUT -> R.drawable.img_dow_loc_bandits
+    DowBoard.GRAVEYARD -> R.drawable.img_dow_loc_graveyard
+    DowBoard.LONE_WOLF_DEN -> R.drawable.img_dow_loc_lone_wolf_den
     else -> R.drawable.img_dow_colony_board
 }
 

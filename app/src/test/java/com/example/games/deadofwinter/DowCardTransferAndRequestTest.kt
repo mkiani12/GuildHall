@@ -145,9 +145,12 @@ class DowCardTransferAndRequestTest {
         )
         assertTrue(give.errorMessage, give.accepted)
         assertEquals(null, give.state.pendingCardRequest)
-        assertTrue(give.state.playerById("p1")!!.hand.contains(itemId("Painkillers")))
+        // Rulebook: a requested card is revealed and played immediately; it never enters the requester's hand.
+        assertFalse(give.state.playerById("p1")!!.hand.contains(itemId("Painkillers")))
         assertFalse(give.state.playerById("p2")!!.hand.contains(itemId("Painkillers")))
-        assertTrue(give.state.log.any { it.summary.contains("gives") })
+        assertTrue(give.state.colony.waste.contains(itemId("Painkillers")))
+        assertEquals(1, give.state.playerById("p1")!!.stats.itemsPlayed)
+        assertTrue(give.state.log.any { it.summary.contains("revealed and played immediately") })
     }
 
     @Test
@@ -172,8 +175,11 @@ class DowCardTransferAndRequestTest {
             ),
         )
         assertTrue(give.errorMessage, give.accepted)
-        assertTrue(give.state.playerById("p1")!!.hand.contains(itemId("Flashlight")))
+        // Equip cards requested from gear are revealed and equipped immediately to the requester's survivor.
+        assertFalse(give.state.playerById("p1")!!.hand.contains(itemId("Flashlight")))
+        assertTrue(give.state.playerById("p1")!!.survivors.first().equippedItemIds.contains(itemId("Flashlight")))
         assertFalse(give.state.playerById("p2")!!.survivors.first().equippedItemIds.contains(itemId("Flashlight")))
+        assertTrue(give.state.log.any { it.summary.contains("revealed and immediately equipped") })
     }
 
     @Test
@@ -266,8 +272,10 @@ class DowCardTransferAndRequestTest {
         )
         assertTrue(outcome.errorMessage, outcome.accepted)
         assertEquals(null, outcome.state.pendingCardRequest)
-        assertTrue(outcome.state.playerById("p1")!!.hand.contains(itemId("Bag of Cans")))
+        assertFalse(outcome.state.playerById("p1")!!.hand.contains(itemId("Bag of Cans")))
         assertFalse(outcome.state.playerById("p2")!!.hand.contains(itemId("Bag of Cans")))
+        assertTrue(outcome.state.colony.waste.contains(itemId("Bag of Cans")))
+        assertTrue(outcome.state.log.any { it.summary.contains("revealed and played immediately") })
     }
 
     @Test
@@ -363,7 +371,9 @@ class DowCardTransferAndRequestTest {
         val p2After = give.state.playerById("p2")!!
         assertTrue(p2After.survivorById(s0.instanceId)!!.equippedItemIds.contains(flashlight))
         assertFalse(p2After.survivorById(s1.instanceId)!!.equippedItemIds.contains(flashlight))
-        assertTrue(give.state.playerById("p1")!!.hand.contains(flashlight))
+        val p1After = give.state.playerById("p1")!!
+        assertTrue(p1After.survivors.first().equippedItemIds.contains(flashlight))
+        assertFalse(p1After.hand.contains(flashlight))
     }
 
     @Test
@@ -405,6 +415,9 @@ class DowCardTransferAndRequestTest {
         val p2After = give.state.playerById("p2")!!
         assertTrue(p2After.hand.contains(flashlight))
         assertFalse(p2After.survivorById(holderId)!!.equippedItemIds.contains(flashlight))
+        val p1After = give.state.playerById("p1")!!
+        assertTrue(p1After.survivors.first().equippedItemIds.contains(flashlight))
+        assertFalse(p1After.hand.contains(flashlight))
     }
 
     @Test

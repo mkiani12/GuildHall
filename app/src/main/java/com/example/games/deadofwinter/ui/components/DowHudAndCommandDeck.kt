@@ -890,7 +890,7 @@ fun DowCommandDeckPanel(
                                         Text(strings.cleanWaste, maxLines = 1)
                                     }
                                 }
-                                if (!selectedDef.passive && !selectedSurvivor.abilityUsedThisRound && selectedDef.abilityText.isNotBlank()) {
+                                if (selectedDef.isManualAbility && !selectedSurvivor.abilityUsedThisRound && selectedDef.abilityText.isNotBlank()) {
                                     OutlinedButton(
                                         onClick = { onUseAbility(selectedSurvivor.instanceId) },
                                         enabled = selectedDef.abilityCost == 0 || hasDie,

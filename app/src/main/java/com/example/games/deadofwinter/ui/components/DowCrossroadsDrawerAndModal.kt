@@ -1,5 +1,6 @@
 package com.example.games.deadofwinter.ui.components
 
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.RepeatMode
@@ -206,10 +207,18 @@ fun DowCrossroadsDeckDockButton(
 }
 
 /**
+ * Crossroads Watch Card privacy rule: the armed trigger criteria belong to the *waiting* human
+ * player whose turn it is not. The active player must never inspect the armed trigger.
+ */
+fun dowCanInspectArmedWatchCard(viewer: com.example.games.deadofwinter.model.DowPlayerState?, activePlayerId: String?): Boolean =
+    viewer != null && !viewer.isBot && activePlayerId != null && activePlayerId != viewer.id
+
+/**
  * Interactive Parchment Crossroads Deck Drawer:
  * - Renders the physical stacked Crossroads deck (`img_dow_cardback.jpg`) with remaining count.
- * - Shows the currently armed turn Watch Card with an interactive 3D flip toggle for the active
- *   player and a live criteria checklist. Other viewers see a sealed card and no story text.
+ * - Shows the currently armed turn Watch Card with an interactive 3D flip toggle for waiting
+ *   human players only, and a live criteria checklist. The active player sees a sealed card
+ *   with no trigger text or criteria.
  * - Has no manual Draw CTA: the ViewModel auto-draws at turn start and re-evaluates criteria after
  *   every action, auto-unfolding the parchment Event Modal when DowCrossroadsEngine matches.
  * - Keeps an aged-parchment chronicle of Crossroads resolved during this match for review.
@@ -226,7 +235,7 @@ fun DowCrossroadsDeckDrawer(
 ) {
     val haptics = rememberBoardHaptics()
     val density = LocalDensity.current.density
-    var peekRevealed by rememberSaveable(state.drawnCrossroadsId) { mutableStateOf(false) }
+    var peekRevealed by rememberSaveable(state.drawnCrossroadsId, canReadWatchCard) { mutableStateOf(false) }
     val activePlayerName = state.activePlayer()?.name ?: strings.t("the active player", "بازیکن فعال")
 
     val armedCard = remember(state.drawnCrossroadsId) {
@@ -258,7 +267,7 @@ fun DowCrossroadsDeckDrawer(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 650.dp)
+                    .fillMaxHeight(0.9f)
                     .clickable(enabled = false) {}
                     .testTag("dow_crossroads_deck_drawer"),
                 shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
@@ -268,7 +277,7 @@ fun DowCrossroadsDeckDrawer(
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .fillMaxSize()
                         .guildNavBarSafePadding(),
                 ) {
                     // Aged parchment canvas grain & double sepia framing
@@ -557,13 +566,13 @@ fun DowCrossroadsDeckDrawer(
                                                     Text(
                                                         text = if (canReadWatchCard) {
                                                             strings.t(
-                                                                "Armed for $activePlayerName's turn. Waiting for its hidden game trigger to occur.",
-                                                                "برای نوبت $activePlayerName مسلح شده و منتظر تحقق شرط پنهان است.",
+                                                                "You are watching $activePlayerName's turn. Tap only when you want to read the armed trigger.",
+                                                                "شما ناظر نوبت $activePlayerName هستید. فقط هنگام لزوم برای خواندن شرط فعال‌سازی ضربه بزنید.",
                                                             )
                                                         } else {
                                                             strings.t(
-                                                                "Sealed for $activePlayerName's turn. Only the active player may read this watch card.",
-                                                                "برای نوبت $activePlayerName مهروموم شده است. فقط بازیکن فعال می‌تواند این کارت را بخواند.",
+                                                                "Sealed for $activePlayerName's turn. The armed trigger stays hidden from the active player.",
+                                                                "برای نوبت $activePlayerName مهروموم شده است. شرط فعال‌سازی از بازیکن فعال پنهان می‌ماند.",
                                                             )
                                                         },
                                                         style = MaterialTheme.typography.bodySmall,
@@ -593,7 +602,7 @@ fun DowCrossroadsDeckDrawer(
                                                                 text = if (canReadWatchCard) {
                                                                     strings.t("Tap to Peek (Watcher)", "لمس برای مشاهده شرط")
                                                                 } else {
-                                                                    strings.t("Sealed Watch — Private Read", "کارت مهروموم — مشاهده خصوصی")
+                                                                    strings.t("Sealed — Hidden from Active Player", "مهروموم — پنهان از بازیکن فعال")
                                                                 },
                                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                                                 color = BurnishedGoldBright,
@@ -871,17 +880,17 @@ fun DowCrossroadsEventModal(
                 modifier = Modifier
                     .widthIn(max = 600.dp)
                     .fillMaxWidth(0.94f)
-                    .heightIn(max = 650.dp)
+                    .fillMaxHeight(0.9f)
                     .shadow(20.dp, RoundedCornerShape(22.dp))
                     .testTag("dow_crossroads_dialog"),
                 shape = RoundedCornerShape(22.dp),
                 color = DeadOfWinterPalette.SnowdriftPaper,
                 border = BorderStroke(2.4.dp, DeadOfWinterPalette.BiohazardCrimson),
             ) {
-                Box(modifier = Modifier.fillMaxWidth()) {
+                Box(modifier = Modifier.fillMaxSize()) {
                     ParchmentGrainBackdrop(modifier = Modifier.matchParentSize())
 
-                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
                         // Top Crimson & Gold Wax-Seal Crossroads Header
                         Box(
                             modifier = Modifier

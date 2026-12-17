@@ -25,6 +25,7 @@ import com.example.games.deadofwinter.ui.components.DowRivalsSheet
 import com.example.games.deadofwinter.ui.screens.DowMatchWorkspaceScreen
 import com.example.games.deadofwinter.viewmodel.DowSessionViewModel
 import com.example.games.deadofwinter.viewmodel.DowUiState
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -182,6 +183,33 @@ class DowRivalsSheetTest {
         composeTestRule.onNodeWithTag("dow_rival_exile_badge_p2").assertExists()
         composeTestRule.onNodeWithTag("dow_rival_traitor_badge_p2").assertExists()
         composeTestRule.onNodeWithText(strings.rivalsNotBetrayer).assertExists()
+    }
+
+    @Test
+    fun `tapping a rival survivor row opens ability inspection for that survivor`() {
+        val state = createTwoPlayerState(seed = 816L)
+        val strings = DowStrings(isPersian = false)
+        val rivalSurvivorId = state.playerById("p2")!!.survivors.first().instanceId
+        var inspectedId: String? = null
+
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = true) {
+                DowRivalsSheet(
+                    state = state,
+                    viewingPlayerId = "p1",
+                    strings = strings,
+                    onDismiss = {},
+                    onInspectSurvivor = { inspectedId = it },
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("dow_rivals_list")
+            .performScrollToNode(hasTestTag("dow_rival_survivor_$rivalSurvivorId"))
+        composeTestRule.onNodeWithTag("dow_rival_survivor_$rivalSurvivorId")
+            .performClick()
+        assertEquals(rivalSurvivorId, inspectedId)
     }
 
     @Test

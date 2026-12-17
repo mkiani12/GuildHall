@@ -42,8 +42,10 @@ import com.example.games.deadofwinter.ui.DowStrings
  * The target's side of the formal Request action.
  *
  * A request never names a hidden hand card: the asked player chooses what to give (or declines).
- * Equipped cards are public and are listed with the survivor carrying them. Whatever is chosen
- * moves to the requester's hand and is unequipped if it was attached.
+ * Equipped cards are public and are listed with the survivor carrying them. Per the rulebook, the
+ * given card is revealed and immediately played by the requester: equip cards attach directly,
+ * playable cards resolve right away and go to the waste pile, and it never enters a hand or the
+ * active Crisis.
  */
 private data class DowCardRequestSelection(
     val itemId: String,
@@ -107,6 +109,24 @@ fun DowCardRequestDialog(
                         color = DeadOfWinterPalette.WeatheredInk,
                         modifier = Modifier.testTag("dow_card_request_requester"),
                     )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = BurnishedGold.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.75f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dow_card_request_rule_notice"),
+                    ) {
+                        Text(
+                            text = strings.t(
+                                "Rulebook: the chosen card is revealed and played immediately by the requester. Equip cards attach at once; other cards resolve now and go to the waste pile. It never enters their hand and cannot be added to the Crisis.",
+                                "طبق قوانین: کارت انتخابی بلافاصله رو شده و توسط درخواست‌کننده بازی می‌شود. کارت تجهیزات فوراً نصب می‌شود؛ سایر کارت‌ها همان لحظه اجرا و به زباله‌دان می‌روند. کارت وارد دست او نمی‌شود و نمی‌تواند به بحران اضافه شود.",
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DeadOfWinterPalette.WeatheredInk,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        )
+                    }
 
                     Column(
                         modifier = Modifier
@@ -189,7 +209,7 @@ fun DowCardRequestDialog(
                                 .heightIn(min = 48.dp)
                                 .testTag("dow_request_give_confirm"),
                         ) {
-                            Text(strings.t("Give card", "دادن کارت"), maxLines = 1)
+                            Text(if (selectedChoice == null) strings.t("Give card", "دادن کارت") else strings.t("Give & play now", "دادن و بازی فوری"), maxLines = 1)
                         }
                     }
                 }

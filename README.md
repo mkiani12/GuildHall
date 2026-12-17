@@ -29,6 +29,7 @@ Inspired by social game halls, GuildHall gives every game a unified player ident
 | **Chinatown 1965** | `chinatown_1965` | Board Games | 3–5 | Nearby, Pass-and-Play, Online | 85-lot Mott Street map across 6 blocks, 90 shop tiles, 6-year trading & building cycle, interactive tutorial, rules aid, canonical tie-breaker ranking, and Smart Bot replacement |
 | **Risk: Global Conquest** | `risk_world` | Board Games | 2–6 | Nearby, Pass-and-Play, Online | 42 territories across 6 continents, **Classic** (Secret Missions + progressive card sets) & **Revised** (Capitals, Cities, Airfields, Objectives) editions, 3D tumbling battle dice & blitz overlay, tactical drill academy, and Easy/Medium/Hard AI commanders |
 | **Terraforming Mars** | `terraforming_mars` | Board Games | 1–5 | Nearby, Pass-and-Play, Online (including 1P Solo) | 61-hex Tharsis globe + orbital docks, Corporate Era, **Prelude Expansion** (`MARS_PRELUDE`), **Bonus Expansions**, Temperature/Oxygen/Ocean bonus-step trackers, live & endgame VP breakdown, played-cards & tag intel during draft/research, and Smart Bots |
+| **Wingspan** | `wingspan` | Board Games | 1–5 | Pass-and-Play (with Smart Bots) | 72 real bird species (Wikimedia photography) across Base + **European**, **Oceania** (Nectar & star nests), **Asia** (Duet charter) and **Americas** expansions, FLUX-illustrated central board, birdfeeder dice, round goals, bonus cards, 4-round 8/7/6/5 engine and smart bots |
 
 ---
 

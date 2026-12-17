@@ -97,93 +97,97 @@ object DowSnowboundMapAtlas {
         val selectedSurvivorLocationId: String?,
         val canSelectedSurvivorMove: Boolean,
         val viewerFuelItemId: String?,
+        val fuelSafeMoveCount: Int,
         val legalMoveTargetIds: Set<String>,
     )
 
     // Coordinates aligned precisely to the snowbound clearings and central palisade compound of
-    // `img_dow_snowbound_town_map.jpg`. Every node maintains >= 60 logical units of clearance.
+    // `img_dow_snowbound_town_map.jpg`. Base sites use a 256-unit circular clearing medallion and
+    // expansion sites fit the 188-unit backcountry clearings; every rect stays in bounds and
+    // non-overlapping so the illustrated snow fields remain the hero of the map while tokens
+    // inside each medallion stay fully visible.
     private val allNodeTemplates: Map<String, NodePlacement> = mapOf(
         DowBoard.COLONY_ID to NodePlacement(
             locationId = DowBoard.COLONY_ID,
             centerX = 800f,
             centerY = 450f,
-            width = 316f,
-            height = 236f,
+            width = 400f,
+            height = 320f,
             isColony = true,
         ),
         DowBoard.POLICE to NodePlacement(
             locationId = DowBoard.POLICE,
             centerX = 356f,
             centerY = 226f,
-            width = 232f,
-            height = 164f,
+            width = 256f,
+            height = 256f,
         ),
         DowBoard.HOSPITAL to NodePlacement(
             locationId = DowBoard.HOSPITAL,
             centerX = 800f,
             centerY = 148f,
-            width = 232f,
-            height = 160f,
+            width = 256f,
+            height = 256f,
         ),
         DowBoard.LIBRARY to NodePlacement(
             locationId = DowBoard.LIBRARY,
             centerX = 1244f,
             centerY = 226f,
-            width = 232f,
-            height = 164f,
+            width = 256f,
+            height = 256f,
         ),
         DowBoard.GAS to NodePlacement(
             locationId = DowBoard.GAS,
             centerX = 356f,
             centerY = 674f,
-            width = 232f,
-            height = 164f,
+            width = 256f,
+            height = 256f,
         ),
         DowBoard.GROCERY to NodePlacement(
             locationId = DowBoard.GROCERY,
             centerX = 800f,
             centerY = 752f,
-            width = 232f,
-            height = 160f,
+            width = 256f,
+            height = 256f,
         ),
         DowBoard.SCHOOL to NodePlacement(
             locationId = DowBoard.SCHOOL,
             centerX = 1244f,
             centerY = 674f,
-            width = 232f,
-            height = 164f,
+            width = 256f,
+            height = 256f,
         ),
         // Dynamic Long Night & Warring Colonies expansion sites tucked along the backcountry trails
         DowBoard.RAXXON to NodePlacement(
             locationId = DowBoard.RAXXON,
             centerX = 122f,
             centerY = 450f,
-            width = 212f,
-            height = 152f,
+            width = 188f,
+            height = 188f,
             isExpansion = true,
         ),
         DowBoard.BANDIT_HIDEOUT to NodePlacement(
             locationId = DowBoard.BANDIT_HIDEOUT,
-            centerX = 1478f,
+            centerX = 1350f,
             centerY = 450f,
-            width = 212f,
-            height = 152f,
+            width = 188f,
+            height = 188f,
             isExpansion = true,
         ),
         DowBoard.GRAVEYARD to NodePlacement(
             locationId = DowBoard.GRAVEYARD,
             centerX = 474f,
             centerY = 450f,
-            width = 210f,
-            height = 148f,
+            width = 188f,
+            height = 188f,
             isExpansion = true,
         ),
         DowBoard.LONE_WOLF_DEN to NodePlacement(
             locationId = DowBoard.LONE_WOLF_DEN,
             centerX = 1126f,
             centerY = 450f,
-            width = 210f,
-            height = 148f,
+            width = 188f,
+            height = 188f,
             isExpansion = true,
         ),
     )
@@ -274,9 +278,11 @@ object DowSnowboundMapAtlas {
             viewer.survivorById(activeSurvivor.instanceId) != null &&
             (!activeSurvivor.movedThisTurn || viewer.freeMoves > 0)
 
-        val viewerFuelItemId = viewer?.hand?.firstOrNull { itemId ->
+        val viewerFuelCards = viewer?.hand.orEmpty().filter { itemId ->
             DowContent.itemById(itemId)?.playEffect == DowPlayEffect.FUEL_MOVE
         }
+        val viewerFuelItemId = viewerFuelCards.firstOrNull()
+        val fuelSafeMoveCount = viewerFuelCards.size
         val survivorDef = activeSurvivor?.let { state.survivorCard(it.cardId) }
         val hasSafeAbilityMove = survivorDef?.abilityKind == DowAbilityKind.MOVE_NO_EXPOSURE
 
@@ -360,6 +366,7 @@ object DowSnowboundMapAtlas {
             selectedSurvivorLocationId = activeSurvivor?.locationId,
             canSelectedSurvivorMove = canMove,
             viewerFuelItemId = viewerFuelItemId,
+            fuelSafeMoveCount = fuelSafeMoveCount,
             legalMoveTargetIds = legalMoves,
         )
     }

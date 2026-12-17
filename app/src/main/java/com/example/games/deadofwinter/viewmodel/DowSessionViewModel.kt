@@ -24,6 +24,11 @@ import com.example.core.storage.SavedLocalMatchSummary
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.model.LobbySeat
 import com.example.games.deadofwinter.data.DowBoard
+import com.example.games.deadofwinter.debug.DowDebug
+import com.example.games.deadofwinter.debug.DowDebugCategory
+import com.example.games.deadofwinter.debug.DowDebugRunner
+import com.example.games.deadofwinter.debug.DowDebugSimulationResult
+import com.example.games.deadofwinter.debug.DowDebugScenarios
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.engine.DowBotActionBeat
 import com.example.games.deadofwinter.engine.DowBotAi
@@ -83,7 +88,7 @@ data class DowUiState(
     val settings: DowGameSettings = DowGameSettings(
         includedSets = listOf(DowSet.BASE.name, DowSet.LONG_NIGHT.name, DowSet.WARRING_COLONIES.name),
         modules = listOf(DowModule.RAXXON.name, DowModule.IMPROVEMENTS.name, DowModule.BANDITS.name, DowModule.RANDOM_ITEMS.name),
-        variants = listOf(DowVariant.BETRAYAL.name),
+        variants = emptyList(),
         crossroadsEnabled = true,
     ),
     val selectedBotDifficulty: DowBotDifficulty = DowBotDifficulty.MEDIUM,
@@ -102,6 +107,11 @@ data class DowUiState(
     /** Survivor whose multi-die ability picker is open (James Meyers), or null. */
     val abilityDicePickerSurvivorId: String? = null,
     val abilityDicePickerIndices: List<Int> = emptyList(),
+    /** Survivor whose ability is waiting for the player to choose a card from hand. */
+    val abilityCardPickerSurvivorId: String? = null,
+    val abilityCardPickerDieIndex: Int = -1,
+    /** Private Crisis-deck intel just revealed to the local player by a CRISIS_STUDY ability. */
+    val crisisIntelReveal: List<String> = emptyList(),
     val isBotThinking: Boolean = false,
     val presentationPaused: Boolean = false,
     val animationsEnabled: Boolean = true,
@@ -120,6 +130,8 @@ data class DowUiState(
     val botActionNotices: List<DowBotActionNotice> = emptyList(),
     /** Pacing beat (ms) aligned 1:1 with [botActionNotices]; drives the ticker auto-advance. */
     val botActionNoticeBeatsMs: List<Long> = emptyList(),
+    /** Queued 7-second story moments for every accepted action by any player. */
+    val actionStories: List<DowActionStory> = emptyList(),
     val savedLocalMatch: SavedLocalMatchSummary? = null,
     val preparationStageEnabled: Boolean = false,
     val activePreparation: GamePreparationState? = null,
@@ -249,6 +261,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
     private val isStartingOnlineMatch = AtomicBoolean(false)
     private var focusSequence = 0L
     private var botNoticeSequence = 0L
+    private var actionStorySequence = 0L
     private var nearbyEndpointToPlayerId: MutableMap<String, String> = mutableMapOf()
     private var nearbyRawSeats: MutableList<LobbySeat> = mutableListOf()
 
@@ -561,6 +574,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 selectedCardIds = emptyList(),
                 abilityDicePickerSurvivorId = null,
                 abilityDicePickerIndices = emptyList(),
+                abilityCardPickerSurvivorId = null,
+                abilityCardPickerDieIndex = -1,
                 colonyReport = null,
                 presentationPaused = false,
                 colonyPhaseSequence = null,
@@ -570,9 +585,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 moraleTargetedExilePrompt = null,
                 lastExileVerdict = null,
                 searchReveal = emptyList(),
+                crisisIntelReveal = emptyList(),
                 actionFocus = null,
                 botActionNotices = emptyList(),
                 botActionNoticeBeatsMs = emptyList(),
+                actionStories = emptyList(),
                 isBotThinking = false,
             )
         }
@@ -627,6 +644,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 actionFocus = if (enabled) state.actionFocus else null,
                 botActionNotices = if (enabled) state.botActionNotices else emptyList(),
                 botActionNoticeBeatsMs = if (enabled) state.botActionNoticeBeatsMs else emptyList(),
+                actionStories = if (enabled) state.actionStories else emptyList(),
             )
         }
         nextBotActionDelayMs = null
@@ -745,6 +763,146 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             botActionNoticeBeatsMs = it.botActionNoticeBeatsMs.drop(1),
             actionFocus = null,
         )
+    }
+
+    /** Dismisses the currently displayed 7-second action story (auto-called when its timer ends). */
+    fun consumeActionStory(id: Long) = _uiState.update { state ->
+        if (state.actionStories.firstOrNull()?.id == id) {
+            state.copy(actionStories = state.actionStories.drop(1))
+        } else {
+            state.copy(actionStories = state.actionStories.filterNot { it.id == id })
+        }
+    }
+
+    /** Tap-to-skip control for the active story popup. */
+    fun skipActiveActionStory() = _uiState.update { state ->
+        state.copy(actionStories = state.actionStories.drop(1))
+    }
+    // -----------------------------------------------------------------------
+    // Debug Mode (dev builds): scenario injection + autoplay
+    // -----------------------------------------------------------------------
+
+    /** Loads a deterministic debug scenario board directly into the workspace. */
+    fun loadDebugScenario(id: String): Boolean {
+        if (!DowDebug.isDebugBuild) return false
+        val scenario = DowDebugScenarios.build(id) ?: run {
+            DowDebug.log(DowDebugCategory.SCENARIO, "Unknown scenario: $id")
+            showBanner("Unknown debug scenario: $id")
+            return false
+        }
+        botTurnJob?.cancel()
+        nearbyWatchdogJob?.cancel()
+        onlineActionsJob?.cancel()
+        onlineHeartbeatJob?.cancel()
+        onlineWatchdogJob?.cancel()
+        latestOnlineRoom = null
+        processedOnlineActionIds.clear()
+        nextBotActionDelayMs = null
+        val state = scenario.state.copy(revision = 0)
+        val humanId = state.players.firstOrNull { !it.isBot }?.id ?: DowDebugScenarios.P1
+        val human = state.playerById(humanId)
+        val selected = human?.livingSurvivors()?.firstOrNull()
+        _uiState.update {
+            it.copy(
+                gameState = state,
+                viewingPlayerId = humanId,
+                localPlayerId = humanId,
+                privacyCurtainForPlayerId = null,
+                bannerMessage = null,
+                activeOnlineRoomCode = null,
+                activeOnlineHostUid = null,
+                selectedSurvivorId = selected?.instanceId,
+                selectedLocationId = selected?.locationId,
+                selectedDieIndex = -1,
+                selectedCardIds = emptyList(),
+                abilityDicePickerSurvivorId = null,
+                abilityDicePickerIndices = emptyList(),
+                abilityCardPickerSurvivorId = null,
+                abilityCardPickerDieIndex = -1,
+                colonyReport = null,
+                colonyPhaseSequence = null,
+                activeBotBeat = null,
+                presentationPaused = false,
+                crisisBoardOverlayRound = null,
+                starvationPenaltyReport = null,
+                moraleTargetedExilePrompt = null,
+                lastExileVerdict = null,
+                lastRolls = emptyList(),
+                searchReveal = emptyList(),
+                crisisIntelReveal = emptyList(),
+                actionFocus = null,
+                botActionNotices = emptyList(),
+                botActionNoticeBeatsMs = emptyList(),
+                actionStories = emptyList(),
+                isBotThinking = false,
+            )
+        }
+        DowDebug.log(
+            DowDebugCategory.SCENARIO,
+            "Loaded scenario ${scenario.info.id} — ${scenario.info.titleEn}",
+            "group=${scenario.info.group} phase=${state.phase} round=${state.round}/${state.maxRounds} " +
+                "active=${state.activePlayer()?.name} scripted=${scenario.scriptedAction?.actionType ?: "none"} " +
+                "players=${state.players.joinToString { "${it.name}${if (it.isBot) "(bot)" else ""}" }}",
+        )
+        if (!state.isOver() && state.activePlayer()?.isBot == true) maybeScheduleBotTurn()
+        return true
+    }
+
+    /** Executes a scenario's scripted action through the normal accepted-action pipeline. */
+    fun debugRunScriptedAction(action: DowAction) {
+        if (!DowDebug.isDebugBuild) return
+        DowDebug.log(
+            DowDebugCategory.SCENARIO,
+            "Run scripted action ${action.actionType}",
+            "sender=${action.senderId} survivor=${action.survivorId} vs=${action.targetSurvivorId} item=${action.itemId}",
+        )
+        sendLocalAction(action)
+    }
+
+    /** Runs the current board to a natural conclusion with the bot AI (debug helper). */
+    fun debugAutoPlayToEnd(seed: Long = 12_345L): DowDebugSimulationResult? {
+        if (!DowDebug.isDebugBuild) return null
+        val match = _uiState.value.gameState ?: return null
+        val result = DowDebugRunner.simulateToEnd(match, seed = seed)
+        botTurnJob?.cancel()
+        nextBotActionDelayMs = null
+        val humanId = _uiState.value.viewingPlayerId.ifBlank {
+            match.players.firstOrNull { !it.isBot }?.id ?: match.players.firstOrNull()?.id.orEmpty()
+        }
+        val human = result.state.playerById(humanId) ?: result.state.players.firstOrNull()
+        val selected = human?.livingSurvivors()?.firstOrNull()
+        _uiState.update {
+            it.copy(
+                gameState = result.state.copy(revision = it.gameState?.revision ?: 0),
+                viewingPlayerId = humanId,
+                privacyCurtainForPlayerId = null,
+                bannerMessage = null,
+                selectedSurvivorId = selected?.instanceId,
+                selectedLocationId = selected?.locationId,
+                selectedDieIndex = -1,
+                selectedCardIds = emptyList(),
+                colonyReport = null,
+                colonyPhaseSequence = null,
+                activeBotBeat = null,
+                actionFocus = null,
+                botActionNotices = emptyList(),
+                botActionNoticeBeatsMs = emptyList(),
+                actionStories = emptyList(),
+                lastRolls = emptyList(),
+                searchReveal = emptyList(),
+                crisisBoardOverlayRound = null,
+                starvationPenaltyReport = null,
+                moraleTargetedExilePrompt = null,
+                lastExileVerdict = null,
+                isBotThinking = false,
+            )
+        }
+        DowDebug.log(
+            DowDebugCategory.SCENARIO,
+            "Autoplay applied to workspace",
+            "steps=${result.steps} rejected=${result.rejected} ended=${result.ended} victory=${result.state.victoryType}",
+        )
+        return result
     }
 
     /**
@@ -986,13 +1144,32 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         )
     }
 
-    fun resolveSearch(keepIndex: Int) = sendLocalAction(
-        DowAction(
-            senderId = localActorId(),
-            actionType = DowActionTypes.RESOLVE_SEARCH,
-            keepIndex = keepIndex,
-        ),
-    )
+    fun resolveSearch(keepIndex: Int) {
+        val pending = _uiState.value.gameState?.pendingSearch
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.RESOLVE_SEARCH,
+                survivorId = pending?.survivorId,
+                keepIndex = keepIndex,
+            ),
+        )
+    }
+
+    /** Rulebook search step: make noise at the searched location to reveal one more card. */
+    fun makeSearchNoise() {
+        val pending = _uiState.value.gameState?.pendingSearch ?: return
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.REPEAT_SEARCH,
+                survivorId = pending.survivorId,
+                autoPick = false,
+            ),
+        )
+    }
+
+    fun dismissCrisisIntelReveal() = _uiState.update { it.copy(crisisIntelReveal = emptyList()) }
 
     fun drawScavengerGear(survivorId: String? = _uiState.value.selectedSurvivorId) {
         val die = requireSelectedDie(3, "Scavenger Gear") ?: return
@@ -1143,6 +1320,29 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             def.abilityCost > 0 -> requireSelectedDie(def.abilityCost, def.name) ?: return
             else -> -1
         }
+        if (def?.abilityNeedsCard == true) {
+            val viewer = viewerForDieChoice()?.second ?: return
+            val eligible = viewer.hand.mapNotNull { DowContent.itemById(it) }.filter { item ->
+                item.kind != com.example.games.deadofwinter.model.DowItemKind.EXPERIMENT &&
+                    (def.abilityCardKind == null || item.kind == def.abilityCardKind)
+            }
+            if (eligible.isEmpty()) {
+                val label = when (def.abilityCardKind) {
+                    com.example.games.deadofwinter.model.DowItemKind.MEDICINE -> "Medicine"
+                    com.example.games.deadofwinter.model.DowItemKind.JUNK -> "Junk"
+                    else -> "item"
+                }
+                showBanner("${def.name} needs a $label card from your hand.")
+                return
+            }
+            _uiState.update {
+                it.copy(
+                    abilityCardPickerSurvivorId = survivorId,
+                    abilityCardPickerDieIndex = die,
+                )
+            }
+            return
+        }
         sendLocalAction(
             DowAction(
                 senderId = localActorId(),
@@ -1151,6 +1351,36 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 dieIndex = die,
                 autoPick = false,
             ),
+        )
+    }
+
+    /** Confirms which hand card is spent/used for the pending ability (never auto-picked). */
+    fun confirmAbilityCard(itemId: String) {
+        val state = _uiState.value
+        val survivorId = state.abilityCardPickerSurvivorId ?: return
+        val die = state.abilityCardPickerDieIndex
+        _uiState.update {
+            it.copy(
+                abilityCardPickerSurvivorId = null,
+                abilityCardPickerDieIndex = -1,
+            )
+        }
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.USE_ABILITY,
+                survivorId = survivorId,
+                dieIndex = die,
+                itemId = itemId,
+                autoPick = false,
+            ),
+        )
+    }
+
+    fun dismissAbilityCardPicker() = _uiState.update {
+        it.copy(
+            abilityCardPickerSurvivorId = null,
+            abilityCardPickerDieIndex = -1,
         )
     }
 
@@ -1417,6 +1647,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         sourceAction: DowAction? = null,
     ) {
         if (!outcome.accepted) {
+            DowDebug.log(
+                DowDebugCategory.ACTION,
+                "Rejected ${sourceAction?.actionType ?: "unknown"} — ${outcome.errorMessage}",
+                "sender=${sourceAction?.senderId}",
+            )
             _uiState.update { it.copy(bannerMessage = outcome.errorMessage ?: "That action is not allowed.") }
             return
         }
@@ -1521,6 +1756,19 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         } else {
             null
         }
+        // Universal 7-second story moment for every accepted action (local human, bot, remote).
+        val actionStory = if (animationsEnabled && sourceAction != null && !next.isOver()) {
+            DowActionFeedback.storyFor(
+                sequence = ++actionStorySequence,
+                previous = previous,
+                next = next,
+                action = sourceAction,
+                outcome = outcome,
+                localPlayerId = viewer,
+            )
+        } else {
+            null
+        }
         // A fired Crossroads card is a second thing to read, so it earns extra pacing time.
         val crossroadsFired = autoCrossroads.triggered ||
             outcome.triggeredCrossroadsId != null ||
@@ -1571,7 +1819,17 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         } else {
             null
         }
+        val previousIntel = previous?.playerById(viewer ?: "")?.privateIntel.orEmpty()
+        val nextIntel = next.playerById(viewer ?: "")?.privateIntel.orEmpty()
+        val revealedIntel = if (nextIntel.size > previousIntel.size) nextIntel.drop(previousIntel.size) else emptyList()
         val effectiveBotNotice = if (stageBeat != null) null else botNotice
+        DowDebug.log(
+            DowDebugCategory.ENGINE,
+            "Commit ${sourceAction?.actionType ?: "state"} rev=${next.revision}",
+            "viewer=$viewer curtain=$curtain phase=${next.phase} round=${next.round} " +
+                "story=${actionStory?.actionType ?: "-"} storyId=${actionStory?.id ?: "-"} " +
+                "botBeat=${stageBeat?.id ?: "-"} focus=${focus?.sequence ?: "-"}",
+        )
         _uiState.update {
             it.copy(
                 gameState = next,
@@ -1584,8 +1842,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 selectedCardIds = emptyList(),
                 abilityDicePickerSurvivorId = null,
                 abilityDicePickerIndices = emptyList(),
+                abilityCardPickerSurvivorId = null,
+                abilityCardPickerDieIndex = -1,
                 lastRolls = outcome.rolls,
                 searchReveal = outcome.searchCards,
+                crisisIntelReveal = if (revealedIntel.isNotEmpty()) revealedIntel else it.crisisIntelReveal,
                 activeBotBeat = when {
                     next.isOver() || !animationsEnabled -> null
                     stageBeat != null -> stageBeat
@@ -1602,6 +1863,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                     (it.botActionNoticeBeatsMs + botBeatMs).takeLast(6)
                 } else {
                     it.botActionNoticeBeatsMs
+                },
+                actionStories = if (actionStory != null) {
+                    (it.actionStories + actionStory).takeLast(12)
+                } else {
+                    it.actionStories
                 },
                 colonyPhaseSequence = when {
                     next.isOver() -> null
@@ -1886,9 +2152,15 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.first { !DowPresentationGate.blocksBots(it) }
             val latest = _uiState.value.gameState ?: return@launch
             val action = DowBotAi.chooseNextAction(latest) ?: run {
+                DowDebug.log(DowDebugCategory.BOT, "No AI action available", "phase=${latest.phase} active=${latest.activePlayer()?.id}")
                 _uiState.update { it.copy(isBotThinking = false) }
                 return@launch
             }
+            DowDebug.log(
+                DowDebugCategory.BOT,
+                "AI chose ${action.actionType}",
+                "sender=${action.senderId} survivor=${action.survivorId} dest=${action.destinationId} item=${action.itemId} die=${action.dieIndex}",
+            )
             val outcome = DowEngine.applyAction(latest, action)
             if (outcome.accepted) {
                 commitOutcome(
@@ -1898,6 +2170,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                     sourceAction = action,
                 )
             } else {
+                DowDebug.log(
+                    DowDebugCategory.BOT,
+                    "AI action rejected: ${outcome.errorMessage}",
+                    "action=${action.actionType} sender=${action.senderId}",
+                )
                 // Never deadlock on a malformed bot decision: end the turn / resolve the phase.
                 val fallback = when {
                     latest.pendingBite != null -> {
@@ -2096,11 +2373,27 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                         } else {
                             null
                         }
+                        val nearbyStory = if (nearbyRemoteBeat != null && _uiState.value.animationsEnabled && !decoded.isOver()) {
+                            DowActionFeedback.storyForBeat(
+                                sequence = ++actionStorySequence,
+                                previous = current,
+                                next = decoded,
+                                beat = nearbyRemoteBeat,
+                                localPlayerId = _uiState.value.localPlayerId,
+                            )
+                        } else {
+                            null
+                        }
                         _uiState.update {
                             it.copy(
                                 gameState = decoded,
                                 viewingPlayerId = it.localPlayerId,
                                 privacyCurtainForPlayerId = null,
+                                actionStories = if (nearbyStory != null) {
+                                    (it.actionStories + nearbyStory).takeLast(12)
+                                } else {
+                                    it.actionStories
+                                },
                                 activeBotBeat = when {
                                     decoded.isOver() || !it.animationsEnabled -> null
                                     nearbyRemoteBeat != null -> nearbyRemoteBeat
@@ -2341,11 +2634,27 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         } else {
             null
         }
+        val onlineStory = if (onlineRemoteBeat != null && _uiState.value.animationsEnabled && !decoded.isOver()) {
+            DowActionFeedback.storyForBeat(
+                sequence = ++actionStorySequence,
+                previous = current,
+                next = decoded,
+                beat = onlineRemoteBeat,
+                localPlayerId = uid,
+            )
+        } else {
+            null
+        }
         _uiState.update {
             it.copy(
                 gameState = decoded,
                 viewingPlayerId = uid,
                 privacyCurtainForPlayerId = null,
+                actionStories = if (onlineStory != null) {
+                    (it.actionStories + onlineStory).takeLast(12)
+                } else {
+                    it.actionStories
+                },
                 activeBotBeat = when {
                     decoded.isOver() || !it.animationsEnabled -> null
                     onlineRemoteBeat != null -> onlineRemoteBeat
@@ -2575,6 +2884,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 selectedCardIds = emptyList(),
                 abilityDicePickerSurvivorId = null,
                 abilityDicePickerIndices = emptyList(),
+                abilityCardPickerSurvivorId = null,
+                abilityCardPickerDieIndex = -1,
                 colonyReport = null,
                 colonyPhaseSequence = null,
                 activeBotBeat = null,
@@ -2583,9 +2894,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 moraleTargetedExilePrompt = null,
                 lastExileVerdict = null,
                 searchReveal = emptyList(),
+                crisisIntelReveal = emptyList(),
                 actionFocus = null,
                 botActionNotices = emptyList(),
                 botActionNoticeBeatsMs = emptyList(),
+                actionStories = emptyList(),
                 isBotThinking = false,
             )
         }
@@ -2643,6 +2956,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 selectedCardIds = emptyList(),
                 abilityDicePickerSurvivorId = null,
                 abilityDicePickerIndices = emptyList(),
+                abilityCardPickerSurvivorId = null,
+                abilityCardPickerDieIndex = -1,
                 colonyReport = null,
                 colonyPhaseSequence = null,
                 activeBotBeat = null,
@@ -2651,9 +2966,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 moraleTargetedExilePrompt = null,
                 lastExileVerdict = null,
                 searchReveal = emptyList(),
+                crisisIntelReveal = emptyList(),
                 actionFocus = null,
                 botActionNotices = emptyList(),
                 botActionNoticeBeatsMs = emptyList(),
+                actionStories = emptyList(),
                 isBotThinking = false,
             )
         }

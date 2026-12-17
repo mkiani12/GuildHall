@@ -105,6 +105,7 @@ import com.example.games.risk.ui.RiskStringBundle
 import com.example.games.risk.ui.components.RiskRulesAndContinentsDialog
 import com.example.games.shelem.ui.ShelemStringBundle
 import com.example.games.shelem.ui.components.ShelemRulesCodexDialog
+import com.example.games.wingspan.ui.components.WingspanRulesDialog
 
 /**
  * Collector's Edition Game Launcher for every title in [GameCatalog]:
@@ -734,6 +735,10 @@ fun GameLauncherScreen(
             )
             GameCatalog.HAFT_KHABIS_ID -> com.example.games.haftkhabis.ui.components.HaftKhabisRulesCodexDialog(
                 strings = remember(strings.isPersian) { com.example.games.haftkhabis.ui.HaftKhabisStringBundle(strings.isPersian) },
+                onDismiss = { showRulesSheet = false },
+            )
+            GameCatalog.WINGSPAN_ID -> WingspanRulesDialog(
+                isPersian = strings.isPersian,
                 onDismiss = { showRulesSheet = false },
             )
         }

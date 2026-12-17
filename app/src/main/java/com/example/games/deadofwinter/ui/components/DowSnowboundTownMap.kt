@@ -103,6 +103,7 @@ fun DowSnowboundTownMap(
     onTapColonyGate: (Int) -> Unit,
     onDismissFocus: () -> Unit,
     onSelectSurvivor: (String) -> Unit,
+    onInspectSurvivor: (String) -> Unit = {},
     onMoveHere: (String, String?) -> Unit,
     onSearchHere: () -> Unit,
     onAttackZombie: () -> Unit,
@@ -171,9 +172,9 @@ fun DowSnowboundTownMap(
         val viewportW = with(density) { maxWidth.toPx() }
         val viewportH = with(density) { maxHeight.toPx() }
         val fitted = remember(viewportW, viewportH) {
-            // Maximize landscape real-estate with tight 2% breathing margin
-            val usableW = viewportW * 0.98f
-            val usableH = viewportH * 0.98f
+            // Maximize landscape real-estate with only a hairline breathing margin
+            val usableW = viewportW * 0.995f
+            val usableH = viewportH * 0.995f
             val w = kotlin.math.min(usableW, usableH * DowSnowboundMapAtlas.MAP_ASPECT)
             androidx.compose.ui.geometry.Size(w, w / DowSnowboundMapAtlas.MAP_ASPECT)
         }
@@ -182,7 +183,7 @@ fun DowSnowboundTownMap(
         val contentH = fitted.height
 
         fun animateCameraTo(targetZoom: Float, targetPan: Offset, durationMs: Int = 340) {
-            val clampedZoom = targetZoom.coerceIn(DowBoardCameraMath.MIN_SCALE, 3.6f)
+            val clampedZoom = targetZoom.coerceIn(DowBoardCameraMath.MIN_SCALE, 5.0f)
             val clampedPan = DowBoardCameraMath.clampPan(
                 rawPan = targetPan,
                 scale = clampedZoom,
@@ -214,19 +215,33 @@ fun DowSnowboundTownMap(
             }
         }
 
-        fun focusLocationOnCamera(locationId: String, zoomCap: Float = 1.85f) {
+        fun focusLocationOnCamera(
+            locationId: String,
+            zoomCap: Float = 1.85f,
+            fill: Float = 0.65f,
+            inflate: Float = 110f,
+        ) {
             val placement = vision.placementById[locationId] ?: return
             val cam = DowBoardCameraMath.focusOnRect(
-                rect = placement.rect.inflate(110f),
+                rect = placement.rect.inflate(inflate),
                 mapWidth = DowSnowboundMapAtlas.MAP_WIDTH,
                 mapHeight = DowSnowboundMapAtlas.MAP_HEIGHT,
                 fitScale = fitScale,
                 viewportWidth = viewportW,
                 viewportHeight = viewportH,
-                fill = 0.65f,
+                fill = fill,
                 maxZoom = zoomCap,
             )
             animateCameraTo(cam.zoom, cam.pan, durationMs = 420)
+        }
+
+        // Tapping a location focuses its medallion: gently zoom in so its circular survivor and
+        // zombie tokens can be read at a comfortable size, while still allowing pinch zoom.
+        LaunchedEffect(focusedLocationId, animationsEnabled) {
+            val focused = focusedLocationId ?: return@LaunchedEffect
+            if (animationsEnabled) {
+                focusLocationOnCamera(focused, zoomCap = 3.05f, fill = 0.92f, inflate = 28f)
+            }
         }
 
         // Auto-Camera Director: smoothly tracks bot actions & Colony Phase chapters
@@ -263,7 +278,7 @@ fun DowSnowboundTownMap(
                                 viewportWidth = viewportW,
                                 viewportHeight = viewportH,
                             )
-                            val capped = nextScale.coerceAtMost(3.6f)
+                            val capped = nextScale.coerceAtMost(5.0f)
                             scope.launch { zoomAnim.snapTo(capped) }
                             scope.launch { panXAnim.snapTo(nextPan.x) }
                             scope.launch { panYAnim.snapTo(nextPan.y) }
@@ -464,6 +479,7 @@ fun DowSnowboundTownMap(
                             onTapColony = { onTapLocation(DowBoard.COLONY_ID) },
                             onTapGate = onTapColonyGate,
                             onSelectSurvivor = onSelectSurvivor,
+                            onInspectSurvivor = onInspectSurvivor,
                             modifier = nodeModifier,
                         )
                     } else {
@@ -481,6 +497,8 @@ fun DowSnowboundTownMap(
                                 strings = strings,
                                 onTapLocation = { onTapLocation(def.id) },
                                 onSelectSurvivor = onSelectSurvivor,
+                                onInspectSurvivor = onInspectSurvivor,
+                                onInspectLocation = { onInspectLocation(def.id) },
                                 modifier = nodeModifier,
                             )
                         }

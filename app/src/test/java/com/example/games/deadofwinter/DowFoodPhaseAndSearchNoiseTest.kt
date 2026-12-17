@@ -139,7 +139,7 @@ class DowFoodPhaseAndSearchNoiseTest {
             locations = base.locations + (DowBoard.HOSPITAL to hospitalBefore),
         )
 
-        // Search at Hospital with +1 Noise -> draws 2 cards from Hospital's location-specific deck
+        // Search at Hospital reveals the first card; making noise then reveals the second.
         val searchOutcome = DowEngine.applyAction(
             prepared,
             DowAction(
@@ -147,16 +147,28 @@ class DowFoodPhaseAndSearchNoiseTest {
                 actionType = DowActionTypes.SEARCH,
                 survivorId = searcher.instanceId,
                 dieId = die6.id,
-                noise = 1,
+                noise = 0,
             ),
         )
         assertTrue(searchOutcome.accepted)
         assertTrue(searchOutcome.rolls.isEmpty())
-        assertEquals(topTwoCards, searchOutcome.state.pendingSearch?.drawnItemIds)
+        assertEquals(listOf(topTwoCards[0]), searchOutcome.state.pendingSearch?.drawnItemIds)
+        val makeNoise = DowEngine.applyAction(
+            searchOutcome.state,
+            DowAction(
+                senderId = p1.id,
+                actionType = DowActionTypes.REPEAT_SEARCH,
+                survivorId = searcher.instanceId,
+            ),
+        )
+        assertTrue(makeNoise.errorMessage, makeNoise.accepted)
+        assertEquals(topTwoCards, makeNoise.state.pendingSearch?.drawnItemIds)
+        assertEquals(1, makeNoise.state.pendingSearch?.noiseAdded)
+        assertEquals(1, makeNoise.state.locations.getValue(DowBoard.HOSPITAL).noise)
 
         // Resolve search with Noise Die rolling 2 (<= 3 with noise -> lures +1 zombie to Hospital)
         val luredOutcome = DowEngine.applyAction(
-            searchOutcome.state,
+            makeNoise.state,
             DowAction(
                 senderId = p1.id,
                 actionType = DowActionTypes.RESOLVE_SEARCH,
@@ -179,7 +191,7 @@ class DowFoodPhaseAndSearchNoiseTest {
 
         // Resolve same pending search with Noise Die rolling 6 (> 3 -> quiet rummage, 0 zombies lured)
         val quietOutcome = DowEngine.applyAction(
-            searchOutcome.state,
+            makeNoise.state,
             DowAction(
                 senderId = p1.id,
                 actionType = DowActionTypes.RESOLVE_SEARCH,

@@ -119,8 +119,6 @@ fun DowColonyLocationSearchCard(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberBoardHaptics()
-    var noiseBoost by remember { mutableIntStateOf(0) }
-    var noiseHintExpanded by remember { mutableStateOf(false) }
 
     // Prefer selected survivor if stationed at a searchable outer location; otherwise first living outer survivor of viewer
     val outerSurvivors = remember(viewer?.survivors, state.locations) {
@@ -136,8 +134,6 @@ fun DowColonyLocationSearchCard(
     val activeLocationId = activeSearcher?.locationId
     val activeLocDef = activeLocationId?.let { DowBoard.locationById(it) }
     val activeLocState = activeLocationId?.let { state.locations[it] }
-    // A status popover belongs to the location that was on screen when it opened.
-    LaunchedEffect(activeLocationId) { noiseHintExpanded = false }
     val searchReq = remember(state, viewer, activeSearcher) {
         if (viewer != null && activeSearcher != null) {
             DowEngine.effectiveSearch(state, viewer, activeSearcher)
@@ -150,25 +146,7 @@ fun DowColonyLocationSearchCard(
         if (selectedDieValue != null) selectedDieValue >= searchReq
         else dice.any { it >= searchReq }
     }
-    val noiseCapacity = ((3 - (activeLocState?.noise ?: 0)).coerceAtLeast(0))
-    val clampedNoise = noiseBoost.coerceIn(0, noiseCapacity)
-    // Total draws (first die-spending search + free repeats) already used at this player/location
-    // this turn; null until the first search starts.
-    val totalSearchDraws = if (viewer != null && activeLocationId != null) {
-        DowEngine.searchDrawsUsedThisTurn(state, viewer.id, activeLocationId)
-    } else {
-        null
-    }
-    val atRepeatCap = (totalSearchDraws ?: 0) >= DowSearchRequests.MAX_DRAWS_PER_LOCATION
-    val canRepeatNow = isMyTurn &&
-        state.phaseEnum() == DowPhase.PLAYER_TURNS &&
-        state.pendingSearch == null &&
-        activeSearcher != null &&
-        activeLocState != null &&
-        activeLocState.itemDeck.isNotEmpty() &&
-        totalSearchDraws != null &&
-        !atRepeatCap
-    val canSearchNow = totalSearchDraws == null &&
+    val canSearchNow =
         isMyTurn &&
         state.phaseEnum() == DowPhase.PLAYER_TURNS &&
         state.pendingSearch == null &&
@@ -282,8 +260,8 @@ fun DowColonyLocationSearchCard(
                                     )
                                     Text(
                                         text = strings.t(
-                                            "Deck: ${activeLocState.itemDeck.size} cards · Needs die $searchReq+ · Draws ${1 + clampedNoise}",
-                                            "دسته: ${strings.digit(activeLocState.itemDeck.size)} کارت · نیاز به تاس ${strings.digit(searchReq)}+ · کشیدن ${strings.digit(1 + clampedNoise)}",
+                                            "Deck: ${activeLocState.itemDeck.size} cards · Needs die $searchReq+ · Noise ${activeLocState.noise}/3",
+                                            "دسته: ${strings.digit(activeLocState.itemDeck.size)} کارت · نیاز به تاس ${strings.digit(searchReq)}+ · سر و صدا ${strings.digit(activeLocState.noise)}/۳",
                                         ),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -306,98 +284,19 @@ fun DowColonyLocationSearchCard(
                             }
                         }
 
-                        // Noise Boost Selector (Quiet 0 / +1 Noise / +2 Noise)
-                        // Tapping the already-selected chip (or the ? affordance) opens the noise
-                        // status popover without disturbing chip visuals or selection behaviour.
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                for (n in 0..2) {
-                                    val enabled = n <= noiseCapacity
-                                    val selected = clampedNoise == n
-                                    FilterChip(
-                                        selected = selected,
-                                        enabled = enabled,
-                                        onClick = {
-                                            haptics.cardTap()
-                                            if (selected || totalSearchDraws != null) {
-                                                // After the first search the chips are status-only:
-                                                // repeats always add exactly +1 noise.
-                                                noiseHintExpanded = true
-                                            } else {
-                                                noiseBoost = n
-                                            }
-                                        },
-                                        label = {
-                                            Text(
-                                                text = when (n) {
-                                                    0 -> strings.t("Quiet (1)", "آرام (۱)")
-                                                    1 -> strings.t("+1 Noise (2)", "۱+ صدا (۲)")
-                                                    else -> strings.t("+2 Noise (3)", "۲+ صدا (۳)")
-                                                },
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                maxLines = 1,
-                                            )
-                                        },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = if (n == 0) ImperialJade.copy(alpha = 0.22f) else DeadOfWinterPalette.NoiseAmber.copy(alpha = 0.25f),
-                                            selectedLabelColor = if (n == 0) ImperialJade else DeadOfWinterPalette.WeatheredInk,
-                                        ),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("dow_hub_search_noise_$n"),
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clickable {
-                                            haptics.cardTap()
-                                            noiseHintExpanded = !noiseHintExpanded
-                                        }
-                                        .testTag("dow_status_hint_search_noise"),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Surface(
-                                        modifier = Modifier.size(26.dp),
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.82f),
-                                        border = BorderStroke(1.1.dp, BurnishedGold.copy(alpha = 0.75f)),
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.HelpOutline,
-                                                contentDescription = strings.t("Noise help", "راهنمای سر و صدا"),
-                                                tint = BurnishedGold,
-                                                modifier = Modifier.size(15.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (noiseHintExpanded) {
-                                DowNoiseStatusHintPopover(
-                                    strings = strings,
-                                    locationName = locName,
-                                    locationNoise = activeLocState.noise,
-                                    selectedNoise = clampedNoise,
-                                    totalSearchDraws = totalSearchDraws,
-                                    lastNoiseTokensUsed = state.lastNoiseDieRoll
-                                        ?.takeIf { it.locationId == activeLocationId }
-                                        ?.noiseTokensUsed,
-                                    onDismiss = { noiseHintExpanded = false },
-                                )
-                            }
-                        }
+                        Text(
+                            text = strings.t(
+                                "Search first; after seeing the card you choose whether to make noise to reveal another (max 3 noise at this location).",
+                                "ابتدا جست‌وجو کنید؛ پس از دیدن کارت انتخاب می‌کنید که برای رو کردن کارت دیگر سر و صدا ایجاد کنید (حداکثر ۳ سر و صدا در این مکان).",
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
 
                         Button(
                             onClick = {
                                 haptics.milestoneConfirm()
-                                onSearchAtLocation(activeSearcher.instanceId, clampedNoise)
+                                onSearchAtLocation(activeSearcher.instanceId, 0)
                             },
                             enabled = canSearchNow,
                             modifier = Modifier
@@ -414,8 +313,8 @@ fun DowColonyLocationSearchCard(
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = strings.t(
-                                    "Search $locName (${1 + clampedNoise} Card${if (clampedNoise > 0) "s" else ""}) & Roll Noise Die",
-                                    "جستجو در $locName (${strings.digit(1 + clampedNoise)} کارت) و تاس صدا",
+                                    "Search $locName",
+                                    "جستجو در $locName",
                                 ),
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
                                 maxLines = 1,
@@ -423,96 +322,6 @@ fun DowColonyLocationSearchCard(
                             )
                         }
 
-                        // Repeat draws are only offered after the pending keep/return search has
-                        // resolved; the engine rejects a fifth draw at the same location.
-                        if (totalSearchDraws != null && state.pendingSearch == null) {
-                            val drawsUsed = totalSearchDraws
-                            val nextDraw = (drawsUsed + 1).coerceAtMost(DowSearchRequests.MAX_DRAWS_PER_LOCATION)
-                            val noiseAtCap = activeLocState.noise >= 3
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("dow_hub_search_repeat_panel"),
-                                shape = RoundedCornerShape(10.dp),
-                                color = DeadOfWinterPalette.NoiseAmber.copy(alpha = 0.14f),
-                                border = BorderStroke(1.dp, DeadOfWinterPalette.NoiseAmber.copy(alpha = 0.55f)),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.GraphicEq,
-                                            contentDescription = null,
-                                            tint = DeadOfWinterPalette.NoiseAmber,
-                                            modifier = Modifier.size(15.dp),
-                                        )
-                                        Text(
-                                            text = strings.t(
-                                                "Search under way here — $drawsUsed of ${DowSearchRequests.MAX_DRAWS_PER_LOCATION} draws used.",
-                                                "جستجو در این مکان — ${strings.digit(drawsUsed)} از ${strings.digit(DowSearchRequests.MAX_DRAWS_PER_LOCATION)} کشیدن استفاده شد.",
-                                            ),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = DeadOfWinterPalette.WeatheredInk,
-                                        )
-                                    }
-                                    Text(
-                                        text = if (noiseAtCap) {
-                                            strings.t(
-                                                "Noise is at 3/3 here; a repeat draw adds no new token.",
-                                                "سر و صدا اینجا ۳ از ۳ است؛ کشیدن تکراری ژتون جدیدی اضافه نمی‌کند.",
-                                            )
-                                        } else {
-                                            strings.t(
-                                                "+1 Noise token at $locName (lures a zombie during the Colony Phase).",
-                                                "۱+ ژتون سر و صدا در $locName (در فاز کلنی یک زامبی جذب می‌کند).",
-                                            )
-                                        },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = DeadOfWinterPalette.WeatheredInkMuted,
-                                    )
-                                    Button(
-                                        onClick = {
-                                            haptics.milestoneConfirm()
-                                            onRepeatSearchAtLocation(activeSearcher.instanceId)
-                                        },
-                                        enabled = canRepeatNow && !atRepeatCap,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .testTag("dow_hub_search_repeat_btn"),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = DeadOfWinterPalette.NoiseAmber,
-                                            contentColor = DeadOfWinterPalette.WeatheredInk,
-                                        ),
-                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                    ) {
-                                        Icon(Icons.Default.Casino, contentDescription = null, modifier = Modifier.size(17.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(
-                                            text = if (atRepeatCap) {
-                                                strings.t(
-                                                    "Search cap reached (${DowSearchRequests.MAX_DRAWS_PER_LOCATION} of ${DowSearchRequests.MAX_DRAWS_PER_LOCATION})",
-                                                    "سقف جستجو پر شد (${strings.digit(DowSearchRequests.MAX_DRAWS_PER_LOCATION)} از ${strings.digit(DowSearchRequests.MAX_DRAWS_PER_LOCATION)})",
-                                                )
-                                            } else {
-                                                strings.t(
-                                                    "Draw another (adds noise, $nextDraw of ${DowSearchRequests.MAX_DRAWS_PER_LOCATION})",
-                                                    "یک کارت دیگر بکشید (سر و صدا، ${strings.digit(nextDraw)} از ${strings.digit(DowSearchRequests.MAX_DRAWS_PER_LOCATION)})",
-                                                )
-                                            },
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             } else {
@@ -541,11 +350,7 @@ fun DowColonyLocationSearchCard(
                 roll = state.lastNoiseDieRoll,
                 strings = strings,
                 onInspectLocation = onInspectLocation,
-                onNoiseStatusHint = if (activeSearcher != null && activeLocState != null) {
-                    { noiseHintExpanded = true }
-                } else {
-                    null
-                },
+                onNoiseStatusHint = null,
             )
         }
     }

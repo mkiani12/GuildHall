@@ -104,9 +104,11 @@ object DowBotAi {
                     senderId = waitingBot,
                     actionType = DowActionTypes.CAST_EXILE_VOTE,
                     voteYes = if (voter.isBetrayer) {
-                        !state.playerById(targetId)!!.isBetrayer && suspicion >= 0
+                        // A hidden betrayer never votes to exile on weak evidence early; it only
+                        // backs an exile when the colony is already suspicious or collapse looms.
+                        suspicion >= 3 || state.colony.morale <= 3 || state.round >= state.maxRounds - 1
                     } else {
-                        suspicion >= 3
+                        suspicion >= 4 && state.round >= 2
                     },
                 )
             }
@@ -226,7 +228,6 @@ object DowBotAi {
     private fun shouldSabotageNow(state: DowGameState, bot: DowPlayerState): Boolean {
         if (!bot.isBetrayer) return false
         val objective = DowObjectivesSecret(bot, state)
-        val closeToEnd = state.colony.morale <= 2 || state.round >= state.maxRounds - 1
         val objectiveNeedsCollapse = objective?.goal?.type in listOf(
             DowGoalType.COLONY_FAILED,
             DowGoalType.ZOMBIES_LOCATION,
@@ -234,9 +235,19 @@ object DowBotAi {
             DowGoalType.SURVIVOR_DEATHS,
             DowGoalType.CRISIS_FAILURES,
             DowGoalType.FOOD_HELD,
+            DowGoalType.BETRAYAL_AND_SURVIVE,
         )
+        if (!objectiveNeedsCollapse) return false
         val suspicion = state.botMinds[bot.id]?.suspicions?.values?.maxOrNull() ?: 0
-        return objectiveNeedsCollapse && (closeToEnd || suspicion < 4)
+        val endgame = state.round >= state.maxRounds - 1 ||
+            (state.round >= state.maxRounds && state.colony.morale <= 4)
+        val dire = state.colony.morale <= 3 ||
+            state.colony.food == 0 ||
+            state.colony.waste.size >= 9 ||
+            state.colony.entranceZombies.sum() >= 8
+        // Stay hidden and helpful early. Only drop the mask near the end or when the colony is
+        // already on the brink — and never while a bot is visibly suspected (suspicion high).
+        return endgame || (dire && suspicion < 5)
     }
 
     private fun DowObjectivesSecret(bot: DowPlayerState, state: DowGameState): DowSecretObjectiveDef? =
@@ -256,8 +267,8 @@ object DowBotAi {
 
         if (bot.isBetrayer && shouldSabotageNow(state, bot)) {
             // Withhold food instead of helping.
-        } else if (state.colony.food <= 1 && foodCards.isNotEmpty()) {
-            return Candidate(DowAction(senderId = bot.id, actionType = DowActionTypes.PLAY_ITEM, itemId = foodCards.first()), 78)
+        } else if (foodCards.isNotEmpty() && state.colony.food <= maxOf(1, DowEngine.requiredFood(state) + 1)) {
+            return Candidate(DowAction(senderId = bot.id, actionType = DowActionTypes.PLAY_ITEM, itemId = foodCards.first()), 92)
         } else if (wounded.isNotEmpty() && medicine.isNotEmpty()) {
             val target = wounded.minByOrNull { it.second.totalWounds() }!!
             return Candidate(
@@ -294,7 +305,15 @@ object DowBotAi {
     private fun abilityCandidate(state: DowGameState, bot: DowPlayerState, difficulty: DowBotDifficulty): Candidate? {
         val options = bot.livingSurvivors().filter { !it.abilityUsedThisRound }.mapNotNull { survivor ->
             val def = DowContent.survivorById(survivor.cardId) ?: return@mapNotNull null
-            if (def.passive || def.abilityKind == DowAbilityKind.NONE || def.abilityKind == DowAbilityKind.FLAVOR) return@mapNotNull null
+            if (!def.isManualAbility) return@mapNotNull null
+            val abilityCardId = if (def.abilityNeedsCard) {
+                bot.hand.firstOrNull { id ->
+                    val item = DowContent.itemById(id) ?: return@firstOrNull false
+                    item.kind != DowItemKind.EXPERIMENT && (def.abilityCardKind == null || item.kind == def.abilityCardKind)
+                } ?: return@mapNotNull null
+            } else {
+                null
+            }
             val canPay = def.abilityCost == 0 || bot.unusedDice.any { it >= def.abilityCost }
             if (!canPay) return@mapNotNull null
             val zombies = zombiesAt(state, survivor.locationId)
@@ -346,6 +365,7 @@ object DowBotAi {
                 DowAbilityKind.REMOVE_NOISE -> if (survivor.locationId != DowBoard.COLONY_ID) 15 else 0
                 DowAbilityKind.CLEAN_WASTE_BONUS -> if (state.colony.waste.size >= 6) 60 else 0
                 DowAbilityKind.IMPROVEMENT -> if (state.settings.hasModule(DowModule.IMPROVEMENTS)) 30 else 0
+                DowAbilityKind.ATTACK_NO_EXPOSURE -> if (zombies > 0) 45 else 0
                 else -> 0
             }
             if (score <= 0) null else Candidate(
@@ -353,6 +373,7 @@ object DowBotAi {
                     senderId = bot.id,
                     actionType = DowActionTypes.USE_ABILITY,
                     survivorId = survivor.instanceId,
+                    itemId = abilityCardId,
                     dieIndices = chosenDice,
                     dieIndex = when {
                         def.abilityKind == DowAbilityKind.REROLL_DIE && chosenDie >= 0 -> chosenDie
@@ -433,7 +454,8 @@ object DowBotAi {
             if (die < 0) return@mapNotNull null
             val atColony = survivor.locationId == DowBoard.COLONY_ID
             val goal = currentGoal(state, bot)
-            var score = zombies * 11 + if (atColony) 20 else 0
+            var score = zombies * 11 + if (atColony) 24 else 0
+            if (atColony && state.colony.entranceZombies.sum() >= 4) score += 35
             if (goal?.type == DowGoalType.KILL_ZOMBIES) score += 25
             if (state.colony.morale <= 2) score += 15
             if (!ignoresAttackExposure(survivor)) {
@@ -460,7 +482,11 @@ object DowBotAi {
             val die = bot.unusedDice.indexOfFirst { it >= DowEngine.effectiveSearch(state, bot, survivor) }
             if (die < 0) return@mapNotNull null
             var score = 28
-            if (goal?.type == DowGoalType.SEARCHES) score += 22
+            val roundsLeft = (state.maxRounds - state.round).coerceAtLeast(0)
+            if (bot.isExiled) score += 12
+            if (goal?.type == DowGoalType.SEARCHES) score += 22 + if (bot.isExiled) 50 else 0
+            if (goal?.type == DowGoalType.COLLECT_SYMBOLS && bot.isExiled) score += 25
+            if (roundsLeft == 0 && goal != null) score += 8
             if (goal?.type == DowGoalType.COLLECT_SYMBOLS) {
                 val wanted = goal.symbols
                 val deckMatches = location.itemDeck.take(6).count { id ->
@@ -484,13 +510,17 @@ object DowBotAi {
     }
 
     private fun cleanWasteCandidate(state: DowGameState, bot: DowPlayerState, difficulty: DowBotDifficulty): Candidate? {
-        if (state.colony.waste.size < 5) return null
+        val goal = currentGoal(state, bot)
+        val goalWantsWaste = goal?.type == DowGoalType.CLEAN_WASTE || goal?.type == DowGoalType.WASTE_CARDS
+        if (state.colony.waste.size < 4 && !goalWantsWaste) return null
         if (bot.isBetrayer && shouldSabotageNow(state, bot)) return null
         val survivor = bot.livingSurvivors().firstOrNull { it.locationId == DowBoard.COLONY_ID } ?: return null
         val die = bot.unusedDice.indexOfFirst { true }
         if (die < 0) return null
-        var score = state.colony.waste.size * 4
-        if (state.colony.waste.size >= 9) score += 35
+        var score = state.colony.waste.size * 5
+        if (state.colony.waste.size >= 9) score += 70
+        if (state.colony.waste.size >= 7) score += 30
+        if (goalWantsWaste) score += if (bot.isExiled) 95 else 60
         return Candidate(
             DowAction(senderId = bot.id, actionType = DowActionTypes.CLEAN_WASTE, survivorId = survivor.instanceId, dieIndex = die),
             score,
@@ -549,6 +579,8 @@ object DowBotAi {
                     score -= 12
                 }
                 if (destination == DowBoard.COLONY_ID && (state.colony.food <= 2 || state.colony.waste.size >= 8)) score += 10
+                if (bot.isExiled && destination == DowBoard.COLONY_ID && goal?.type == DowGoalType.CLEAN_WASTE && state.colony.waste.isNotEmpty()) score += 45
+                if (bot.isExiled && goal?.type == DowGoalType.COLLECT_SYMBOLS && location.itemDeck.isNotEmpty()) score += 12
                 if (destination == DowBoard.GROCERY && state.colony.food <= 2) score += 12
                 if (destination == DowBoard.HOSPITAL && bot.livingSurvivors().any { it.totalWounds() > 0 }) score += 10
                 if (location.zombies >= 2) score -= 4
@@ -571,9 +603,12 @@ object DowBotAi {
 
     private fun voteCandidate(state: DowGameState, bot: DowPlayerState, difficulty: DowBotDifficulty): Candidate? {
         if (state.isCoop() || state.settings.isPrisonersDilemma() || bot.votedThisTurn) return null
+        // No exile witch-hunts on turn 1: suspicion has to be earned through play.
+        if (state.round <= 1 && state.colony.morale >= 5) return null
         val mind = state.botMinds[bot.id] ?: DowBotMindState()
+        if (bot.isBetrayer && state.round < state.maxRounds - 1 && state.colony.morale > 3) return null
         val target = if (bot.isBetrayer) {
-            // Frame a trusted innocent, especially when the betrayer needs a scapegoat.
+            // Frame a trusted innocent late, when the betrayer needs a scapegoat.
             state.players.filter { it.id != bot.id && !it.isExiled && !it.isEliminated }
                 .minByOrNull { mind.trust[it.id] ?: 0 }
         } else {

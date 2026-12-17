@@ -2,6 +2,7 @@ package com.example.games.deadofwinter.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.Backpack
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.SentimentDissatisfied
@@ -56,6 +58,7 @@ internal fun DowRivalCard(
     slot: DowTurnSlot?,
     isViewer: Boolean,
     strings: DowStrings,
+    onInspectSurvivor: (String) -> Unit = {},
 ) {
     val accent = DeadOfWinterPalette.standeeColor(player.colorIndex)
     val living = player.livingSurvivors().size
@@ -247,7 +250,11 @@ internal fun DowRivalCard(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     player.survivors.forEach { survivor ->
-                        DowRivalSurvivorRow(survivor = survivor, strings = strings)
+                        DowRivalSurvivorRow(
+                            survivor = survivor,
+                            strings = strings,
+                            onClick = { onInspectSurvivor(survivor.instanceId) },
+                        )
                     }
                 }
             }
@@ -321,6 +328,7 @@ internal fun DowRivalStatCell(
 internal fun DowRivalSurvivorRow(
     survivor: DowSurvivorState,
     strings: DowStrings,
+    onClick: (() -> Unit)? = null,
 ) {
     val def = DowContent.survivorById(survivor.cardId)
     val survivorName = when {
@@ -350,6 +358,7 @@ internal fun DowRivalSurvivorRow(
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (isDead) 0.62f else 1f)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .testTag("dow_rival_survivor_${survivor.instanceId}"),
     ) {
         Row(
@@ -436,16 +445,22 @@ internal fun DowRivalSurvivorRow(
                         maxLines = 1,
                     )
                 } else {
-                    Text(
-                        text = "${strings.wounds} ${strings.ratio(survivor.wounds, woundLimit)}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = if (survivor.totalWounds() >= woundLimit - 1) {
-                            DeadOfWinterPalette.BiohazardCrimson
-                        } else {
-                            DeadOfWinterPalette.WeatheredInk
-                        },
-                        maxLines = 1,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        DowBleedArt(size = 11.dp)
+                        Text(
+                            text = "${strings.wounds} ${strings.ratio(survivor.wounds, woundLimit)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (survivor.totalWounds() >= woundLimit - 1) {
+                                DeadOfWinterPalette.BiohazardCrimson
+                            } else {
+                                DeadOfWinterPalette.WeatheredInk
+                            },
+                            maxLines = 1,
+                        )
+                    }
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -455,12 +470,7 @@ internal fun DowRivalSurvivorRow(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.AcUnit,
-                            contentDescription = strings.frostbite,
-                            tint = DeadOfWinterPalette.FrostbiteCyan,
-                            modifier = Modifier.size(10.dp),
-                        )
+                        DowFrostbiteArt(size = 11.dp)
                         Text(
                             text = strings.digit(survivor.frostbite),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
@@ -486,6 +496,14 @@ internal fun DowRivalSurvivorRow(
                         )
                     }
                 }
+            }
+            if (onClick != null) {
+                Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = strings.t("View ability", "مشاهده توانایی"),
+                    tint = BurnishedGold,
+                    modifier = Modifier.size(15.dp),
+                )
             }
         }
     }

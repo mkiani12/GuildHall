@@ -1,5 +1,6 @@
 package com.example.games.deadofwinter.ui.components
 
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -101,7 +102,7 @@ fun DowSurvivorDetailSheet(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 680.dp)
+                    .fillMaxHeight(0.92f)
                     .clickable(enabled = false) {}
                     .testTag("dow_survivor_detail_sheet"),
                 shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
@@ -147,8 +148,8 @@ fun DowSurvivorDetailSheet(
                                     cardId = survivor.cardId,
                                     displayName = name,
                                     playerColorIndex = owner.colorIndex,
-                                    size = 52.dp,
-                                    selected = false,
+                                    size = 108.dp,
+                                    selected = true,
                                     influence = survivor.influenceOrDefault(),
                                 )
                                 Column(
@@ -223,9 +224,9 @@ fun DowSurvivorDetailSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f, fill = false)
+                            .weight(1f)
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 30.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Row(

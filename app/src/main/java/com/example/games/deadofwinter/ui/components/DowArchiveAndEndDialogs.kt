@@ -1,7 +1,10 @@
 package com.example.games.deadofwinter.ui.components
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -79,7 +82,7 @@ fun DowArchiveDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
-                .heightIn(max = 640.dp)
+                .fillMaxHeight(0.92f)
                 .testTag("dow_archive_dialog"),
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,
@@ -430,31 +433,33 @@ fun DowVictoryOverlay(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
-                .heightIn(max = 650.dp)
+                .fillMaxHeight(0.92f)
                 .testTag("dow_victory_overlay"),
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(2.dp, if (colonySurvived) BurnishedGold else DeadOfWinterPalette.BiohazardCrimson),
             shadowElevation = 14.dp,
         ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val compact = maxHeight < 340.dp
+                Column(
+                    modifier = Modifier.padding(if (compact) 10.dp else 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 12.dp),
+                ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
                 ) {
                     Icon(
                         imageVector = if (colonySurvived) Icons.Default.EmojiEvents else Icons.Default.Warning,
                         contentDescription = null,
                         tint = if (colonySurvived) BurnishedGold else DeadOfWinterPalette.BiohazardCrimson,
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(if (compact) 24.dp else 34.dp),
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = headline,
-                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            style = (if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall).copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         if (summary.isNotBlank()) {
@@ -470,7 +475,7 @@ fun DowVictoryOverlay(
                 // Final Colony Telemetry
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp),
                 ) {
                     DowTokenPill(
                         icon = Icons.Default.EmojiEvents,
@@ -488,14 +493,17 @@ fun DowVictoryOverlay(
                     )
                 }
 
-                BrassOrnamentDivider()
+                if (!compact) {
+                    BrassOrnamentDivider()
+                }
 
                 // Reveal Secret Objectives & Winners
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .weight(1f)
+                        .testTag("dow_victory_player_list"),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp),
                 ) {
                     items(state.players, key = { it.id }) { player ->
                         val isWinner = player.id in state.winnerIds
@@ -518,14 +526,14 @@ fun DowVictoryOverlay(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(10.dp),
+                                    .padding(if (compact) 6.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
                             ) {
                                 PixelAvatarMedallion(
                                     avatarId = player.avatarId,
                                     ringColor = DeadOfWinterPalette.standeeColor(player.colorIndex),
-                                    size = 42.dp,
+                                    size = if (compact) 30.dp else 42.dp,
                                     isActive = isWinner,
                                     isBot = player.isBot,
                                 )
@@ -582,7 +590,7 @@ fun DowVictoryOverlay(
                         onClick = onExitToHub,
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = if (compact) 38.dp else 48.dp)
                             .testTag("dow_victory_exit_btn"),
                     ) {
                         Text(strings.returnToHall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -592,7 +600,7 @@ fun DowVictoryOverlay(
                             onClick = onRematch,
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 48.dp)
+                                .heightIn(min = if (compact) 38.dp else 48.dp)
                                 .testTag("dow_victory_rematch_btn"),
                         ) {
                             Text(
@@ -604,6 +612,7 @@ fun DowVictoryOverlay(
                         }
                     }
                 }
+            }
             }
         }
     }

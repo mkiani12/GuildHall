@@ -359,15 +359,13 @@ fun DowWoundFrostbiteTracker(
 
                     val socketSize = if (compact) 17.dp else 21.dp
                     val bgColor = when {
-                        isWound -> DeadOfWinterPalette.BiohazardCrimson
-                        isFrost -> DeadOfWinterPalette.FrostbiteCyan
-                        isDespair -> DeadOfWinterPalette.DespairViolet
+                        isWound || isFrost || isDespair -> DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.92f)
                         else -> DeadOfWinterPalette.SnowdriftPaperEdge.copy(alpha = 0.82f)
                     }
                     val ringColor = when {
-                        isWound -> DeadOfWinterPalette.BiohazardDark
-                        isFrost -> DeadOfWinterPalette.FrostbiteDeep
-                        isDespair -> DeadOfWinterPalette.ExilePurple
+                        isWound -> DeadOfWinterPalette.BiohazardCrimson
+                        isFrost -> DeadOfWinterPalette.FrostbiteCyan
+                        isDespair -> DeadOfWinterPalette.DespairViolet
                         else -> DeadOfWinterPalette.WeatheredInkMuted.copy(alpha = 0.45f)
                     }
 
@@ -380,18 +378,8 @@ fun DowWoundFrostbiteTracker(
                         contentAlignment = Alignment.Center,
                     ) {
                         when {
-                            isWound -> Icon(
-                                imageVector = Icons.Default.Favorite,
-                                contentDescription = strings.wounds,
-                                tint = DeadOfWinterPalette.SnowdriftPaper,
-                                modifier = Modifier.size(if (compact) 10.dp else 12.dp),
-                            )
-                            isFrost -> Icon(
-                                imageVector = Icons.Default.AcUnit,
-                                contentDescription = strings.frostbite,
-                                tint = DeadOfWinterPalette.SnowdriftPaper,
-                                modifier = Modifier.size(if (compact) 10.dp else 12.dp),
-                            )
+                            isWound -> DowBleedArt(size = if (compact) 12.dp else 15.dp)
+                            isFrost -> DowFrostbiteArt(size = if (compact) 12.dp else 15.dp)
                             isDespair -> Icon(
                                 imageVector = Icons.Default.Warning,
                                 contentDescription = strings.despair,

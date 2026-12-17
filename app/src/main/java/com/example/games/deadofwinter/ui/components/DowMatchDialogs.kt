@@ -1,5 +1,6 @@
 package com.example.games.deadofwinter.ui.components
 
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -125,6 +126,7 @@ fun DowLocationInspectorDialog(
     onHandOff: (String, String, String) -> Unit,
     onRequestCard: (String) -> Unit,
     onDismiss: () -> Unit,
+    onInspectSurvivor: (String) -> Unit = {},
 ) {
     val haptics = rememberBoardHaptics()
     val isColony = locationId == DowBoard.COLONY_ID
@@ -134,11 +136,12 @@ fun DowLocationInspectorDialog(
     val occupants = state.survivorsAt(locationId)
     var noiseBoost by remember(locationId) { mutableIntStateOf(0) }
     var targetDoorIndex by remember(locationId) { mutableIntStateOf(-1) }
-    val fuelCardId = remember(viewer?.hand) {
-        viewer?.hand.orEmpty().firstOrNull { id ->
+    val fuelCardIds = remember(viewer?.hand) {
+        viewer?.hand.orEmpty().filter { id ->
             DowContent.itemById(id)?.playEffect == DowPlayEffect.FUEL_MOVE
         }
     }
+    val fuelCardId = fuelCardIds.firstOrNull()
 
     val title = if (isColony) {
         strings.colony
@@ -203,14 +206,14 @@ fun DowLocationInspectorDialog(
             modifier = Modifier
                 .widthIn(max = 600.dp)
                 .fillMaxWidth(0.94f)
-                .heightIn(max = 640.dp)
+                .fillMaxHeight(0.92f)
                 .testTag("dow_location_inspector_$locationId"),
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.6.dp, BurnishedGold.copy(alpha = 0.78f)),
             shadowElevation = 12.dp,
         ) {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+            Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 // Illustrated Header Banner
                 Box(
                     modifier = Modifier
@@ -429,7 +432,9 @@ fun DowLocationInspectorDialog(
                                             if (owner.id == viewer?.id) {
                                                 onSelectSurvivor(survivor.instanceId)
                                             }
+                                            onInspectSurvivor(survivor.instanceId)
                                         },
+                                        modifier = Modifier.testTag("dow_inspector_survivor_${survivor.instanceId}"),
                                     )
                                 }
                             }
@@ -504,7 +509,10 @@ fun DowLocationInspectorDialog(
                                 Icon(Icons.Default.LocalGasStation, contentDescription = null, tint = IvoryCardSurface, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = strings.t("Burn Fuel — Move Safely (No Exposure)", "مصرف سوخت — حرکت ایمن (بدون تاس خطرات)"),
+                                    text = strings.t(
+                                        "Burn Fuel (${strings.digit(fuelCardIds.size)}) — Move Safely (No Exposure)",
+                                        "مصرف سوخت (${strings.digit(fuelCardIds.size)}) — حرکت ایمن (بدون تاس خطرات)",
+                                    ),
                                     color = IvoryCardSurface,
                                     fontWeight = FontWeight.Bold,
                                 )
@@ -549,33 +557,16 @@ fun DowLocationInspectorDialog(
                                 ) {
                                     Text(
                                         text = strings.t(
-                                            "Search (add Noise tokens to peek extra cards)",
-                                            "جست‌وجو (افزودن سر و صدا برای دیدن کارت بیشتر)",
+                                            "Search this location. After the first card is revealed, you choose whether to make noise to reveal more (max 3 noise at a location).",
+                                            "این مکان را جست‌وجو کنید. پس از رو شدن کارت اول، خودتان انتخاب می‌کنید که برای دیدن کارت بیشتر سر و صدا ایجاد کنید (حداکثر ۳ سر و صدا در هر مکان).",
                                         ),
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        listOf(0, 1, 2).forEach { extra ->
-                                            FilterChip(
-                                                selected = noiseBoost == extra,
-                                                onClick = { noiseBoost = extra },
-                                                label = {
-                                                    Text(
-                                                        text = if (extra == 0) {
-                                                            strings.t("Quiet", "آرام")
-                                                        } else {
-                                                            "+${strings.digit(extra)} ${strings.noise}"
-                                                        },
-                                                    )
-                                                },
-                                            )
-                                        }
-                                    }
                                     Button(
                                         onClick = {
                                             haptics.milestoneConfirm()
-                                            onSearchHere(noiseBoost)
+                                            onSearchHere(0)
                                             onDismiss()
                                         },
                                         enabled = hasSelectedDie && selectedSurvivorDef != null &&
@@ -999,11 +990,20 @@ fun DowSearchDialog(
     state: DowGameState,
     strings: DowStrings,
     onKeepCard: (Int) -> Unit,
+    onMakeNoise: () -> Unit = {},
 ) {
     val haptics = rememberBoardHaptics()
     val locDef = DowBoard.locationById(pendingSearch.locationId)
     val locName = locDef?.let { if (strings.isPersian) it.nameFa else it.nameEn } ?: pendingSearch.locationId
+    val locationState = state.locations[pendingSearch.locationId]
+    val emptyNoiseSpaces = ((3 - (locationState?.noise ?: 0)).coerceAtLeast(0))
+    val canMakeNoise = emptyNoiseSpaces > 0 && (locationState?.itemDeck?.isNotEmpty() == true)
     val crisis = state.currentCrisis()
+    val abilitySurvivor = pendingSearch.abilitySurvivorId?.let { id ->
+        state.allSurvivors().firstOrNull { it.second.instanceId == id }?.second
+    }
+    val abilityDef = abilitySurvivor?.let { DowContent.survivorById(it.cardId) }
+    val abilityName = abilityDef?.let { if (strings.isPersian) it.nameFa else it.name } ?: "Ability"
 
     GuildEdgeToEdgeDialog(
         onDismissRequest = {},
@@ -1039,11 +1039,32 @@ fun DowSearchDialog(
                         )
                         Text(
                             text = strings.t(
-                                "Choose 1 card to keep in hand. Remaining cards return to the bottom of the deck.",
-                                "۱ کارت را برای نگه‌داشتن انتخاب کنید. بقیه به پایین دسته بازمی‌گردند.",
+                                "Keep 1 card, or make noise to reveal another. Remaining cards return to the bottom of the deck.",
+                                "۱ کارت را نگه دارید یا با ایجاد سر و صدا کارت دیگری رو کنید. بقیه به پایین دسته بازمی‌گردند.",
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                if (pendingSearch.abilityExtraCount > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = BurnishedGold.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, BurnishedGold),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dow_search_ability_extra"),
+                    ) {
+                        Text(
+                            text = strings.t(
+                                "$abilityName's ability revealed ${pendingSearch.abilityExtraCount} extra card${if (pendingSearch.abilityExtraCount > 1) "s" else ""}. All ${pendingSearch.drawnItemIds.size} cards are shown below — keep any one.",
+                                "توانایی $abilityName تعداد ${strings.digit(pendingSearch.abilityExtraCount)} کارت اضافه را رو کرد. هر ${strings.digit(pendingSearch.drawnItemIds.size)} کارت زیر دیده می‌شوند — یکی را نگه دارید.",
+                            ),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = BurnishedGold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                         )
                     }
                 }
@@ -1078,6 +1099,59 @@ fun DowSearchDialog(
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                     )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = DeadOfWinterPalette.NoiseAmber.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, DeadOfWinterPalette.NoiseAmber.copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.t(
+                                    "Noise at $locName: ${(locationState?.noise ?: 0)}/3",
+                                    "سر و صدا در $locName: ${strings.digit(locationState?.noise ?: 0)}/۳",
+                                ),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = DeadOfWinterPalette.WeatheredInk,
+                            )
+                            Text(
+                                text = if (emptyNoiseSpaces > 0) {
+                                    strings.t(
+                                        "Make 1 noise to draw 1 more card. You may do this while empty noise spaces remain.",
+                                        "۱ سر و صدا ایجاد کنید تا ۱ کارت دیگر بکشید. تا وقتی جای خالی سر و صدا هست می‌توانید ادامه دهید.",
+                                    )
+                                } else {
+                                    strings.t(
+                                        "No empty noise spaces remain at this location.",
+                                        "جای خالی سر و صدا در این مکان باقی نمانده است.",
+                                    )
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = DeadOfWinterPalette.WeatheredInk,
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                haptics.cardTap()
+                                onMakeNoise()
+                            },
+                            enabled = canMakeNoise,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = DeadOfWinterPalette.NoiseAmber,
+                                contentColor = DeadOfWinterPalette.WeatheredInk,
+                            ),
+                            modifier = Modifier.testTag("dow_search_make_noise"),
+                        ) {
+                            Text(strings.t("Make Noise +1 Card", "سر و صدا و ۱ کارت"), maxLines = 1)
+                        }
+                    }
                 }
 
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

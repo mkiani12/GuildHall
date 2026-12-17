@@ -61,6 +61,8 @@ enum class DowVariant(val labelEn: String, val labelFa: String) {
     LONE_WOLF("Lone Wolf", "گرگ تنها"),
     /** House rule: a morale drop automatically convenes an emergency exile trial. Off by default. */
     MORALE_EXILE_TRIAL("Morale Exile Trial", "دادگاه تبعید روحیه"),
+    PANIC("Panic Deck", "دسته کارت وحشت"),
+    REST("Rest at Colony", "استراحت در کلنی"),
 }
 
 enum class DowAbilityKind {
@@ -172,7 +174,7 @@ enum class DowExposureFace { BLANK, WOUND, FROSTBITE, BITTEN }
 data class DowGameSettings(
     val includedSets: List<String> = listOf(DowSet.BASE.name, DowSet.LONG_NIGHT.name, DowSet.WARRING_COLONIES.name),
     val modules: List<String> = emptyList(),
-    val variants: List<String> = listOf(DowVariant.BETRAYAL.name),
+    val variants: List<String> = emptyList(),
     val scenarioId: String? = null,
     val crossroadsEnabled: Boolean = true,
     val matureContentEnabled: Boolean = false,
@@ -365,6 +367,10 @@ data class DowPendingSearch(
     val locationId: String,
     val drawnItemIds: List<String>,
     val noiseAdded: Int,
+    /** Extra cards revealed by a SEARCH_EXTRA survivor ability (e.g. Andrew Evans at Grocery). */
+    val abilityExtraCount: Int = 0,
+    /** Instance id of the survivor whose ability granted the extra card(s), for UI/story clarity. */
+    val abilitySurvivorId: String? = null,
 )
 
 @Immutable
@@ -671,7 +677,7 @@ data class DowGameState(
     fun playerById(id: String?): DowPlayerState? = players.firstOrNull { it.id == id }
     fun livingPlayers(): List<DowPlayerState> = players.filter { !it.isEliminated }
     fun isCoop(): Boolean = settings.isCoop()
-    fun isBetrayalEnabled(): Boolean = !settings.isCoop() && settings.hasVariant(DowVariant.BETRAYAL)
+    fun isBetrayalEnabled(): Boolean = !settings.isCoop()
     fun mainObjective(): DowObjectiveDef = DowContent.mainObjectiveById(mainObjectiveId)
     fun currentCrisis(): DowCrisisDef? = currentCrisisId?.let(DowContent::crisisById)
     fun activeCrossroadsCard(): DowCrossroadsDef? = activeCrossroads?.let { DowContent.crossroadsById(it.cardId) }
@@ -785,6 +791,46 @@ data class DowActionOutcome(
 )
 
 /**
+ * Story-driven action moment shown for 7 seconds after ANY accepted action (local human, bot,
+ * or remote player). Carries the actor's character token, action-specific target tokens, the
+ * outcome headline/detail in both languages, board deltas and dice results.
+ */
+@Immutable
+data class DowActionStory(
+    val id: Long,
+    val actionType: String,
+    val actorName: String,
+    val actorColorIndex: Int,
+    val actorIsBot: Boolean = false,
+    val actorIsLocal: Boolean = false,
+    val survivorCardId: String? = null,
+    val survivorNameEn: String? = null,
+    val survivorNameFa: String? = null,
+    val targetSurvivorCardId: String? = null,
+    val targetColorIndex: Int = 0,
+    val fromLocationId: String? = null,
+    val toLocationId: String? = null,
+    val labelEn: String,
+    val labelFa: String,
+    val headlineEn: String,
+    val headlineFa: String,
+    val detailEn: String = "",
+    val detailFa: String = "",
+    val itemId: String? = null,
+    val foundItemId: String? = null,
+    val rollSummaryEn: String = "",
+    val rollSummaryFa: String = "",
+    val zombiesDelta: Int = 0,
+    val woundsDelta: Int = 0,
+    val frostbiteDelta: Int = 0,
+    val moraleDelta: Int = 0,
+    val barricadesDelta: Int = 0,
+    val wasteDelta: Int = 0,
+    val foodDelta: Int = 0,
+    val cardsAdded: Int = 0,
+)
+
+/**
  * One accepted bot action, surfaced to a lone human in pass-and-play so they can
  * follow what the bots did. Only used when exactly one human is at the table.
  */
@@ -890,7 +936,40 @@ data class DowSurvivorDef(
     val biteSpreadPolicy: String = POLICY_STANDARD,
     val exposureFaceOverride: Map<String, String> = emptyMap(),
     val exposureOverrideCause: String = "MOVE",
+    /** True when using this ability requires choosing an item card from the player's hand. */
+    val abilityNeedsCard: Boolean = false,
+    /** Optional required item kind for the chosen ability card (null = any non-experiment card). */
+    val abilityCardKind: DowItemKind? = null,
 ) {
+    /**
+     * True only for abilities that are manually activated through USE_ABILITY. Automatic/passive
+     * abilities (search bonuses, exposure overrides, attack/move without exposure, etc.) trigger
+     * from their own game rule and must not show a Use Ability action or consume a use.
+     */
+    val isManualAbility: Boolean
+        get() = !passive && if (abilityKind == DowAbilityKind.ATTACK_NO_EXPOSURE) {
+            abilityCost > 0
+        } else {
+            when (abilityKind) {
+                DowAbilityKind.FREE_BARRICADE,
+                DowAbilityKind.KILL_ZOMBIES,
+                DowAbilityKind.HEAL_WOUND,
+                DowAbilityKind.REMOVE_DESPAIR,
+                DowAbilityKind.GAIN_FOOD,
+                DowAbilityKind.GAIN_MORALE,
+                DowAbilityKind.SACRIFICE_MORALE,
+                DowAbilityKind.EXTRA_MOVE,
+                DowAbilityKind.REROLL_DIE,
+                DowAbilityKind.REROLL_DICE,
+                DowAbilityKind.DRAW_ITEM,
+                DowAbilityKind.CRISIS_STUDY,
+                DowAbilityKind.REMOVE_NOISE,
+                DowAbilityKind.CLEAN_WASTE_BONUS,
+                DowAbilityKind.IMPROVEMENT -> true
+                else -> false
+            }
+        }
+
     companion object {
         const val POLICY_STANDARD = "STANDARD"
         const val POLICY_TO_WOUND = "TO_WOUND"
@@ -920,6 +999,8 @@ data class DowItemDef(
     val equipTextFa: String = equipText,
     val oncePerRound: Boolean = false,
     val tags: List<String> = emptyList(),
+    /** Equipped weapon: attacks made by this survivor do not roll the exposure die. */
+    val attackNoExposure: Boolean = false,
 )
 
 @Immutable

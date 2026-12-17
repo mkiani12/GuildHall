@@ -14,6 +14,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -69,13 +71,16 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
@@ -120,6 +125,11 @@ fun DowClinkingTokenTray(
         DowPhysicalTokenKind.FOOD -> DeadOfWinterPalette.SymbolFood
         DowPhysicalTokenKind.FUEL -> DeadOfWinterPalette.SymbolFuel
         DowPhysicalTokenKind.NOISE -> DeadOfWinterPalette.NoiseAmber
+    }
+    val tokenArtRes: Int = when (kind) {
+        DowPhysicalTokenKind.FOOD -> R.drawable.img_dow_token_food
+        DowPhysicalTokenKind.FUEL -> R.drawable.img_dow_token_fuel
+        DowPhysicalTokenKind.NOISE -> R.drawable.img_dow_token_noise
     }
 
     var previousCount by remember { mutableIntStateOf(count) }
@@ -220,21 +230,15 @@ fun DowClinkingTokenTray(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(
+                Image(
+                    painter = painterResource(tokenArtRes),
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.18f))
                         .border(1.2.dp, accent.copy(alpha = 0.7f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = title,
-                        tint = accent,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -294,6 +298,7 @@ fun DowClinkingTokenTray(
                 icon = icon,
                 accent = accent,
                 strings = strings,
+                artRes = tokenArtRes,
             )
 
             if (actionLabel != null && onActionClick != null) {
@@ -335,6 +340,7 @@ fun DowAnimatedTokenDiscRow(
     strings: DowStrings,
     maxVisible: Int = 6,
     modifier: Modifier = Modifier,
+    artRes: Int? = null,
 ) {
     val visibleCount = count.coerceIn(0, maxVisible)
     val overflow = (count - maxVisible).coerceAtLeast(0)
@@ -371,6 +377,7 @@ fun DowAnimatedTokenDiscRow(
                         icon = icon,
                         accent = accent,
                         tiltDeg = if (slot % 2 == 0) -3f else 3f,
+                        artRes = artRes,
                     )
                 }
             }
@@ -400,6 +407,7 @@ private fun DowSinglePhysicalTokenDisc(
     icon: ImageVector,
     accent: Color,
     tiltDeg: Float,
+    artRes: Int? = null,
 ) {
     val entranceScale = remember { Animatable(0.55f) }
     val entranceDrop = remember { Animatable(-8f) }
@@ -428,12 +436,21 @@ private fun DowSinglePhysicalTokenDisc(
             .border(1.2.dp, BurnishedGoldBright.copy(alpha = 0.85f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = IvoryCardSurface,
-            modifier = Modifier.size(11.dp),
-        )
+        if (artRes != null) {
+            Image(
+                painter = painterResource(artRes),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = IvoryCardSurface,
+                modifier = Modifier.size(11.dp),
+            )
+        }
     }
 }
 
@@ -673,7 +690,7 @@ fun DowSurvivorAbilityTooltipCard(
     val abilityTextFa = def.abilityTextFa.ifBlank { "توانایی ویژه‌ای ثبت نشده است." }
 
     val modeLabel = when {
-        def.passive -> strings.passive
+        !def.isManualAbility -> strings.passive
         def.abilityCost > 0 -> "${strings.active} · ${strings.t("Die", "تاس")} ${strings.digit(def.abilityCost)}+"
         else -> "${strings.active} · ${strings.t("Free", "رایگان")}"
     }
@@ -726,17 +743,17 @@ fun DowSurvivorAbilityTooltipCard(
                 }
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = if (def.passive) {
+                    color = if (!def.isManualAbility) {
                         DeadOfWinterPalette.GlacierIceDeep.copy(alpha = 0.16f)
                     } else if (survivor.abilityUsedThisRound) {
                         DeadOfWinterPalette.WeatheredInkMuted.copy(alpha = 0.16f)
                     } else {
                         BurnishedGold.copy(alpha = 0.22f)
                     },
-                    border = BorderStroke(1.dp, if (def.passive) DeadOfWinterPalette.GlacierIceDeep else BurnishedGold),
+                    border = BorderStroke(1.dp, if (!def.isManualAbility) DeadOfWinterPalette.GlacierIceDeep else BurnishedGold),
                 ) {
                     Text(
-                        text = if (!def.passive && survivor.abilityUsedThisRound) {
+                        text = if (def.isManualAbility && survivor.abilityUsedThisRound) {
                             strings.t("Used", "مصرف‌شده")
                         } else {
                             modeLabel

@@ -49,7 +49,7 @@ import kotlin.random.Random
 class ContributingGuideComplianceTest {
 
     @Test
-    fun `GameCatalog registers all eight games with EN and FA metadata and 3 modes`() {
+    fun `GameCatalog registers all games with EN and FA metadata and supported modes`() {
         val ids = GameCatalog.allGames.map { it.gameId }.toSet()
         assertEquals(
             setOf(
@@ -61,6 +61,7 @@ class ContributingGuideComplianceTest {
                 GameCatalog.HOKM_ID,
                 GameCatalog.HEARTS_ID,
                 GameCatalog.HAFT_KHABIS_ID,
+                GameCatalog.WINGSPAN_ID,
             ),
             ids,
         )
@@ -70,7 +71,12 @@ class ContributingGuideComplianceTest {
             GuildPlayMode.ONLINE,
         )
         GameCatalog.allGames.forEach { game ->
-            assertEquals("Supported modes mismatch for ${game.gameId}", requiredModes, game.supportedModes)
+            val expectedModes = if (game.gameId == GameCatalog.WINGSPAN_ID) {
+                listOf(GuildPlayMode.PASS_AND_PLAY)
+            } else {
+                requiredModes
+            }
+            assertEquals("Supported modes mismatch for ${game.gameId}", expectedModes, game.supportedModes)
             assertTrue(game.titleEn.isNotBlank())
             assertTrue(game.titleFa.isNotBlank())
             assertTrue(game.subtitleEn.isNotBlank())

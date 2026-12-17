@@ -17,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.displayCutoutPadding
@@ -37,11 +38,13 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
@@ -62,6 +65,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -79,6 +83,7 @@ import com.example.core.ui.GuildTopHudDivider
 import com.example.core.ui.GuildTopHudIconButton
 import com.example.core.ui.GuildTopHudMenuButton
 import com.example.games.deadofwinter.engine.DowEngine
+import com.example.games.deadofwinter.model.DowVariant
 import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowPhase
 import com.example.games.deadofwinter.ui.DowStrings
@@ -110,6 +115,11 @@ fun DowLandscapeTopHud(
     onOpenBetrayer: () -> Unit,
     onOpenRules: () -> Unit = {},
     onOpenMatchMenu: () -> Unit,
+    onOpenStory: () -> Unit = {},
+    viewingPlayer: com.example.games.deadofwinter.model.DowPlayerState? = null,
+    onOpenSecretObjective: () -> Unit = {},
+    showDebugButton: Boolean = false,
+    onOpenDebug: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val p = DeadOfWinterPalette
@@ -177,6 +187,9 @@ fun DowLandscapeTopHud(
                 .statusBarsPadding()
                 .displayCutoutPadding(),
         ) {
+            val screenConfig = LocalConfiguration.current
+            val compactHud = screenConfig.screenWidthDp < 720 && screenConfig.screenHeightDp < 480
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -204,7 +217,7 @@ fun DowLandscapeTopHud(
                     border = BorderStroke(1.dp, activeDotColor.copy(alpha = 0.8f)),
                     modifier = Modifier
                         .height(34.dp)
-                        .widthIn(min = 68.dp, max = 144.dp)
+                        .widthIn(min = if (compactHud) 54.dp else 68.dp, max = if (compactHud) 112.dp else 144.dp)
                         .testTag("dow_hud_turn_pill"),
                 ) {
                     Row(
@@ -330,6 +343,55 @@ fun DowLandscapeTopHud(
                         }
                     }
 
+                    // Shared Main Story / Main Objective chip (tap -> top-left story overlay)
+                    val mainStoryEval = remember(state.mainObjectiveId, state.round, state.players.map { it.stats.zombiesKilled }, state.colony.morale, state.colony.food) {
+                        runCatching { DowEngine.evaluateMainObjective(state) }.getOrNull()
+                    }
+                    DowHudVitalChip(
+                        icon = Icons.AutoMirrored.Filled.MenuBook,
+                        label = strings.t("Story", "داستان"),
+                        value = mainStoryEval?.let { strings.ratio(it.progress, it.target) } ?: "—",
+                        accent = if (mainStoryEval?.complete == true) DeadOfWinterPalette.MoraleSafeJade else BurnishedGoldBright,
+                        highlighted = mainStoryEval?.complete == true,
+                        onClick = {
+                            haptics.cardTap()
+                            onOpenStory()
+                        },
+                        testTag = "dow_hud_story_chip",
+                        compact = compactHud,
+                    )
+
+                    // Local player's Secret Mission chip (visible alongside the public story).
+                    val secretEval = remember(state, viewingPlayer?.id) {
+                        viewingPlayer?.let { runCatching { DowEngine.evaluateSecretObjective(state, it.id) }.getOrNull() }
+                    }
+                    val secretObjective = remember(secretEval?.objective?.id, viewingPlayer?.secretObjectiveId, viewingPlayer?.exileObjectiveId, viewingPlayer?.isExiled) {
+                        secretEval?.objective
+                    }
+                    DowHudVitalChip(
+                        icon = Icons.Default.Lock,
+                        label = strings.t("Secret", "پنهان"),
+                        value = when {
+                            viewingPlayer == null -> "—"
+                            secretObjective == null -> "—"
+                            secretEval != null -> strings.ratio(secretEval.progress, secretEval.target)
+                            else -> "?"
+                        },
+                        accent = when {
+                            secretObjective?.isBetrayal == true -> p.BetrayerCrimson
+                            secretObjective?.exiled == true || viewingPlayer?.isExiled == true -> p.ExilePurple
+                            secretEval?.complete == true -> p.MoraleSafeJade
+                            else -> p.GlacierIce
+                        },
+                        highlighted = secretEval?.complete == true,
+                        onClick = {
+                            haptics.cardTap()
+                            onOpenSecretObjective()
+                        },
+                        testTag = "dow_hud_secret_chip",
+                        compact = compactHud,
+                    )
+
                     // Active Crisis Chip (tap -> Crisis Board Overlay)
                     if (crisis != null) {
                         val primarySymbol = crisis.preventSymbols.firstOrNull()
@@ -351,6 +413,7 @@ fun DowLandscapeTopHud(
                                 onOpenCrisis()
                             },
                             testTag = "dow_hud_crisis_chip",
+                            compact = compactHud,
                         )
                     }
 
@@ -366,6 +429,7 @@ fun DowLandscapeTopHud(
                             onOpenCrisisLog()
                         },
                         testTag = "dow_hud_food_chip",
+                        compact = compactHud,
                     )
 
                     // Waste Pile Chip (x/10)
@@ -385,22 +449,26 @@ fun DowLandscapeTopHud(
                             onOpenCrisisLog()
                         },
                         testTag = "dow_hud_waste_chip",
+                        compact = compactHud,
                     )
 
-                    // Colony Noise / Panic Chip
-                    val panicActive = state.activePanic != null || state.colony.noise > 0
-                    DowHudVitalChip(
-                        icon = Icons.Default.Warning,
-                        label = strings.t("Panic", "وحشت"),
-                        value = strings.digit(state.colony.noise),
-                        accent = if (state.activePanic != null) p.BiohazardCrimson else p.NoiseAmber,
-                        highlighted = panicActive,
-                        onClick = {
-                            haptics.cardTap()
-                            onOpenPanic()
-                        },
-                        testTag = "dow_hud_panic_chip",
-                    )
+                    // Colony Noise / Panic chip is shown only when the optional Panic variant is enabled.
+                    if (state.settings.hasVariant(DowVariant.PANIC)) {
+                        val panicActive = state.activePanic != null || state.colony.noise > 0
+                        DowHudVitalChip(
+                            icon = Icons.Default.Warning,
+                            label = strings.t("Panic", "وحشت"),
+                            value = strings.digit(state.colony.noise),
+                            accent = if (state.activePanic != null) p.BiohazardCrimson else p.NoiseAmber,
+                            highlighted = panicActive,
+                            onClick = {
+                                haptics.cardTap()
+                                onOpenPanic()
+                            },
+                            testTag = "dow_hud_panic_chip",
+                            compact = compactHud,
+                        )
+                    }
                 }
 
                 // Subtle brass hairline divider between Vitals and Utility Tools
@@ -412,18 +480,20 @@ fun DowLandscapeTopHud(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     // Crossroads Watch Deck button with remaining deck badge
-                    GuildTopHudIconButton(
-                        icon = Icons.Default.Explore,
-                        contentDescription = strings.crossroads,
-                        iconTint = BurnishedGoldBright,
-                        containerColor = p.FrostTableSlate.copy(alpha = 0.94f),
-                        borderColor = if (state.activeCrossroads != null) p.BiohazardCrimson else BurnishedGold.copy(alpha = 0.55f),
-                        badgeText = strings.digit(state.crossroadsDeck.size.coerceAtMost(99)),
-                        badgeColor = if (state.activeCrossroads != null) p.BiohazardCrimson else p.CrossroadsHeaderAmber,
-                        badgeBorderColor = p.FrostTableNight,
-                        onClick = onOpenCrossroads,
-                        testTag = "dow_hud_crossroads_btn",
-                    )
+                    if (!compactHud) {
+                        GuildTopHudIconButton(
+                            icon = Icons.Default.Explore,
+                            contentDescription = strings.crossroads,
+                            iconTint = BurnishedGoldBright,
+                            containerColor = p.FrostTableSlate.copy(alpha = 0.94f),
+                            borderColor = if (state.activeCrossroads != null) p.BiohazardCrimson else BurnishedGold.copy(alpha = 0.55f),
+                            badgeText = strings.digit(state.crossroadsDeck.size.coerceAtMost(99)),
+                            badgeColor = if (state.activeCrossroads != null) p.BiohazardCrimson else p.CrossroadsHeaderAmber,
+                            badgeBorderColor = p.FrostTableNight,
+                            onClick = onOpenCrossroads,
+                            testTag = "dow_hud_crossroads_btn",
+                        )
+                    }
 
                     // Rivals Dossier button
                     GuildTopHudIconButton(
@@ -452,7 +522,7 @@ fun DowLandscapeTopHud(
                     }
 
                     // Online Room Chat
-                    if (showChatButton) {
+                    if (showChatButton && !compactHud) {
                         GuildTopHudIconButton(
                             icon = Icons.AutoMirrored.Filled.Chat,
                             contentDescription = strings.t("Room Chat", "گفت‌وگو"),
@@ -467,6 +537,7 @@ fun DowLandscapeTopHud(
                     }
 
                     // Crisis & Morale Resolution Ledger
+                    if (!compactHud) {
                     GuildTopHudIconButton(
                         icon = Icons.Default.History,
                         contentDescription = strings.t("Crisis Resolution Log", "دفترچه بحران و روحیه"),
@@ -479,30 +550,48 @@ fun DowLandscapeTopHud(
                         onClick = onOpenCrisisLog,
                         testTag = "dow_hud_crisis_log_btn",
                     )
+                    }
 
                     // Rules / Survival Archive button matching Chinatown Top HUD
-                    GuildTopHudIconButton(
-                        icon = Icons.AutoMirrored.Filled.MenuBook,
-                        contentDescription = strings.t("Survival Codex", "قوانین بازی"),
-                        iconTint = BurnishedGoldBright,
-                        containerColor = p.FrostTableSlate.copy(alpha = 0.94f),
-                        borderColor = BurnishedGold.copy(alpha = 0.55f),
-                        badgeBorderColor = p.FrostTableNight,
-                        onClick = onOpenRules,
-                        testTag = "dow_hud_rules_btn",
-                    )
+                    if (!compactHud) {
+                        GuildTopHudIconButton(
+                            icon = Icons.AutoMirrored.Filled.MenuBook,
+                            contentDescription = strings.t("Survival Codex", "قوانین بازی"),
+                            iconTint = BurnishedGoldBright,
+                            containerColor = p.FrostTableSlate.copy(alpha = 0.94f),
+                            borderColor = BurnishedGold.copy(alpha = 0.55f),
+                            badgeBorderColor = p.FrostTableNight,
+                            onClick = onOpenRules,
+                            testTag = "dow_hud_rules_btn",
+                        )
+                    }
+
+                    if (showDebugButton) {
+                        GuildTopHudIconButton(
+                            icon = Icons.Default.BugReport,
+                            contentDescription = "Open debug panel",
+                            iconTint = BurnishedGoldBright,
+                            containerColor = Color(0xFF3A1420),
+                            borderColor = DeadOfWinterPalette.BiohazardCrimson,
+                            badgeBorderColor = p.FrostTableNight,
+                            onClick = onOpenDebug,
+                            testTag = "dow_debug_fab",
+                        )
+                    }
 
                     // Sound Toggle
-                    GuildTopHudIconButton(
-                        icon = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                        contentDescription = strings.soundAndHaptics,
-                        iconTint = if (soundEnabled) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.45f),
-                        containerColor = p.FrostTableSlate.copy(alpha = 0.94f),
-                        borderColor = BurnishedGold.copy(alpha = 0.55f),
-                        badgeBorderColor = p.FrostTableNight,
-                        onClick = onToggleSound,
-                        testTag = "dow_hud_sound_btn",
-                    )
+                    if (!compactHud) {
+                        GuildTopHudIconButton(
+                            icon = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                            contentDescription = strings.soundAndHaptics,
+                            iconTint = if (soundEnabled) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.45f),
+                            containerColor = p.FrostTableSlate.copy(alpha = 0.94f),
+                            borderColor = BurnishedGold.copy(alpha = 0.55f),
+                            badgeBorderColor = p.FrostTableNight,
+                            onClick = onToggleSound,
+                            testTag = "dow_hud_sound_btn",
+                        )
+                    }
 
                     // Standardized GuildHall Match Menu Button (matching Chinatown 34dp framed square)
                     GuildTopHudMenuButton(
@@ -515,6 +604,7 @@ fun DowLandscapeTopHud(
                         testTag = "guild_match_menu_btn",
                     )
                 }
+            }
             }
 
             // Bottom burnished gold accent hairline matching Chinatown Top HUD
@@ -537,6 +627,7 @@ private fun DowHudVitalChip(
     highlighted: Boolean,
     onClick: () -> Unit,
     testTag: String,
+    compact: Boolean = false,
     scaleModifier: Modifier = Modifier,
 ) {
     val p = DeadOfWinterPalette
@@ -551,15 +642,18 @@ private fun DowHudVitalChip(
             .testTag(testTag),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            modifier = Modifier.padding(
+                horizontal = if (compact) 5.dp else 7.dp,
+                vertical = 3.dp,
+            ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp),
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = label,
                 tint = accent,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(if (compact) 12.dp else 14.dp),
             )
             Column(verticalArrangement = Arrangement.Center) {
                 Text(

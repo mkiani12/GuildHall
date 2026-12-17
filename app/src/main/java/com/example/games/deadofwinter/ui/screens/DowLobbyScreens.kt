@@ -284,8 +284,8 @@ private fun DowMatchSettingsContent(
     // 3. Variants
     DowSettingsSectionHeader(
         title = strings.variants.uppercase(),
-        helpEn = "Possible Betrayer adds a hidden traitor with a separate objective. Full Co-op removes the traitor entirely. Prisoner's Dilemma is the two-player duel. Player Elimination lets dead players leave the table. Hardcore Objective uses the harder goal. Despair Tokens add despair markers that must be cleared. Lone Wolf gives one player a private solo objective. Morale Exile Trial automatically summons an exile vote whenever morale drops; leave it off and only the active player can call a banishment.",
-        helpFa = "«خیانتکار احتمالی» یک خائن پنهان با هدف جداگانه اضافه می‌کند. «همکاری کامل» خائن را کامل حذف می‌کند. «دوراهی زندانی» دوئل دو نفره است. «حذف بازیکن» به بازیکنان مرده اجازه خروج از میز می‌دهد. «هدف سخت‌گیرانه» هدف دشوارتر را اعمال می‌کند. «نشانه‌های ناامیدی» نشانه‌هایی اضافه می‌کند که باید پاک شوند. «گرگ تنها» به یک بازیکن هدف انفرادی خصوصی می‌دهد. «دادگاه تبعید روحیه» با هر افت روحیه خودکار رأی تبعید تشکیل می‌دهد؛ اگر خاموش باشد فقط بازیکن نوبت می‌تواند درخواست تبعید بدهد.",
+        helpEn = "A hidden betrayer is part of every non-coop table (use Guaranteed Betrayer below to control whether the role is certain). Full Co-op removes the traitor entirely. Panic Deck adds the optional colony-noise Panic cards. Rest at Colony adds the optional Rest action. Player Elimination lets dead players leave the table. Hardcore Objective uses the harder goal. Despair Tokens add despair markers that must be cleared. Lone Wolf gives one player a private solo objective. Morale Exile Trial automatically summons an exile vote whenever morale drops.",
+        helpFa = "خیانتکار پنهان بخشی از هر میز غیرهمکارانه است (برای قطعی یا احتمالی بودن نقش از «خیانتکار قطعی» پایین استفاده کنید). «همکاری کامل» خائن را حذف می‌کند. «دسته وحشت» کارت‌های اختیاری وحشت را اضافه می‌کند. «استراحت در کلنی» اقدام اختیاری استراحت را فعال می‌کند. «حذف بازیکن» به بازیکنان مرده اجازه خروج می‌دهد. «هدف سخت‌گیرانه» هدف دشوارتر را اعمال می‌کند. «نشانه‌های ناامیدی» نشانه‌هایی اضافه می‌کند. «گرگ تنها» هدف انفرادی خصوصی می‌دهد. «دادگاه تبعید روحیه» با هر افت روحیه خودکار رأی تبعید تشکیل می‌دهد.",
         strings = strings,
         tipTag = "dow_help_variants",
     )
@@ -294,7 +294,7 @@ private fun DowMatchSettingsContent(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         DowVariant.entries
-            .filter { it != DowVariant.FIRST_PLAYER_VOTE }
+            .filter { it != DowVariant.FIRST_PLAYER_VOTE && it != DowVariant.BETRAYAL }
             .forEach { variant ->
                 FilterChip(
                     selected = uiState.settings.hasVariant(variant),
@@ -330,8 +330,8 @@ private fun DowMatchSettingsContent(
     // 5. Narrative & Betrayal Rules
     DowSettingsSectionHeader(
         title = strings.t("TABLE RULES", "قوانین میز"),
-        helpEn = "These switches change how this table runs. Crossroads draws and triggers a private story card every turn. Guaranteed Betrayer forces one betrayer when the Betrayal variant is on. Mature Crossroads Stories allows darker card text. Action Focus Pulse zooms the affected site and survivor after each action; turn it off for a completely still board.",
-        helpFa = "این کلیدها رفتار همین میز را تغییر می‌دهند. «چهارراه» هر نوبت یک کارت داستانی خصوصی می‌کشد و فعال می‌کند. «خیانتکار قطعی» با فعال بودن حالت خیانت، وجود یک خائن را تضمین می‌کند. «کارت‌های چهارراه بزرگسال» متن‌های تیره‌تر را مجاز می‌کند. «پالس تمرکز اقدام» پس از هر اقدام مکان و بازمانده درگیر را بزرگ‌نمایی می‌کند؛ برای تخته کاملاً ثابت خاموشش کنید.",
+        helpEn = "These switches change how this table runs. Crossroads draws and triggers a private story card every turn. Guaranteed Betrayer forces one traitor instead of leaving betrayal to chance. Mature Crossroads Stories allows darker card text. Action Focus Pulse zooms the affected site and survivor after each action; turn it off for a completely still board.",
+        helpFa = "این کلیدها رفتار همین میز را تغییر می‌دهند. «چهارراه» هر نوبت یک کارت داستانی خصوصی می‌کشد و فعال می‌کند. «خیانتکار قطعی» وجود یک خائن را تضمین می‌کند. «کارت‌های چهارراه بزرگسال» متن‌های تیره‌تر را مجاز می‌کند. «پالس تمرکز اقدام» پس از هر اقدام مکان و بازمانده درگیر را بزرگ‌نمایی می‌کند.",
         strings = strings,
         tipTag = "dow_help_table_rules",
     )
@@ -370,7 +370,7 @@ private fun DowMatchSettingsContent(
                     modifier = Modifier.testTag("dow_crossroads_switch"),
                 )
             }
-            if (uiState.settings.hasVariant(DowVariant.BETRAYAL)) {
+            if (!uiState.settings.isCoop() && !uiState.settings.isPrisonersDilemma()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -383,8 +383,8 @@ private fun DowMatchSettingsContent(
                         modifier = Modifier.weight(1f),
                     )
                     DowHelpTip(
-                        textEn = "Only available with Possible Betrayer. It guarantees one player is the traitor instead of leaving the role to chance.",
-                        textFa = "فقط همراه «خیانتکار احتمالی» فعال است. تضمین می‌کند یک بازیکن خائن باشد، به‌جای اینکه نقش به شانس سپرده شود.",
+                        textEn = "Guarantees one player is the traitor instead of leaving the role to chance. Turn it off for the standard hidden-pool possibility.",
+                        textFa = "تضمین می‌کند یک بازیکن خائن باشد، به‌جای اینکه نقش به شانس سپرده شود. خاموش کردن آن حالت استاندارد استخر پنهان را فعال می‌کند.",
                         strings = strings,
                         compact = true,
                         testTag = "dow_help_betrayal_rule",

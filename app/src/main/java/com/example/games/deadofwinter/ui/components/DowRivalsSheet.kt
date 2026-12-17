@@ -1,5 +1,7 @@
 package com.example.games.deadofwinter.ui.components
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -117,6 +119,7 @@ fun DowRivalsSheet(
     viewingPlayerId: String?,
     strings: DowStrings,
     onDismiss: () -> Unit,
+    onInspectSurvivor: (String) -> Unit = {},
 ) {
     var revealed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { revealed = true }
@@ -170,10 +173,10 @@ fun DowRivalsSheet(
                 modifier = Modifier
                     .fillMaxWidth(0.95f)
                     .widthIn(max = 620.dp)
-                    .heightIn(max = 700.dp)
+                    .fillMaxHeight(0.92f)
                     .testTag("dow_rivals_sheet"),
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxSize()) {
                     DowRivalsHeader(strings = strings, onDismiss = onDismiss)
 
                     DowRivalsTurnStrip(
@@ -193,9 +196,9 @@ fun DowRivalsSheet(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f, fill = false)
+                            .weight(1f)
                             .testTag("dow_rivals_list"),
-                        contentPadding = PaddingValues(12.dp),
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 28.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(orderedPlayers, key = { it.id }) { player ->
@@ -204,6 +207,7 @@ fun DowRivalsSheet(
                                 slot = turnSlots.firstOrNull { it.player.id == player.id },
                                 isViewer = player.id == viewingPlayerId,
                                 strings = strings,
+                                onInspectSurvivor = onInspectSurvivor,
                             )
                         }
                     }

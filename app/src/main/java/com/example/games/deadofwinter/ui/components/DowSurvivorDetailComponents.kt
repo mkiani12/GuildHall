@@ -69,6 +69,7 @@ internal fun DowSurvivorStatusSection(
                     DetailStatusChip(
                         name = "wounds",
                         icon = Icons.Default.Favorite,
+                        art = { DowBleedArt(size = 12.dp) },
                         label = strings.wounds,
                         value = woundsAgainstLimit,
                         accent = DeadOfWinterPalette.BiohazardCrimson,
@@ -83,6 +84,7 @@ internal fun DowSurvivorStatusSection(
                     DetailStatusChip(
                         name = "frostbite",
                         icon = Icons.Default.AcUnit,
+                        art = { DowFrostbiteArt(size = 12.dp) },
                         label = strings.frostbite,
                         value = strings.digit(survivor.frostbite),
                         accent = DeadOfWinterPalette.FrostbiteCyan,
@@ -336,6 +338,7 @@ internal fun DetailStatusChip(
     bodyEn: String,
     bodyFa: String,
     strings: DowStrings,
+    art: (@Composable () -> Unit)? = null,
 ) {
     DowStatusHint(
         titleEn = titleEn,
@@ -356,12 +359,16 @@ internal fun DetailStatusChip(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(11.dp),
-                )
+                if (art != null) {
+                    art()
+                } else {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(11.dp),
+                    )
+                }
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall.copy(

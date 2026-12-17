@@ -715,6 +715,19 @@ interface AppStrings {
                 "Master Evil 7 (+2 stack), 2 (Pick Target), 8 (Bonus Play), 10 (Reverse), Ace (Skip), Wild Jack, and Tak-Kart calls.",
             )
         }
+        com.example.core.registry.GameCatalog.WINGSPAN_ID -> if (isPersian) {
+            Triple(
+                "راهنمای میدانی · ۴ دور",
+                "آموزش بازی وینگ‌اسپن",
+                "سه زیستگاه جنگل، چمنزار و تالاب، ۷۲ پرنده واقعی، اهداف دور و بسته‌های اروپا، اقیانوسیه، آسیا و آمریکا را بیاموزید.",
+            )
+        } else {
+            Triple(
+                "FIELD GUIDE · 4 ROUNDS",
+                "How to Play Wingspan",
+                "Learn the forest, grassland, and wetland actions, 72 real birds, round goals, and the European, Oceania, Asia & Americas expansions.",
+            )
+        }
         else -> Triple(tutorialCardBadge, tutorialCardTitle, tutorialCardSubtitle)
     }
 

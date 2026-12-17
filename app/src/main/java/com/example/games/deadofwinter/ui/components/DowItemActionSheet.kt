@@ -151,9 +151,27 @@ fun DowItemActionSheet(
                 .fillMaxWidth()
                 .guildNavBarSafePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 4.dp),
+                .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
+            androidx.compose.foundation.layout.Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                DowFramedCardArtBanner(
+                    artRes = DowCardArtCatalog.itemArtworkRes(item),
+                    contentDescription = itemName,
+                    modifier = Modifier.size(width = 300.dp, height = 225.dp),
+                    height = 225.dp,
+                    cornerRadius = 12.dp,
+                    borderColor = BurnishedGold.copy(alpha = 0.72f),
+                    tintGlaze = DowCardArtCatalog.itemTintColor(item.kind),
+                    scrimAlpha = 0.18f,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    testTag = "dow_item_sheet_art_${item.id}",
+                )
+            }
+
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = DeadOfWinterPalette.SnowdriftPaper,

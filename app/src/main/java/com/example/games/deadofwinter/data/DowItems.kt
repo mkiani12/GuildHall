@@ -32,6 +32,7 @@ object DowItems {
         val influenceBonus: Int = 0,
         val module: DowModule? = null,
         val counts: Map<String, Int> = emptyMap(),
+        val attackNoExposure: Boolean = false,
     )
 
     private val templates: List<Template> = listOf(
@@ -98,9 +99,11 @@ object DowItems {
         ),
         Template(
             "baseball_bat", "Baseball Bat", "چوب بیسبال", DowSet.BASE, DowItemKind.WEAPON,
-            listOf(DowSymbol.WEAPON), equippable = true, attackBonus = 1,
-            textEn = "Equip: +1 to attack action-die results.", textFa = "تجهیز: +۱ به نتیجه تاس حمله.",
+            listOf(DowSymbol.WEAPON), equippable = true, attackBonus = 0,
+            textEn = "Equip: When this survivor attacks a zombie, do not roll the exposure die.",
+            textFa = "تجهیز: وقتی این بازمانده به زامبی حمله می‌کند، تاس خطر (مواجهه) ریخته نمی‌شود.",
             counts = mapOf("STARTER" to 1, "GAS" to 1, "POLICE" to 1, "SCHOOL" to 1),
+            attackNoExposure = true,
         ),
         Template(
             "pistol", "Pistol", "تپانچه", DowSet.BASE, DowItemKind.WEAPON,
@@ -328,6 +331,7 @@ object DowItems {
                             equipText = template.textEn,
                             equipTextFa = template.textFa,
                             tags = listOf(deck),
+                            attackNoExposure = template.attackNoExposure,
                         )
                     )
                 }

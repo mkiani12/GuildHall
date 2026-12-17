@@ -73,6 +73,7 @@ import com.example.core.ui.guildNavBarSafePadding
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.engine.DowDiceSystem
+import com.example.games.deadofwinter.model.DowVariant
 import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowPhase
 import com.example.games.deadofwinter.model.DowPlayerState
@@ -629,8 +630,10 @@ fun DowBoardFloatingActionDock(
                         )
                     }
 
-                    // Rest (at Colony when wounded or currently resting)
-                    if (atColony && selectedSurvivor != null && (selectedSurvivor.wounds > 0 || selectedSurvivor.isResting)) {
+                    // Rest (at Colony when the optional Rest variant is enabled)
+                    if (state.settings.hasVariant(DowVariant.REST) && atColony && selectedSurvivor != null &&
+                        (selectedSurvivor.wounds > 0 || selectedSurvivor.isResting)
+                    ) {
                         DowBoardContextActionChip(
                             icon = Icons.Default.Bedtime,
                             label = if (selectedSurvivor.isResting) strings.t("Wake", "بیدار شدن") else strings.t("Rest", "استراحت"),
@@ -662,7 +665,7 @@ fun DowBoardFloatingActionDock(
                     }
 
                     // Survivor Active Ability
-                    if (selectedSurvivor != null && survDef != null && !survDef.passive && !selectedSurvivor.abilityUsedThisRound) {
+                    if (selectedSurvivor != null && survDef != null && survDef.isManualAbility && !selectedSurvivor.abilityUsedThisRound) {
                         val abilityNeedsDie = survDef.abilityCost > 0
                         val canUseAbility = isMyTurn && (!abilityNeedsDie || (armedDie != null && armedDie >= survDef.abilityCost))
                         DowBoardContextActionChip(

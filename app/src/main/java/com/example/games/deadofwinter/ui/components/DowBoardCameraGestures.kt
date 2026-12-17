@@ -77,8 +77,13 @@ suspend fun PointerInputScope.detectBoardCameraGestures(
                 val pressed = event.changes.filter { it.pressed }
                 if (pressed.isEmpty()) {
                     val up = event.changes.firstOrNull { it.id == primaryId } ?: event.changes.first()
+                    // Let child clickables (location medallions, survivor standees, gates) handle
+                    // the up event in the Main pass first. If a child consumed the tap, it was a
+                    // real control press, not an empty-snow tap on the map background.
+                    val mainPassUp = awaitPointerEvent(PointerEventPass.Main)
+                    val childConsumedTap = mainPassUp.changes.any { it.isConsumed }
                     val duration = up.uptimeMillis - downUptime
-                    if (!gestureMoved && !multiTouch && duration < longPressTimeout) {
+                    if (!childConsumedTap && !gestureMoved && !multiTouch && duration < longPressTimeout) {
                         val pos = up.position
                         val now = up.uptimeMillis
                         val isDouble = now - lastTapUptime <= doubleTapTimeout &&

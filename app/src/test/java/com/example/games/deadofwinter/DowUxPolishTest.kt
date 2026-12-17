@@ -572,6 +572,7 @@ class DowUxPolishTest {
                             survivor.copy(
                                 cardId = "bernadette_wilson",
                                 isDead = false,
+                                isLeader = true,
                                 abilityUsedThisRound = false,
                             )
                         } else {
@@ -592,7 +593,7 @@ class DowUxPolishTest {
             ),
             random = Random(3L),
         )
-        assertFalse("A free reroll must still demand a chosen die", noDie.accepted)
+        assertFalse("A free die-increase must still demand a chosen die", noDie.accepted)
 
         val withDie = DowEngine.applyAction(
             withBernadette,
@@ -600,11 +601,11 @@ class DowUxPolishTest {
                 senderId = p1.id,
                 actionType = DowActionTypes.USE_ABILITY,
                 survivorId = target.instanceId,
-                dieIndex = 0,
+                dieIndex = 1,
             ),
             random = Random(3L),
         )
-        assertTrue("Choosing a die lets the free reroll resolve", withDie.accepted)
+        assertTrue("Choosing a die lets the free die-increase resolve", withDie.accepted)
     }
 
     @Test

@@ -1,5 +1,7 @@
 package com.example.games.deadofwinter.ui.components
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -96,19 +98,21 @@ fun DowPanicOverlay(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
                 .widthIn(max = 520.dp)
+                .fillMaxHeight(0.92f)
                 .shadow(14.dp, RoundedCornerShape(20.dp))
                 .testTag("dow_panic_overlay"),
             shape = RoundedCornerShape(20.dp),
             color = DeadOfWinterPalette.SnowdriftPaper,
             border = BorderStroke(2.2.dp, DeadOfWinterPalette.CrisisHeaderCrimson),
         ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 PanicParchmentDistressCanvas(modifier = Modifier.matchParentSize())
 
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 24.dp),
                 ) {
                     // Crimson Parchment Header Bar
                     Row(
