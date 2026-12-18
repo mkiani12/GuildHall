@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Anchor
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.CheckCircle
@@ -84,6 +86,7 @@ fun CatanRightCommandRail(
     onBuyDevCard: () -> Unit,
     onOpenTradeDrawer: () -> Unit,
     onOpenDevCards: () -> Unit,
+    onUndoSetup: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberBoardHaptics()
@@ -182,6 +185,7 @@ fun CatanRightCommandRail(
                         roadLen = roadLen,
                         hasLongestRoad = state.longestRoadHolderId == player.id,
                         hasLargestArmy = state.largestArmyHolderId == player.id,
+                        hasHarborMaster = state.rules.harborMasterEnabled && state.harborMasterHolderId == player.id,
                         isActive = isActiveSeat,
                         isViewer = isViewer,
                         isPersian = isPersian,
@@ -348,6 +352,37 @@ fun CatanRightCommandRail(
                         )
                     }
                 }
+                isMyTurn && (state.phase == CatanPhase.SETUP_ROAD_1 || state.phase == CatanPhase.SETUP_ROAD_2) &&
+                    state.lastSetupSnapshot != null && onUndoSetup != null -> {
+                    OutlinedButton(
+                        onClick = {
+                            haptics.cardTap()
+                            onUndoSetup()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.3.dp, CatanPalette.CompassGold.copy(alpha = 0.82f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("catan_undo_setup_btn"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Undo,
+                            contentDescription = CatanStrings.undoSettlement(isPersian),
+                            tint = CatanPalette.CompassGold,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = CatanStrings.undoSettlement(isPersian),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = CatanPalette.CompassGold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 else -> {
                     OutlinedButton(
                         onClick = {},
@@ -386,6 +421,7 @@ private fun CatanPlayerScoreRow(
     roadLen: Int,
     hasLongestRoad: Boolean,
     hasLargestArmy: Boolean,
+    hasHarborMaster: Boolean = false,
     isActive: Boolean,
     isViewer: Boolean,
     isPersian: Boolean,
@@ -446,6 +482,14 @@ private fun CatanPlayerScoreRow(
                                 imageVector = Icons.Default.MilitaryTech,
                                 contentDescription = CatanStrings.largestArmy(isPersian),
                                 tint = CatanPalette.CompassGold,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                        if (hasHarborMaster) {
+                            Icon(
+                                imageVector = Icons.Default.Anchor,
+                                contentDescription = CatanStrings.harborMasterShort(isPersian),
+                                tint = CatanPalette.HarborMasterTeal,
                                 modifier = Modifier.size(13.dp),
                             )
                         }

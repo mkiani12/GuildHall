@@ -35,19 +35,17 @@ import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import com.example.games.catan.model.CatanDevCardType
-import com.example.games.catan.model.CatanPhase
-import java.util.Locale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -75,24 +73,57 @@ import com.example.core.audio.rememberBoardHaptics
 import com.example.core.theme.CatanPalette
 import com.example.games.catan.engine.CatanBoardTopology
 import com.example.games.catan.engine.CatanEngine
+import com.example.games.catan.engine.CatanTopologyGraph
+import com.example.games.catan.engine.CatanVertexPipInfo
 import com.example.games.catan.model.CatanBuildingKind
+import com.example.games.catan.model.CatanDevCardType
 import com.example.games.catan.model.CatanGameState
 import com.example.games.catan.model.CatanHarbor
 import com.example.games.catan.model.CatanHarborType
 import com.example.games.catan.model.CatanHexTile
+import com.example.games.catan.model.CatanPhase
 import com.example.games.catan.model.CatanResource
 import com.example.games.catan.model.CatanTerrain
-import com.example.games.catan.ui.CatanStrings
+import com.example.games.catan.viewmodel.CatanBoardPin
+import java.util.Locale
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
+private class CatanCanvasPaints {
+    val serifBoldTypeface: Typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+    val compassPaint = Paint().apply {
+        isAntiAlias = true
+        textAlign = Paint.Align.CENTER
+        typeface = serifBoldTypeface
+    }
+    val sailRatioPaint = Paint().apply {
+        isAntiAlias = true
+        textAlign = Paint.Align.CENTER
+        typeface = serifBoldTypeface
+    }
+    val sailGlyphPaint = Paint().apply {
+        isAntiAlias = true
+        textAlign = Paint.Align.CENTER
+    }
+    val chitPaint = Paint().apply {
+        isAntiAlias = true
+        textAlign = Paint.Align.CENTER
+        typeface = serifBoldTypeface
+    }
+    val heatmapPaint = Paint().apply {
+        isAntiAlias = true
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+}
+
 /**
- * Heirloom Vintage Gilded Nautical Cartography canvas for the 19-hex Catan island.
- * Features multi-layered coastal shoals & wave arcs, 16-point gilded brass compass rose,
- * 3D-beveled biome-illustrated hexes, embossed parchment chits, wooden plank harbor piers
- * with resource crests, shaded 3D settlements/citadels/roads, and smooth zoom/pan controls.
+ * Heirloom Vintage Gilded Nautical Cartography canvas for 19-hex (3-4P) & 30-hex (5-6P) Catan islands.
+ * Engineered for silky 60fps rendering: all infinite animations and hoisted Paints are read strictly
+ * inside the DrawScope phase without triggering per-frame composition recompositions.
  */
 @Composable
 fun CatanIslandCanvas(
@@ -106,15 +137,23 @@ fun CatanIslandCanvas(
     viewingPlayerId: String? = null,
     onHarborTapped: (CatanHarbor) -> Unit = {},
     isPersian: Boolean = false,
+    showPipHeatmap: Boolean = false,
+    pendingPin: CatanBoardPin? = null,
+    onBoardTransformChanged: (CatanBoardTransform) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberBoardHaptics()
+    val scope = rememberCoroutineScope()
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
 
+    val graph = remember(state.hexes.size) { CatanBoardTopology.forState(state) }
+    val paints = remember { CatanCanvasPaints() }
+
+    // Animation States read ONLY inside Canvas draw lambda (zero per-frame recomposition!)
     val pulseTransition = rememberInfiniteTransition(label = "catan_pulse")
-    val highlightPulse by pulseTransition.animateFloat(
+    val highlightPulseState = pulseTransition.animateFloat(
         initialValue = 0.62f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
@@ -123,18 +162,27 @@ fun CatanIslandCanvas(
         ),
         label = "highlight_pulse",
     )
-    val shipBobPhase by pulseTransition.animateFloat(
+    val shipBobPhaseState = pulseTransition.animateFloat(
         initialValue = 0f,
         targetValue = (2.0 * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3400, easing = LinearEasing),
+            animation = tween(durationMillis = 3600, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "ship_bob_phase",
     )
+    val weatherDriftState = pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 26000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "weather_drift",
+    )
 
-    val robberSpec = CatanBoardTopology.hexSpecs[state.robberHexId.coerceIn(0, CatanBoardTopology.hexSpecs.lastIndex)]
-    val animatedRobberWorld by animateOffsetAsState(
+    val robberSpec = graph.hexSpecs[state.robberHexId.coerceIn(0, graph.hexSpecs.lastIndex)]
+    val animatedRobberWorldState = animateOffsetAsState(
         targetValue = Offset(robberSpec.centerX, robberSpec.centerY),
         animationSpec = spring(dampingRatio = 0.72f, stiffness = 240f),
         label = "robber_pos",
@@ -183,6 +231,50 @@ fun CatanIslandCanvas(
         }
     }
 
+    // Spring pop-in animations for newly constructed settlements, cities, and roads
+    val buildingPopAnims = remember(state.matchId) { mutableStateMapOf<Int, Animatable<Float, *>>() }
+    val roadPopAnims = remember(state.matchId) { mutableStateMapOf<Int, Animatable<Float, *>>() }
+    var prevBuildings by remember(state.matchId) {
+        mutableStateOf<Map<Int, CatanBuildingKind>>(state.buildings.mapValues { it.value.kind })
+    }
+    var prevRoadIds by remember(state.matchId) {
+        mutableStateOf<Set<Int>>(state.roads.keys)
+    }
+
+    LaunchedEffect(state.buildings) {
+        val currentMap = state.buildings.mapValues { it.value.kind }
+        val addedOrUpgraded = currentMap.filter { (vid, kind) -> prevBuildings[vid] != kind }.keys
+        prevBuildings = currentMap
+        addedOrUpgraded.forEach { vid ->
+            val anim = Animatable(0.05f)
+            buildingPopAnims[vid] = anim
+            scope.launch {
+                anim.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.50f, stiffness = 420f),
+                )
+                buildingPopAnims.remove(vid)
+            }
+        }
+    }
+
+    LaunchedEffect(state.roads) {
+        val currentIds = state.roads.keys
+        val addedRoads = currentIds - prevRoadIds
+        prevRoadIds = currentIds
+        addedRoads.forEach { eid ->
+            val anim = Animatable(0.05f)
+            roadPopAnims[eid] = anim
+            scope.launch {
+                anim.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(dampingRatio = 0.56f, stiffness = 400f),
+                )
+                roadPopAnims.remove(eid)
+            }
+        }
+    }
+
     val producedHexIds = remember(state.lastHarvest) {
         state.lastHarvest?.producingHexIds?.toSet().orEmpty()
     }
@@ -191,18 +283,56 @@ fun CatanIslandCanvas(
         state.players.associate { it.id to it.colorIndex }
     }
 
-    // World-to-screen transform helper derived purely from live canvas size
-    fun computeBoardTransform(width: Float, height: Float): Triple<Float, Float, Float> {
-        val worldW = (CatanBoardTopology.maxX - CatanBoardTopology.minX).coerceAtLeast(1f)
-        val worldH = (CatanBoardTopology.maxY - CatanBoardTopology.minY).coerceAtLeast(1f)
-        val baseScale = minOf((width * 0.92f) / worldW, (height * 0.86f) / worldH).coerceAtLeast(10f)
-        val worldCenterX = (CatanBoardTopology.minX + CatanBoardTopology.maxX) / 2f
-        val worldCenterY = (CatanBoardTopology.minY + CatanBoardTopology.maxY) / 2f
+    // Glowing Longest Road edge chain for the active trophy holder
+    val longestRoadEdgeSet = remember(state.longestRoadHolderId, state.roads, state.buildings) {
+        val holderId = state.longestRoadHolderId ?: return@remember emptySet<Int>()
+        CatanEngine.longestRoadEdgeChainForPlayer(state, holderId).toSet()
+    }
+
+    // Setup Pip-Yield Heatmap data (auto-enabled during setup settlement placement or toggleable anytime)
+    val isSetupSettlementPhase = state.phase == CatanPhase.SETUP_SETTLEMENT_1 || state.phase == CatanPhase.SETUP_SETTLEMENT_2
+    val heatmapEnabled = showPipHeatmap || isSetupSettlementPhase
+    val heatmapVertices: Map<Int, CatanVertexPipInfo> = remember(
+        heatmapEnabled,
+        isSetupSettlementPhase,
+        legalVertices,
+        state.buildings,
+        state.hexes,
+        state.harbors,
+    ) {
+        if (!heatmapEnabled) emptyMap()
+        else {
+            val candidateIds = when {
+                isSetupSettlementPhase -> legalVertices
+                legalVertices.isNotEmpty() -> legalVertices.filter { it !in state.buildings }.toSet()
+                else -> CatanEngine.legalSetupSettlementVertices(state)
+            }
+            candidateIds.associateWith { vid -> CatanEngine.computeVertexPipInfo(state, vid) }
+        }
+    }
+
+    // World-to-screen transform helper derived purely from live canvas size + topology bounds
+    fun computeBoardTransform(width: Float, height: Float): CatanBoardTransform {
+        val worldW = (graph.maxX - graph.minX).coerceAtLeast(1f)
+        val worldH = (graph.maxY - graph.minY).coerceAtLeast(1f)
+        val padW = if (graph.isExtended5To6) 0.94f else 0.92f
+        val padH = if (graph.isExtended5To6) 0.87f else 0.86f
+        val baseScale = minOf((width * padW) / worldW, (height * padH) / worldH).coerceAtLeast(8f)
+        val worldCenterX = (graph.minX + graph.maxX) / 2f
+        val worldCenterY = (graph.minY + graph.maxY) / 2f
         val scale = baseScale * zoom
         // Slight upward bias leaves generous breathing room for the bottom Resource Hand Strip
         val originX = width / 2f - worldCenterX * scale + pan.x
         val originY = height * 0.475f - worldCenterY * scale + pan.y
-        return Triple(scale, originX, originY)
+        return CatanBoardTransform(scale = scale, originX = originX, originY = originY)
+    }
+
+    LaunchedEffect(canvasSize, zoom, pan, graph) {
+        if (canvasSize.width > 0 && canvasSize.height > 0) {
+            onBoardTransformChanged(
+                computeBoardTransform(canvasSize.width.toFloat(), canvasSize.height.toFloat()),
+            )
+        }
     }
 
     Box(
@@ -218,15 +348,15 @@ fun CatanIslandCanvas(
                     detectTransformGestures { _, panDelta, zoomDelta, _ ->
                         val nextZoom = (zoom * zoomDelta).coerceIn(0.90f, 2.5f)
                         zoom = nextZoom
-                        val maxOffsetX = size.width * 0.50f * (nextZoom - 0.85f).coerceAtLeast(0.15f)
-                        val maxOffsetY = size.height * 0.50f * (nextZoom - 0.85f).coerceAtLeast(0.15f)
+                        val maxOffsetX = size.width * 0.52f * (nextZoom - 0.85f).coerceAtLeast(0.15f)
+                        val maxOffsetY = size.height * 0.52f * (nextZoom - 0.85f).coerceAtLeast(0.15f)
                         pan = Offset(
                             x = (pan.x + panDelta.x).coerceIn(-maxOffsetX, maxOffsetX),
                             y = (pan.y + panDelta.y).coerceIn(-maxOffsetY, maxOffsetY),
                         )
                     }
                 }
-                .pointerInput(legalVertices, legalEdges, legalRobberHexes, state.harbors, zoom, pan, canvasSize) {
+                .pointerInput(legalVertices, legalEdges, legalRobberHexes, state.harbors, graph, zoom, pan, canvasSize) {
                     detectTapGestures(
                         onDoubleTap = { tapPos ->
                             if (zoom > 1.15f) {
@@ -240,8 +370,8 @@ fun CatanIslandCanvas(
                                 if (canvasSize.width > 0 && canvasSize.height > 0) {
                                     val dx = (canvasSize.width / 2f - tapPos.x) * (targetZoom - 1f)
                                     val dy = (canvasSize.height / 2f - tapPos.y) * (targetZoom - 1f)
-                                    val maxOffsetX = canvasSize.width * 0.50f * (targetZoom - 0.85f)
-                                    val maxOffsetY = canvasSize.height * 0.50f * (targetZoom - 0.85f)
+                                    val maxOffsetX = canvasSize.width * 0.52f * (targetZoom - 0.85f)
+                                    val maxOffsetY = canvasSize.height * 0.52f * (targetZoom - 0.85f)
                                     pan = Offset(
                                         x = dx.coerceIn(-maxOffsetX, maxOffsetX),
                                         y = dy.coerceIn(-maxOffsetY, maxOffsetY),
@@ -251,17 +381,17 @@ fun CatanIslandCanvas(
                         },
                         onTap = { tapPos ->
                             if (canvasSize.width <= 0 || canvasSize.height <= 0) return@detectTapGestures
-                            val (scale, originX, originY) = computeBoardTransform(
+                            val transform = computeBoardTransform(
                                 canvasSize.width.toFloat(),
                                 canvasSize.height.toFloat(),
                             )
-                            val worldX = (tapPos.x - originX) / scale
-                            val worldY = (tapPos.y - originY) / scale
+                            val worldX = (tapPos.x - transform.originX) / transform.scale
+                            val worldY = (tapPos.y - transform.originY) / transform.scale
 
                             if (legalRobberHexes.isNotEmpty()) {
                                 val hitHex = legalRobberHexes
-                                    .map { hid ->
-                                        val h = CatanBoardTopology.hexSpecs[hid]
+                                    .mapNotNull { hid ->
+                                        val h = graph.hexSpecs.getOrNull(hid) ?: return@mapNotNull null
                                         hid to hypot(worldX - h.centerX, worldY - h.centerY)
                                     }
                                     .filter { it.second <= 0.92f }
@@ -275,11 +405,11 @@ fun CatanIslandCanvas(
 
                             if (legalVertices.isNotEmpty()) {
                                 val hitVertex = legalVertices
-                                    .map { vid ->
-                                        val v = CatanBoardTopology.vertexSpecs[vid]
+                                    .mapNotNull { vid ->
+                                        val v = graph.vertexSpecs.getOrNull(vid) ?: return@mapNotNull null
                                         vid to hypot(worldX - v.x, worldY - v.y)
                                     }
-                                    .filter { it.second <= 0.45f }
+                                    .filter { it.second <= 0.46f }
                                     .minByOrNull { it.second }
                                 if (hitVertex != null) {
                                     haptics.tilePlace()
@@ -290,11 +420,11 @@ fun CatanIslandCanvas(
 
                             if (legalEdges.isNotEmpty()) {
                                 val hitEdge = legalEdges
-                                    .map { eid ->
-                                        val e = CatanBoardTopology.edgeSpecs[eid]
+                                    .mapNotNull { eid ->
+                                        val e = graph.edgeSpecs.getOrNull(eid) ?: return@mapNotNull null
                                         eid to hypot(worldX - e.midX, worldY - e.midY)
                                     }
-                                    .filter { it.second <= 0.43f }
+                                    .filter { it.second <= 0.44f }
                                     .minByOrNull { it.second }
                                 if (hitEdge != null) {
                                     haptics.tilePlace()
@@ -308,7 +438,7 @@ fun CatanIslandCanvas(
                                 .map { harbor ->
                                     harbor to hypot(worldX - harbor.anchorX, worldY - harbor.anchorY)
                                 }
-                                .filter { it.second <= 0.56f }
+                                .filter { it.second <= 0.58f }
                                 .minByOrNull { it.second }
                             if (hitHarbor != null) {
                                 haptics.cardTap()
@@ -319,15 +449,29 @@ fun CatanIslandCanvas(
                     )
                 },
         ) {
-            val (scale, originX, originY) = computeBoardTransform(size.width, size.height)
+            // Read animated values exclusively inside DrawScope for silky 60fps without recomposition
+            val highlightPulse = highlightPulseState.value
+            val shipBobPhase = shipBobPhaseState.value
+            val weatherDrift = weatherDriftState.value
+            val animatedRobberWorld = animatedRobberWorldState.value
+
+            val transform = computeBoardTransform(size.width, size.height)
+            val scale = transform.scale
+            val originX = transform.originX
+            val originY = transform.originY
             fun toScreen(wx: Float, wy: Float) = Offset(originX + wx * scale, originY + wy * scale)
 
-            // 1. Deep sapphire nautical ocean backdrop + cartography rings, sea waves & 16-pt compass rose
-            drawNauticalOceanBackdrop(center = Offset(originX, originY), scale = scale)
+            // 1. Deep sapphire nautical ocean backdrop + animated waves + 16-pt compass rose
+            drawNauticalOceanBackdrop(
+                center = Offset(originX, originY),
+                scale = scale,
+                wavePhase = shipBobPhase,
+                paints = paints,
+            )
 
-            // 2. Layered coastal shoal & turquoise reef halo beneath the 19-hex archipelago
+            // 2. Layered coastal shoal & turquoise reef halo beneath the archipelago
             state.hexes.forEach { hex ->
-                val spec = CatanBoardTopology.hexSpecs[hex.hexId]
+                val spec = graph.hexSpecs.getOrNull(hex.hexId) ?: return@forEach
                 val c = toScreen(spec.centerX, spec.centerY)
                 drawCircle(
                     brush = Brush.radialGradient(
@@ -350,6 +494,7 @@ fun CatanIslandCanvas(
                 val readyForViewer = viewingPlayerId != null &&
                     CatanEngine.canTradeAtHarbor(state, viewingPlayerId, harbor)
                 drawHarborTradeShip(
+                    graph = graph,
                     harbor = harbor,
                     ownerColorIndices = owners.map { it.colorIndex },
                     isReadyToTrade = readyForViewer,
@@ -357,15 +502,16 @@ fun CatanIslandCanvas(
                     pulse = highlightPulse,
                     toScreen = ::toScreen,
                     scale = scale,
+                    paints = paints,
                 )
             }
 
             // 4. Elevated drop-shadow base under the entire archipelago for physical tabletop depth
             state.hexes.forEach { hex ->
-                val spec = CatanBoardTopology.hexSpecs[hex.hexId]
+                val spec = graph.hexSpecs.getOrNull(hex.hexId) ?: return@forEach
                 val shadowPath = Path().apply {
                     spec.vertexIds.forEachIndexed { idx, vid ->
-                        val v = CatanBoardTopology.vertexSpecs[vid]
+                        val v = graph.vertexSpecs[vid]
                         val pt = toScreen(v.x, v.y)
                         val sx = pt.x + scale * 0.04f
                         val sy = pt.y + scale * 0.08f
@@ -376,12 +522,12 @@ fun CatanIslandCanvas(
                 drawPath(shadowPath, color = CatanPalette.HexInnerShadow.copy(alpha = 0.42f))
             }
 
-            // 5. All 19 Beveled Painted Terrain Hexes + Rich Biome Art + Harvest Halos + Number Chits
+            // 5. All Beveled Painted Terrain Hexes + Rich Biome Art (incl. Gold River) + Number Chits
             state.hexes.forEach { hex ->
-                val spec = CatanBoardTopology.hexSpecs[hex.hexId]
+                val spec = graph.hexSpecs.getOrNull(hex.hexId) ?: return@forEach
                 val center = toScreen(spec.centerX, spec.centerY)
                 val corners = spec.vertexIds.map { vid ->
-                    val v = CatanBoardTopology.vertexSpecs[vid]
+                    val v = graph.vertexSpecs[vid]
                     toScreen(v.x, v.y)
                 }
                 drawTerrainHex(
@@ -391,15 +537,17 @@ fun CatanIslandCanvas(
                     scale = scale,
                     isRolledHighlight = hex.hexId in producedHexIds,
                     isLegalRobberTarget = hex.hexId in legalRobberHexes,
+                    isPinnedHex = (pendingPin as? CatanBoardPin.Hex)?.hexId == hex.hexId,
                     pulse = highlightPulse,
+                    paints = paints,
                 )
             }
 
             // 6. Legal Road Edge Highlights (glowing golden build paths)
             legalEdges.forEach { eid ->
-                val e = CatanBoardTopology.edgeSpecs[eid]
-                val vA = CatanBoardTopology.vertexSpecs[e.vertexA]
-                val vB = CatanBoardTopology.vertexSpecs[e.vertexB]
+                val e = graph.edgeSpecs.getOrNull(eid) ?: return@forEach
+                val vA = graph.vertexSpecs[e.vertexA]
+                val vB = graph.vertexSpecs[e.vertexB]
                 val pA = toScreen(vA.x, vA.y)
                 val pB = toScreen(vB.x, vB.y)
                 drawLine(
@@ -418,13 +566,40 @@ fun CatanIslandCanvas(
                 )
             }
 
-            // 7. Built Player Roads (cast shadow + dark casing + painted body + top bevel glint)
-            state.roads.values.forEach { road ->
-                val e = CatanBoardTopology.edgeSpecs[road.edgeId]
-                val vA = CatanBoardTopology.vertexSpecs[e.vertexA]
-                val vB = CatanBoardTopology.vertexSpecs[e.vertexB]
+            // 6b. Glowing Longest Road Golden Aura beneath the winning road chain
+            longestRoadEdgeSet.forEach { eid ->
+                val e = graph.edgeSpecs.getOrNull(eid) ?: return@forEach
+                val vA = graph.vertexSpecs[e.vertexA]
+                val vB = graph.vertexSpecs[e.vertexB]
                 val pA = toScreen(vA.x, vA.y)
                 val pB = toScreen(vB.x, vB.y)
+                drawLine(
+                    color = CatanPalette.LongestRoadGlow.copy(alpha = 0.34f + 0.26f * highlightPulse),
+                    start = pA,
+                    end = pB,
+                    strokeWidth = scale * (0.34f + 0.05f * highlightPulse),
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = CatanPalette.LongestRoadCore.copy(alpha = 0.72f * highlightPulse),
+                    start = pA,
+                    end = pB,
+                    strokeWidth = scale * 0.23f,
+                    cap = StrokeCap.Round,
+                )
+            }
+
+            // 7. Built Player Roads (cast shadow + dark casing + painted body + top bevel glint + pop-in)
+            state.roads.values.forEach { road ->
+                val e = graph.edgeSpecs.getOrNull(road.edgeId) ?: return@forEach
+                val vA = graph.vertexSpecs[e.vertexA]
+                val vB = graph.vertexSpecs[e.vertexB]
+                val rawA = toScreen(vA.x, vA.y)
+                val rawB = toScreen(vB.x, vB.y)
+                val pop = roadPopAnims[road.edgeId]?.value ?: 1f
+                val mid = Offset((rawA.x + rawB.x) * 0.5f, (rawA.y + rawB.y) * 0.5f)
+                val pA = Offset(mid.x + (rawA.x - mid.x) * pop, mid.y + (rawA.y - mid.y) * pop)
+                val pB = Offset(mid.x + (rawB.x - mid.x) * pop, mid.y + (rawB.y - mid.y) * pop)
                 val colorIdx = playerColorById[road.ownerId] ?: 0
                 val pieceColor = CatanPalette.playerPieceColor(colorIdx)
                 val borderColor = CatanPalette.playerPieceBorder(colorIdx)
@@ -457,49 +632,163 @@ fun CatanIslandCanvas(
                     strokeWidth = scale * 0.04f,
                     cap = StrokeCap.Round,
                 )
+                if (pop < 0.98f) {
+                    val rippleAlpha = (1f - pop).coerceIn(0f, 1f) * 0.85f
+                    drawCircle(
+                        color = CatanPalette.CompassGold.copy(alpha = rippleAlpha),
+                        radius = scale * (0.14f + pop * 0.34f),
+                        center = mid,
+                        style = Stroke(width = scale * 0.045f),
+                    )
+                }
             }
 
-            // 8. Legal Settlement / City Vertex Highlights (pulsing gilded beacons)
+            // 8. Setup & Tactical Pip-Yield Heatmap Halos + Pip Badges
+            if (heatmapVertices.isNotEmpty()) {
+                heatmapVertices.forEach { (vid, info) ->
+                    val v = graph.vertexSpecs.getOrNull(vid) ?: return@forEach
+                    val pos = toScreen(v.x, v.y)
+                    val heatColor = when {
+                        info.totalPips >= 11 -> CatanPalette.HeatmapPeak
+                        info.totalPips >= 8 -> CatanPalette.HeatmapHigh
+                        info.totalPips >= 5 -> CatanPalette.HeatmapMedium
+                        else -> CatanPalette.HeatmapLow
+                    }
+                    val isInteractiveSpot = vid in legalVertices
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                heatColor.copy(alpha = if (isInteractiveSpot) 0.56f else 0.42f),
+                                heatColor.copy(alpha = 0.14f),
+                                Color.Transparent,
+                            ),
+                            center = pos,
+                            radius = scale * (if (info.totalPips >= 11) 0.42f else 0.34f),
+                        ),
+                        radius = scale * (if (info.totalPips >= 11) 0.42f else 0.34f),
+                        center = pos,
+                    )
+                    // Crisp circular pip badge
+                    val badgeR = scale * 0.165f
+                    drawCircle(
+                        color = CatanPalette.RailSurfaceDeep.copy(alpha = 0.92f),
+                        radius = badgeR,
+                        center = pos,
+                    )
+                    drawCircle(
+                        color = heatColor,
+                        radius = badgeR,
+                        center = pos,
+                        style = Stroke(width = scale * 0.036f),
+                    )
+                    drawIntoCanvas { canvas ->
+                        paints.heatmapPaint.color = heatColor.toArgb()
+                        paints.heatmapPaint.textSize = scale * 0.175f
+                        canvas.nativeCanvas.drawText(
+                            info.totalPips.toString(),
+                            pos.x,
+                            pos.y + scale * 0.062f,
+                            paints.heatmapPaint,
+                        )
+                    }
+                }
+            }
+
+            // 8b. Legal Settlement / City Vertex Highlights (pulsing gilded beacons)
             legalVertices.forEach { vid ->
-                val v = CatanBoardTopology.vertexSpecs[vid]
-                val pos = toScreen(v.x, v.y)
-                val isUpgrade = vid in state.buildings
-                drawCircle(
-                    color = CatanPalette.LegalBuildGlow.copy(alpha = 0.40f * highlightPulse),
-                    radius = scale * (if (isUpgrade) 0.38f else 0.29f) * (0.90f + 0.14f * highlightPulse),
-                    center = pos,
-                )
-                drawCircle(
-                    color = CatanPalette.LegalBuildFill.copy(alpha = 0.88f),
-                    radius = scale * 0.17f,
-                    center = pos,
-                )
-                drawCircle(
-                    color = CatanPalette.LegalBuildGlow,
-                    radius = scale * 0.17f,
-                    center = pos,
-                    style = Stroke(width = scale * 0.05f),
-                )
-                // Inner brass jewel center
-                drawCircle(
-                    color = CatanPalette.LegalBuildGlow.copy(alpha = 0.9f),
-                    radius = scale * 0.055f,
-                    center = pos,
-                )
+                if (vid in heatmapVertices && vid !in state.buildings) {
+                    // Add subtle pulsing ring around the heatmap badge so interactivity is unmistakable
+                    val v = graph.vertexSpecs.getOrNull(vid) ?: return@forEach
+                    val pos = toScreen(v.x, v.y)
+                    drawCircle(
+                        color = CatanPalette.LegalBuildGlow.copy(alpha = 0.55f * highlightPulse),
+                        radius = scale * (0.21f + 0.05f * highlightPulse),
+                        center = pos,
+                        style = Stroke(width = scale * 0.034f),
+                    )
+                } else {
+                    val v = graph.vertexSpecs.getOrNull(vid) ?: return@forEach
+                    val pos = toScreen(v.x, v.y)
+                    val isUpgrade = vid in state.buildings
+                    drawCircle(
+                        color = CatanPalette.LegalBuildGlow.copy(alpha = 0.40f * highlightPulse),
+                        radius = scale * (if (isUpgrade) 0.38f else 0.29f) * (0.90f + 0.14f * highlightPulse),
+                        center = pos,
+                    )
+                    drawCircle(
+                        color = CatanPalette.LegalBuildFill.copy(alpha = 0.88f),
+                        radius = scale * 0.17f,
+                        center = pos,
+                    )
+                    drawCircle(
+                        color = CatanPalette.LegalBuildGlow,
+                        radius = scale * 0.17f,
+                        center = pos,
+                        style = Stroke(width = scale * 0.05f),
+                    )
+                    drawCircle(
+                        color = CatanPalette.LegalBuildGlow.copy(alpha = 0.9f),
+                        radius = scale * 0.055f,
+                        center = pos,
+                    )
+                }
             }
 
-            // 9. Built Player Settlements & Cities (with 3D shading & golden citadel finials)
+            // 9. Built Player Settlements & Cities (with 3D shading + spring pop-in + golden ripple)
             state.buildings.values.forEach { building ->
-                val v = CatanBoardTopology.vertexSpecs[building.vertexId]
+                val v = graph.vertexSpecs.getOrNull(building.vertexId) ?: return@forEach
                 val pos = toScreen(v.x, v.y)
                 val colorIdx = playerColorById[building.ownerId] ?: 0
                 val fill = CatanPalette.playerPieceColor(colorIdx)
                 val border = CatanPalette.playerPieceBorder(colorIdx)
-                if (building.kind == CatanBuildingKind.CITY) {
-                    drawCityPiece(pos, scale, fill, border)
-                } else {
-                    drawSettlementPiece(pos, scale, fill, border)
+                val pop = buildingPopAnims[building.vertexId]?.value ?: 1f
+                val pieceScale = scale * pop.coerceIn(0.15f, 1.32f)
+                if (pop < 0.98f) {
+                    val rippleAlpha = (1f - pop).coerceIn(0f, 1f) * 0.90f
+                    drawCircle(
+                        color = CatanPalette.CompassGold.copy(alpha = rippleAlpha),
+                        radius = scale * (0.20f + pop * 0.45f),
+                        center = pos,
+                        style = Stroke(width = scale * 0.055f),
+                    )
                 }
+                if (building.kind == CatanBuildingKind.CITY) {
+                    drawCityPiece(pos, pieceScale, fill, border)
+                } else {
+                    drawSettlementPiece(pos, pieceScale, fill, border)
+                }
+            }
+
+            // 9b. Tap Confirmation Pin Reticle & Preview Silhouette
+            when (val pin = pendingPin) {
+                is CatanBoardPin.Vertex -> {
+                    graph.vertexSpecs.getOrNull(pin.vertexId)?.let { v ->
+                        val pos = toScreen(v.x, v.y)
+                        drawPinReticle(pos, scale * 0.34f, highlightPulse)
+                    }
+                }
+                is CatanBoardPin.Edge -> {
+                    graph.edgeSpecs.getOrNull(pin.edgeId)?.let { e ->
+                        val pA = toScreen(graph.vertexSpecs[e.vertexA].x, graph.vertexSpecs[e.vertexA].y)
+                        val pB = toScreen(graph.vertexSpecs[e.vertexB].x, graph.vertexSpecs[e.vertexB].y)
+                        val mid = Offset((pA.x + pB.x) * 0.5f, (pA.y + pB.y) * 0.5f)
+                        drawLine(
+                            color = CatanPalette.PinConfirmBrass.copy(alpha = 0.85f * highlightPulse),
+                            start = pA,
+                            end = pB,
+                            strokeWidth = scale * 0.24f,
+                            cap = StrokeCap.Round,
+                        )
+                        drawPinReticle(mid, scale * 0.28f, highlightPulse)
+                    }
+                }
+                is CatanBoardPin.Hex -> {
+                    graph.hexSpecs.getOrNull(pin.hexId)?.let { h ->
+                        val pos = toScreen(h.centerX, h.centerY)
+                        drawPinReticle(pos, scale * 0.56f, highlightPulse)
+                    }
+                }
+                null -> Unit
             }
 
             // 10. Animated Robber Obsidian Figurine + Robber Raid & Knight Charge Shockwaves
@@ -554,7 +843,10 @@ fun CatanIslandCanvas(
                 pulse = highlightPulse,
             )
 
-            // 11. Subtle brass inner sea-chart border around viewport
+            // 11. Subtle drifting atmospheric cloud wisps along outer sea edges
+            drawDriftingCloudAtmosphere(weatherDrift = weatherDrift, scale = scale)
+
+            // 12. Subtle brass inner sea-chart border around viewport
             drawRect(
                 color = CatanPalette.CompassGoldMuted.copy(alpha = 0.24f),
                 topLeft = Offset(6.dp.toPx(), 6.dp.toPx()),
@@ -689,7 +981,86 @@ fun CatanIslandCanvas(
     }
 }
 
-private fun DrawScope.drawNauticalOceanBackdrop(center: Offset, scale: Float) {
+private fun DrawScope.drawPinReticle(center: Offset, radius: Float, pulse: Float) {
+    val outerR = radius * (0.95f + 0.14f * pulse)
+    drawCircle(
+        color = CatanPalette.PinConfirmBrass.copy(alpha = 0.24f * pulse),
+        radius = outerR * 1.25f,
+        center = center,
+    )
+    drawCircle(
+        color = CatanPalette.PinConfirmBrass,
+        radius = outerR,
+        center = center,
+        style = Stroke(
+            width = (radius * 0.14f).coerceAtLeast(2.2f),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(radius * 0.45f, radius * 0.24f)),
+        ),
+    )
+    val tick = radius * 0.40f
+    val strokeW = (radius * 0.12f).coerceAtLeast(2f)
+    listOf(
+        Offset(0f, -outerR) to Offset(0f, -outerR - tick),
+        Offset(0f, outerR) to Offset(0f, outerR + tick),
+        Offset(-outerR, 0f) to Offset(-outerR - tick, 0f),
+        Offset(outerR, 0f) to Offset(outerR + tick, 0f),
+    ).forEach { (a, b) ->
+        drawLine(
+            color = CatanPalette.PinConfirmBrass,
+            start = center + a,
+            end = center + b,
+            strokeWidth = strokeW,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+private fun DrawScope.drawDriftingCloudAtmosphere(weatherDrift: Float, scale: Float) {
+    val bands = listOf(
+        Triple(0.12f, 0.11f, 0.16f),
+        Triple(0.76f, 0.14f, 0.14f),
+        Triple(0.22f, 0.88f, 0.15f),
+        Triple(0.84f, 0.84f, 0.18f),
+    )
+    bands.forEachIndexed { idx, (baseXFrac, baseYFrac, wFrac) ->
+        val shiftedFrac = (baseXFrac + weatherDrift * (if (idx % 2 == 0) 1f else 0.72f)) % 1.24f - 0.12f
+        val cx = size.width * shiftedFrac
+        val cy = size.height * baseYFrac + sin(weatherDrift * 2.0 * PI + idx * 1.5).toFloat() * scale * 0.12f
+        val r = (size.width * wFrac * 0.45f).coerceAtLeast(scale * 0.9f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    CatanPalette.WeatherCloudMist.copy(alpha = 0.085f),
+                    CatanPalette.WeatherCloudMist.copy(alpha = 0.03f),
+                    Color.Transparent,
+                ),
+                center = Offset(cx, cy),
+                radius = r,
+            ),
+            radius = r,
+            center = Offset(cx, cy),
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    CatanPalette.WeatherCloudMist.copy(alpha = 0.07f),
+                    Color.Transparent,
+                ),
+                center = Offset(cx + r * 0.42f, cy - r * 0.12f),
+                radius = r * 0.72f,
+            ),
+            radius = r * 0.72f,
+            center = Offset(cx + r * 0.42f, cy - r * 0.12f),
+        )
+    }
+}
+
+private fun DrawScope.drawNauticalOceanBackdrop(
+    center: Offset,
+    scale: Float,
+    wavePhase: Float,
+    paints: CatanCanvasPaints,
+) {
     drawRect(
         brush = Brush.radialGradient(
             colors = listOf(
@@ -724,25 +1095,31 @@ private fun DrawScope.drawNauticalOceanBackdrop(center: Offset, scale: Float) {
         )
     }
 
-    // Hand-engraved nautical ocean wave chevrons in outer sea corners
+    // Animated nautical ocean wave chevrons in outer sea corners
     val waveSpots = listOf(
         Offset(size.width * 0.14f, size.height * 0.20f),
         Offset(size.width * 0.84f, size.height * 0.24f),
         Offset(size.width * 0.86f, size.height * 0.74f),
         Offset(size.width * 0.20f, size.height * 0.52f),
         Offset(size.width * 0.80f, size.height * 0.50f),
+        Offset(size.width * 0.34f, size.height * 0.14f),
+        Offset(size.width * 0.68f, size.height * 0.84f),
     )
-    waveSpots.forEach { spot ->
+    waveSpots.forEachIndexed { idx, baseSpot ->
+        val driftX = sin(wavePhase + idx * 1.1f) * scale * 0.14f
+        val driftY = cos(wavePhase * 0.8f + idx * 0.9f) * scale * 0.04f
+        val spot = Offset(baseSpot.x + driftX, baseSpot.y + driftY)
         val w = scale * 0.42f
-        val h = scale * 0.08f
+        val h = scale * 0.085f
         val wave = Path().apply {
             moveTo(spot.x - w, spot.y)
             quadraticTo(spot.x - w * 0.5f, spot.y - h, spot.x, spot.y)
             quadraticTo(spot.x + w * 0.5f, spot.y + h, spot.x + w, spot.y)
         }
+        val waveAlpha = (0.16f + 0.12f * ((sin(wavePhase + idx * 1.4f) + 1f) * 0.5f)).coerceIn(0.08f, 0.32f)
         drawPath(
             path = wave,
-            color = CatanPalette.OceanWaveGlint.copy(alpha = 0.22f),
+            color = CatanPalette.OceanWaveGlint.copy(alpha = waveAlpha),
             style = Stroke(width = 1.6f, cap = StrokeCap.Round),
         )
     }
@@ -783,14 +1160,9 @@ private fun DrawScope.drawNauticalOceanBackdrop(center: Offset, scale: Float) {
     }
     drawCircle(color = CatanPalette.CompassGold.copy(alpha = 0.72f), radius = roseR * 0.14f, center = roseCenter)
     drawIntoCanvas { canvas ->
-        val p = Paint().apply {
-            isAntiAlias = true
-            color = CatanPalette.CompassGold.copy(alpha = 0.58f).toArgb()
-            textAlign = Paint.Align.CENTER
-            textSize = (roseR * 0.34f).coerceAtLeast(10f)
-            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-        }
-        canvas.nativeCanvas.drawText("N", roseCenter.x, roseCenter.y - roseR * 1.28f, p)
+        paints.compassPaint.color = CatanPalette.CompassGold.copy(alpha = 0.58f).toArgb()
+        paints.compassPaint.textSize = (roseR * 0.34f).coerceAtLeast(10f)
+        canvas.nativeCanvas.drawText("N", roseCenter.x, roseCenter.y - roseR * 1.28f, paints.compassPaint)
     }
 
     // Soft outer vignette for focused museum-parlor lighting
@@ -804,6 +1176,7 @@ private fun DrawScope.drawNauticalOceanBackdrop(center: Offset, scale: Float) {
 }
 
 private fun DrawScope.drawHarborTradeShip(
+    graph: CatanTopologyGraph,
     harbor: CatanHarbor,
     ownerColorIndices: List<Int>,
     isReadyToTrade: Boolean,
@@ -811,9 +1184,10 @@ private fun DrawScope.drawHarborTradeShip(
     pulse: Float,
     toScreen: (Float, Float) -> Offset,
     scale: Float,
+    paints: CatanCanvasPaints,
 ) {
-    val vA = CatanBoardTopology.vertexSpecs[harbor.vertexA]
-    val vB = CatanBoardTopology.vertexSpecs[harbor.vertexB]
+    val vA = graph.vertexSpecs.getOrNull(harbor.vertexA) ?: return
+    val vB = graph.vertexSpecs.getOrNull(harbor.vertexB) ?: return
     val pA = toScreen(vA.x, vA.y)
     val pB = toScreen(vB.x, vB.y)
     val baseDock = toScreen(harbor.anchorX, harbor.anchorY)
@@ -830,7 +1204,7 @@ private fun DrawScope.drawHarborTradeShip(
     }
     val primaryOwnerColor = ownerColorIndices.firstOrNull()?.let { CatanPalette.playerPieceColor(it) }
 
-    // 1. Twin timber jetties + cross planks + coastal mooring bollards at both harbor vertices
+    // 1. Twin timber jetties + coastal mooring bollards at both harbor vertices
     val shadowOff = Offset(0f, scale * 0.032f)
     listOf(pA, pB).forEach { pierEnd ->
         drawLine(
@@ -854,7 +1228,6 @@ private fun DrawScope.drawHarborTradeShip(
             strokeWidth = scale * 0.022f,
             cap = StrokeCap.Round,
         )
-        // Mooring bollard ring on the coastal dock vertex
         drawCircle(
             color = primaryOwnerColor ?: accentColor,
             radius = scale * 0.095f,
@@ -863,7 +1236,7 @@ private fun DrawScope.drawHarborTradeShip(
         )
     }
 
-    // 2. Active trade readiness lantern aura (when viewer owns this port & can trade right now)
+    // 2. Active trade readiness lantern aura
     if (isReadyToTrade) {
         drawCircle(
             brush = Brush.radialGradient(
@@ -899,7 +1272,7 @@ private fun DrawScope.drawHarborTradeShip(
         )
     }
 
-    // 3. Subtle sea wake foam arcs beneath the trade ship keel
+    // 3. Sea wake foam arcs beneath keel
     val wakeY = dock.y + scale * 0.30f
     drawArc(
         color = CatanPalette.ShipWakeFoam.copy(alpha = 0.45f),
@@ -911,25 +1284,21 @@ private fun DrawScope.drawHarborTradeShip(
         style = Stroke(width = scale * 0.028f, cap = StrokeCap.Round),
     )
 
-    // 4. Timber Caravel Hull with raised stern, bowsprit & brass/player stripe
+    // 4. Timber Caravel Hull
     val hullTopY = dock.y + scale * 0.13f
     val hullBottomY = dock.y + scale * 0.30f
     val hullHalfW = scale * 0.34f
     val hullPath = Path().apply {
-        moveTo(dock.x - hullHalfW * 1.12f, hullTopY - scale * 0.05f) // Stern castle
+        moveTo(dock.x - hullHalfW * 1.12f, hullTopY - scale * 0.05f)
         lineTo(dock.x - hullHalfW * 0.55f, hullTopY)
         lineTo(dock.x + hullHalfW * 0.72f, hullTopY)
-        lineTo(dock.x + hullHalfW * 1.24f, hullTopY - scale * 0.07f) // Curved bowsprit prow
+        lineTo(dock.x + hullHalfW * 1.24f, hullTopY - scale * 0.07f)
         quadraticTo(dock.x + hullHalfW * 0.88f, hullBottomY, dock.x + hullHalfW * 0.52f, hullBottomY)
         lineTo(dock.x - hullHalfW * 0.58f, hullBottomY)
         quadraticTo(dock.x - hullHalfW * 0.96f, hullBottomY, dock.x - hullHalfW * 1.12f, hullTopY - scale * 0.05f)
         close()
     }
-    // Cast hull water shadow
-    drawPath(
-        path = hullPath,
-        color = CatanPalette.HexInnerShadow.copy(alpha = 0.48f),
-    )
+    drawPath(path = hullPath, color = CatanPalette.HexInnerShadow.copy(alpha = 0.48f))
     drawPath(
         path = hullPath,
         brush = Brush.verticalGradient(
@@ -943,7 +1312,6 @@ private fun DrawScope.drawHarborTradeShip(
         color = CatanPalette.BrassFrameOuter,
         style = Stroke(width = scale * 0.025f, join = StrokeJoin.Round),
     )
-    // Hull trim stripe (uses owning player color if claimed, else burnished brass)
     drawLine(
         color = primaryOwnerColor ?: CatanPalette.ShipHullTrim,
         start = Offset(dock.x - hullHalfW * 0.82f, (hullTopY + hullBottomY) * 0.48f),
@@ -969,7 +1337,7 @@ private fun DrawScope.drawHarborTradeShip(
         cap = StrokeCap.Round,
     )
 
-    // 6. Billowing Cream Sail painted with 2:1 / 3:1 ratio + specialty resource crest
+    // 6. Billowing Cream Sail
     val sailTopY = dock.y - scale * 0.27f
     val sailBotY = hullTopY - scale * 0.03f
     val sailHalfW = scale * 0.30f
@@ -989,7 +1357,6 @@ private fun DrawScope.drawHarborTradeShip(
             end = Offset(dock.x + sailHalfW, sailBotY),
         ),
     )
-    // Colored top cargo stripe across the sail matching the harbor resource
     drawLine(
         color = accentColor,
         start = Offset(dock.x - sailHalfW * 0.88f, sailTopY + scale * 0.035f),
@@ -1003,7 +1370,7 @@ private fun DrawScope.drawHarborTradeShip(
         style = Stroke(width = scale * 0.032f, join = StrokeJoin.Round),
     )
 
-    // 7. Flowing Masthead Pennant Flag (shows controlling settler color or gilded neutral pennant)
+    // 7. Flowing Masthead Pennant Flag
     val pennantColor = primaryOwnerColor ?: accentColor
     val pennantPath = Path().apply {
         moveTo(dock.x, mastTopY)
@@ -1017,7 +1384,6 @@ private fun DrawScope.drawHarborTradeShip(
         color = CatanPalette.BrassFrameOuter.copy(alpha = 0.75f),
         style = Stroke(width = scale * 0.018f, join = StrokeJoin.Round),
     )
-    // Secondary pennant if a second rival also shares the other pier vertex
     if (ownerColorIndices.size >= 2) {
         val secondColor = CatanPalette.playerPieceColor(ownerColorIndices[1])
         val secondPennant = Path().apply {
@@ -1029,7 +1395,7 @@ private fun DrawScope.drawHarborTradeShip(
         drawPath(path = secondPennant, color = secondColor)
     }
 
-    // 8. Ratio & Resource Glyph stamped onto the billowing sail
+    // 8. Ratio & Resource Glyph stamped onto the billowing sail (hoisted Paints)
     val ratioText = if (harbor.type == CatanHarborType.GENERIC_3_1) "3:1" else "2:1"
     val glyph = when (harbor.type) {
         CatanHarborType.GENERIC_3_1 -> "⚓"
@@ -1041,21 +1407,12 @@ private fun DrawScope.drawHarborTradeShip(
     }
     val sailCenterY = (sailTopY + sailBotY) * 0.54f
     drawIntoCanvas { canvas ->
-        val pRatio = Paint().apply {
-            isAntiAlias = true
-            color = CatanPalette.ChitInk.toArgb()
-            textAlign = Paint.Align.CENTER
-            textSize = scale * 0.19f
-            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-        }
-        val pGlyph = Paint().apply {
-            isAntiAlias = true
-            color = accentColor.toArgb()
-            textAlign = Paint.Align.CENTER
-            textSize = scale * 0.155f
-        }
-        canvas.nativeCanvas.drawText(ratioText, dock.x + scale * 0.02f, sailCenterY - scale * 0.01f, pRatio)
-        canvas.nativeCanvas.drawText(glyph, dock.x + scale * 0.02f, sailCenterY + scale * 0.155f, pGlyph)
+        paints.sailRatioPaint.color = CatanPalette.ChitInk.toArgb()
+        paints.sailRatioPaint.textSize = scale * 0.19f
+        paints.sailGlyphPaint.color = accentColor.toArgb()
+        paints.sailGlyphPaint.textSize = scale * 0.155f
+        canvas.nativeCanvas.drawText(ratioText, dock.x + scale * 0.02f, sailCenterY - scale * 0.01f, paints.sailRatioPaint)
+        canvas.nativeCanvas.drawText(glyph, dock.x + scale * 0.02f, sailCenterY + scale * 0.155f, paints.sailGlyphPaint)
     }
 }
 
@@ -1066,7 +1423,9 @@ private fun DrawScope.drawTerrainHex(
     scale: Float,
     isRolledHighlight: Boolean,
     isLegalRobberTarget: Boolean,
+    isPinnedHex: Boolean,
     pulse: Float,
+    paints: CatanCanvasPaints,
 ) {
     val hexPath = Path().apply {
         corners.forEachIndexed { idx, pt ->
@@ -1082,6 +1441,7 @@ private fun DrawScope.drawTerrainHex(
         CatanTerrain.FIELDS -> Triple(CatanPalette.FieldsFill, CatanPalette.FieldsHighlight, CatanPalette.FieldsDetail)
         CatanTerrain.MOUNTAINS -> Triple(CatanPalette.MountainsFill, CatanPalette.MountainsHighlight, CatanPalette.MountainsSnow)
         CatanTerrain.DESERT -> Triple(CatanPalette.DesertFill, CatanPalette.DesertHighlight, CatanPalette.DesertDetail)
+        CatanTerrain.GOLD_RIVER -> Triple(CatanPalette.GoldRiverFill, CatanPalette.GoldRiverHighlight, CatanPalette.GoldRiverWater)
     }
 
     // 1. Painted sunlit radial terrain pigment
@@ -1095,7 +1455,7 @@ private fun DrawScope.drawTerrainHex(
     )
 
     // 2. Hand-crafted multi-layer biome artwork inside each hex
-    drawBiomeIllustration(hex.terrain, center, scale, detail)
+    drawBiomeIllustration(hex.terrain, center, scale, detail, pulse)
 
     // 3. Subtle 3D tabletop bevel (top specular + bottom shadow)
     if (corners.size == 6) {
@@ -1115,11 +1475,15 @@ private fun DrawScope.drawTerrainHex(
         )
     }
 
-    // 4. Warm parchment/gilded hex seam frame
+    // 4. Warm parchment/gilded hex seam frame (gold trim on Gold River hexes!)
     drawPath(
         path = hexPath,
-        color = CatanPalette.SandCoastBorder.copy(alpha = 0.88f),
-        style = Stroke(width = scale * 0.052f, join = StrokeJoin.Round),
+        color = if (hex.terrain == CatanTerrain.GOLD_RIVER) {
+            CatanPalette.GoldRiverShimmer.copy(alpha = 0.92f)
+        } else {
+            CatanPalette.SandCoastBorder.copy(alpha = 0.88f)
+        },
+        style = Stroke(width = scale * (if (hex.terrain == CatanTerrain.GOLD_RIVER) 0.065f else 0.052f), join = StrokeJoin.Round),
     )
 
     // 5. Rolled harvest golden glow halo
@@ -1139,12 +1503,12 @@ private fun DrawScope.drawTerrainHex(
     if (isLegalRobberTarget) {
         drawPath(
             path = hexPath,
-            color = CatanPalette.RobberGlow.copy(alpha = 0.24f * pulse),
+            color = (if (isPinnedHex) CatanPalette.PinConfirmBrass else CatanPalette.RobberGlow).copy(alpha = 0.26f * pulse),
         )
         drawPath(
             path = hexPath,
-            color = CatanPalette.RobberGlow.copy(alpha = 0.90f),
-            style = Stroke(width = scale * 0.065f, join = StrokeJoin.Round),
+            color = (if (isPinnedHex) CatanPalette.PinConfirmBrass else CatanPalette.RobberGlow).copy(alpha = 0.92f),
+            style = Stroke(width = scale * 0.068f, join = StrokeJoin.Round),
         )
     }
 
@@ -1153,13 +1517,11 @@ private fun DrawScope.drawTerrainHex(
     if (token != null) {
         val chitR = scale * 0.35f
         val isHot = token == 6 || token == 8
-        // Coin drop shadow
         drawCircle(
             color = CatanPalette.HexInnerShadow.copy(alpha = 0.52f),
             radius = chitR * 1.11f,
             center = Offset(center.x, center.y + scale * 0.04f),
         )
-        // Parchment face with subtle warm gradient
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(CatanPalette.HarborSailIvory, CatanPalette.ChitParchment),
@@ -1183,16 +1545,10 @@ private fun DrawScope.drawTerrainHex(
         )
         val inkColor = if (isHot) CatanPalette.ChitHotRed else CatanPalette.ChitInk
         drawIntoCanvas { canvas ->
-            val paint = Paint().apply {
-                isAntiAlias = true
-                color = inkColor.toArgb()
-                textAlign = Paint.Align.CENTER
-                textSize = scale * (if (isHot) 0.35f else 0.31f)
-                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            }
-            canvas.nativeCanvas.drawText(token.toString(), center.x, center.y + scale * 0.07f, paint)
+            paints.chitPaint.color = inkColor.toArgb()
+            paints.chitPaint.textSize = scale * (if (isHot) 0.35f else 0.31f)
+            canvas.nativeCanvas.drawText(token.toString(), center.x, center.y + scale * 0.07f, paints.chitPaint)
         }
-        // Probability pips under number
         val pips = CatanBoardTopology.pipWeight(token)
         val pipR = scale * 0.029f
         val spacing = scale * 0.086f
@@ -1209,6 +1565,7 @@ private fun DrawScope.drawBiomeIllustration(
     center: Offset,
     scale: Float,
     detail: Color,
+    pulse: Float,
 ) {
     when (terrain) {
         CatanTerrain.FOREST -> {
@@ -1222,7 +1579,6 @@ private fun DrawScope.drawBiomeIllustration(
             offsets.forEach { rel ->
                 val cx = center.x + rel.x * scale
                 val cy = center.y + rel.y * scale
-                // Tiny wood trunk
                 drawLine(
                     color = CatanPalette.WoodTrunk.copy(alpha = 0.72f),
                     start = Offset(cx, cy + scale * 0.05f),
@@ -1230,7 +1586,6 @@ private fun DrawScope.drawBiomeIllustration(
                     strokeWidth = scale * 0.045f,
                     cap = StrokeCap.Round,
                 )
-                // Lower canopy tier
                 val lower = Path().apply {
                     moveTo(cx, cy - scale * 0.12f)
                     lineTo(cx - scale * 0.15f, cy + scale * 0.11f)
@@ -1238,7 +1593,6 @@ private fun DrawScope.drawBiomeIllustration(
                     close()
                 }
                 drawPath(lower, color = detail.copy(alpha = 0.75f))
-                // Upper sunlit crown tier
                 val upper = Path().apply {
                     moveTo(cx, cy - scale * 0.23f)
                     lineTo(cx - scale * 0.11f, cy - scale * 0.01f)
@@ -1260,7 +1614,6 @@ private fun DrawScope.drawBiomeIllustration(
                     close()
                 }
                 drawPath(peak, color = CatanPalette.BrassFrameOuter.copy(alpha = 0.40f))
-                // Shaded right facet
                 val shadowFacet = Path().apply {
                     moveTo(cx, cy - scale * 0.26f)
                     lineTo(cx + scale * 0.24f, cy + scale * 0.18f)
@@ -1268,7 +1621,6 @@ private fun DrawScope.drawBiomeIllustration(
                     close()
                 }
                 drawPath(shadowFacet, color = CatanPalette.HexInnerShadow.copy(alpha = 0.22f))
-                // Bright snowcap
                 val snow = Path().apply {
                     moveTo(cx, cy - scale * 0.26f)
                     lineTo(cx - scale * 0.10f, cy - scale * 0.06f)
@@ -1289,7 +1641,6 @@ private fun DrawScope.drawBiomeIllustration(
                     cap = StrokeCap.Round,
                 )
             }
-            // Golden wheat stalk accents on sides
             for (side in listOf(-0.46f, 0.46f)) {
                 val sx = center.x + side * scale
                 drawLine(
@@ -1341,6 +1692,52 @@ private fun DrawScope.drawBiomeIllustration(
             }
             drawPath(dune1, color = detail.copy(alpha = 0.55f), style = Stroke(width = scale * 0.055f, cap = StrokeCap.Round))
             drawPath(dune2, color = detail.copy(alpha = 0.42f), style = Stroke(width = scale * 0.042f, cap = StrokeCap.Round))
+        }
+        CatanTerrain.GOLD_RIVER -> {
+            // Winding azure river stream cutting diagonally through golden riverbanks
+            val riverPath = Path().apply {
+                moveTo(center.x - scale * 0.56f, center.y - scale * 0.36f)
+                quadraticTo(center.x - scale * 0.14f, center.y - scale * 0.08f, center.x + scale * 0.02f, center.y + scale * 0.02f)
+                quadraticTo(center.x + scale * 0.22f, center.y + scale * 0.14f, center.x + scale * 0.54f, center.y + scale * 0.42f)
+            }
+            drawPath(
+                path = riverPath,
+                color = detail.copy(alpha = 0.85f),
+                style = Stroke(width = scale * 0.19f, cap = StrokeCap.Round),
+            )
+            drawPath(
+                path = riverPath,
+                color = CatanPalette.OceanWaveGlint.copy(alpha = 0.55f),
+                style = Stroke(width = scale * 0.065f, cap = StrokeCap.Round),
+            )
+            // Shimmering alluvial gold nuggets nestled along both riverbanks
+            val nuggets = listOf(
+                Offset(-0.42f, 0.24f),
+                Offset(0.42f, -0.26f),
+                Offset(-0.18f, -0.48f),
+                Offset(0.16f, 0.48f),
+                Offset(-0.48f, -0.06f),
+                Offset(0.48f, 0.08f),
+            )
+            nuggets.forEachIndexed { i, rel ->
+                val p = Offset(center.x + rel.x * scale, center.y + rel.y * scale)
+                val glint = if (i % 2 == 0) pulse else (1.42f - pulse).coerceIn(0.4f, 1f)
+                drawCircle(
+                    color = CatanPalette.GoldRiverShimmer.copy(alpha = 0.32f * glint),
+                    radius = scale * 0.13f,
+                    center = p,
+                )
+                drawCircle(
+                    color = CatanPalette.GoldRiverShimmer.copy(alpha = 0.92f),
+                    radius = scale * 0.062f,
+                    center = p,
+                )
+                drawCircle(
+                    color = CatanPalette.HarborSailIvory.copy(alpha = 0.78f * glint),
+                    radius = scale * 0.025f,
+                    center = Offset(p.x - scale * 0.018f, p.y - scale * 0.018f),
+                )
+            }
         }
     }
 }
@@ -1407,7 +1804,6 @@ private fun DrawScope.drawCityPiece(
     )
     drawPath(citadel, color = fill)
     drawPath(citadel, color = border, style = Stroke(width = scale * 0.052f, join = StrokeJoin.Round))
-    // Golden spire finial
     drawCircle(
         color = CatanPalette.CompassGold,
         radius = scale * 0.062f,

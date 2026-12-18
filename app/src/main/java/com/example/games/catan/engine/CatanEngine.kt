@@ -17,6 +17,7 @@ import com.example.games.catan.model.CatanPhase
 import com.example.games.catan.model.CatanPlayerState
 import com.example.games.catan.model.CatanResource
 import com.example.games.catan.model.CatanRulesConfig
+import com.example.games.catan.model.CatanSetupUndoPoint
 import com.example.games.catan.model.CatanTerrain
 import com.example.games.catan.model.CatanTradeOffer
 import com.example.games.catan.model.CatanTradeResponseStatus
@@ -42,12 +43,37 @@ data class CatanMaritimeOfferInfo(
     val isInlandBank: Boolean get() = rate >= 4 || sourceHarbor == null
 }
 
+data class CatanVertexPipInfo(
+    val vertexId: Int,
+    val totalPips: Int,
+    val distinctResourceCount: Int,
+    val hasGoldRiver: Boolean,
+    val harborType: CatanHarborType?,
+)
+
+data class CatanRollYieldEntry(
+    val rollNumber: Int,
+    val pips: Int,
+    val resources: Map<CatanResource, Int>,
+    val goldPicks: Int,
+    val blockedByRobber: Boolean,
+)
+
+data class CatanProductionForecast(
+    val playerId: String,
+    val byRoll: List<CatanRollYieldEntry>,
+    val expectedPerRoll: Map<CatanResource, Float>,
+    val expectedGoldPerRoll: Float,
+    val totalPips: Int,
+)
+
 /**
- * Pure deterministic Catan Classic rules engine (3–4 players, standard 19-hex island).
+ * Pure deterministic Catan Classic rules engine (3–4P classic 19-hex & 5–6P extended 30-hex island).
  */
 object CatanEngine {
 
     const val BANK_MAX_PER_RESOURCE = 19
+    const val EXTENDED_BANK_MAX_PER_RESOURCE = 24
     private const val MAX_LOG_ENTRIES = 60
 
     fun createMatch(
@@ -56,7 +82,8 @@ object CatanEngine {
         matchId: String = "catan_${System.currentTimeMillis()}",
         seed: Long = System.currentTimeMillis(),
     ): CatanGameState {
-        require(seats.size in 3..4) { "Catan Classic requires 3 to 4 players." }
+        require(seats.size in 3..6) { "Catan Classic requires 3 to 6 players." }
+        val extended5To6 = seats.size >= 5
         val normalizedRules = rules.copy(
             targetVictoryPoints = rules.targetVictoryPoints.coerceIn(8, 14),
         )
@@ -68,27 +95,36 @@ object CatanEngine {
         )
 
         val rng = Random(seed)
-        val (hexes, harbors) = CatanBoardTopology.generateBoard(normalizedRules.boardPreset, rng)
-        val desertHexId = hexes.firstOrNull { it.terrain == CatanTerrain.DESERT }?.hexId ?: 9
-        val devDeck = buildClassicDevDeck(rng)
+        val (hexes, harbors) = CatanBoardTopology.generateBoard(
+            preset = normalizedRules.boardPreset,
+            random = rng,
+            extended5To6 = extended5To6,
+            goldHexesEnabled = normalizedRules.goldHexesEnabled,
+        )
+        val desertHexId = hexes.firstOrNull { it.terrain == CatanTerrain.DESERT }?.hexId ?: (hexes.size / 2)
+        val devDeck = buildDevDeck(rng, extended5To6)
 
         val players = dedupedSeats.mapIndexed { idx, seat ->
             CatanPlayerState(
                 id = seat.id,
                 name = seat.name,
                 avatarId = seat.avatarId.coerceIn(0, 29),
-                colorIndex = seat.colorIndex.coerceIn(0, 3).let { if (seats.map { s -> s.colorIndex }.distinct().size == seats.size) it else idx },
+                colorIndex = seat.colorIndex.coerceIn(0, 5).let {
+                    if (seats.map { s -> s.colorIndex }.distinct().size == seats.size) it else idx
+                },
                 isBot = seat.isBot,
             )
         }
 
         val firstName = players.first().name
+        val islandLabelEn = if (extended5To6) "Extended 30-hex island charted!" else "Island charted!"
+        val islandLabelFa = if (extended5To6) "جزیره بزرگ ۳۰خانه‌ای نقشه‌برداری شد!" else "جزیره نقشه‌برداری شد!"
         val initLog = listOf(
             CatanLogEntry(
                 seq = 1,
                 turn = 1,
-                messageEn = "Island charted! $firstName places the first settlement.",
-                messageFa = "جزیره نقشه‌برداری شد! $firstName اولین آبادی را بنا می‌کند.",
+                messageEn = "$islandLabelEn $firstName places the first settlement.",
+                messageFa = "$islandLabelFa $firstName اولین آبادی را بنا می‌کند.",
             ),
         )
 
@@ -109,13 +145,21 @@ object CatanEngine {
         )
     }
 
-    private fun buildClassicDevDeck(random: Random): List<CatanDevCardType> {
+    private fun buildDevDeck(random: Random, extended5To6: Boolean): List<CatanDevCardType> {
         val deck = mutableListOf<CatanDevCardType>()
-        repeat(14) { deck.add(CatanDevCardType.KNIGHT) }
-        repeat(5) { deck.add(CatanDevCardType.VICTORY_POINT) }
-        repeat(2) { deck.add(CatanDevCardType.ROAD_BUILDING) }
-        repeat(2) { deck.add(CatanDevCardType.YEAR_OF_PLENTY) }
-        repeat(2) { deck.add(CatanDevCardType.MONOPOLY) }
+        if (extended5To6) {
+            repeat(20) { deck.add(CatanDevCardType.KNIGHT) }
+            repeat(5) { deck.add(CatanDevCardType.VICTORY_POINT) }
+            repeat(3) { deck.add(CatanDevCardType.ROAD_BUILDING) }
+            repeat(3) { deck.add(CatanDevCardType.YEAR_OF_PLENTY) }
+            repeat(3) { deck.add(CatanDevCardType.MONOPOLY) }
+        } else {
+            repeat(14) { deck.add(CatanDevCardType.KNIGHT) }
+            repeat(5) { deck.add(CatanDevCardType.VICTORY_POINT) }
+            repeat(2) { deck.add(CatanDevCardType.ROAD_BUILDING) }
+            repeat(2) { deck.add(CatanDevCardType.YEAR_OF_PLENTY) }
+            repeat(2) { deck.add(CatanDevCardType.MONOPOLY) }
+        }
         return deck.shuffled(random)
     }
 
@@ -124,7 +168,8 @@ object CatanEngine {
     // -------------------------------------------------------------------------
 
     fun legalSetupSettlementVertices(state: CatanGameState): Set<Int> {
-        return CatanBoardTopology.vertexSpecs
+        val graph = CatanBoardTopology.forState(state)
+        return graph.vertexSpecs
             .asSequence()
             .filter { v ->
                 v.vertexId !in state.buildings &&
@@ -136,7 +181,8 @@ object CatanEngine {
 
     fun legalSetupRoadEdges(state: CatanGameState): Set<Int> {
         val anchor = state.lastSetupSettlementVertexId ?: return emptySet()
-        return CatanBoardTopology.vertexSpecs[anchor].incidentEdgeIds
+        val graph = CatanBoardTopology.forState(state)
+        return graph.vertexSpecs[anchor].incidentEdgeIds
             .filter { it !in state.roads }
             .toSet()
     }
@@ -144,23 +190,29 @@ object CatanEngine {
     fun legalRoadEdges(state: CatanGameState, playerId: String): Set<Int> {
         val player = state.playerById(playerId) ?: return emptySet()
         if (player.roadsRemaining <= 0) return emptySet()
-        return CatanBoardTopology.edgeSpecs
+        val graph = CatanBoardTopology.forState(state)
+        return graph.edgeSpecs
             .asSequence()
             .filter { edge ->
-                edge.edgeId !in state.roads && isEdgeConnectedToNetwork(state, playerId, edge.edgeId)
+                edge.edgeId !in state.roads && isEdgeConnectedToNetwork(state, playerId, edge.edgeId, graph)
             }
             .map { it.edgeId }
             .toSet()
     }
 
-    private fun isEdgeConnectedToNetwork(state: CatanGameState, playerId: String, edgeId: Int): Boolean {
-        val edge = CatanBoardTopology.edgeSpecs[edgeId]
+    private fun isEdgeConnectedToNetwork(
+        state: CatanGameState,
+        playerId: String,
+        edgeId: Int,
+        graph: CatanTopologyGraph = CatanBoardTopology.forState(state),
+    ): Boolean {
+        val edge = graph.edgeSpecs[edgeId]
         return listOf(edge.vertexA, edge.vertexB).any { vid ->
             val building = state.buildings[vid]
             if (building != null) {
                 building.ownerId == playerId
             } else {
-                CatanBoardTopology.vertexSpecs[vid].incidentEdgeIds.any { incEdge ->
+                graph.vertexSpecs[vid].incidentEdgeIds.any { incEdge ->
                     incEdge != edgeId && state.roads[incEdge]?.ownerId == playerId
                 }
             }
@@ -170,7 +222,8 @@ object CatanEngine {
     fun legalSettlementVertices(state: CatanGameState, playerId: String): Set<Int> {
         val player = state.playerById(playerId) ?: return emptySet()
         if (player.settlementsRemaining <= 0) return emptySet()
-        return CatanBoardTopology.vertexSpecs
+        val graph = CatanBoardTopology.forState(state)
+        return graph.vertexSpecs
             .asSequence()
             .filter { v ->
                 v.vertexId !in state.buildings &&
@@ -210,7 +263,8 @@ object CatanEngine {
     }
 
     private fun adjacentOpponentIds(state: CatanGameState, hexId: Int, actorId: String): List<String> {
-        val vIds = CatanBoardTopology.hexSpecs[hexId].vertexIds
+        val graph = CatanBoardTopology.forState(state)
+        val vIds = graph.hexSpecs[hexId].vertexIds
         return vIds.mapNotNull { state.buildings[it]?.ownerId }
             .filter { it != actorId }
             .distinct()
@@ -278,9 +332,109 @@ object CatanEngine {
         }
     }
 
+    fun bankMaxPerResource(state: CatanGameState): Int =
+        if (state.players.size >= 5) EXTENDED_BANK_MAX_PER_RESOURCE else BANK_MAX_PER_RESOURCE
+
     fun bankRemaining(state: CatanGameState, resource: CatanResource): Int {
         val held = state.players.sumOf { it.resourceCount(resource) }
-        return (BANK_MAX_PER_RESOURCE - held).coerceAtLeast(0)
+        return (bankMaxPerResource(state) - held).coerceAtLeast(0)
+    }
+
+    /** Harbor Master points: settlement on any harbor vertex = 1 pt, city = 2 pts. */
+    fun harborMasterPointsForPlayer(state: CatanGameState, playerId: String): Int {
+        val harborVertices = state.harbors.flatMap { listOf(it.vertexA, it.vertexB) }.toSet()
+        return state.buildings.values
+            .filter { it.ownerId == playerId && it.vertexId in harborVertices }
+            .sumOf { if (it.kind == CatanBuildingKind.CITY) 2 else 1 }
+    }
+
+    /** Computes setup pip score, resource diversity, Gold River adjacency, and harbor badge for a vertex. */
+    fun computeVertexPipInfo(state: CatanGameState, vertexId: Int): CatanVertexPipInfo {
+        val graph = CatanBoardTopology.forState(state)
+        val spec = graph.vertexSpecs.getOrNull(vertexId)
+            ?: return CatanVertexPipInfo(vertexId, 0, 0, false, null)
+        var pips = 0
+        var hasGold = false
+        val resources = mutableSetOf<CatanResource>()
+        for (hid in spec.adjacentHexIds) {
+            val hex = state.hexes.getOrNull(hid) ?: continue
+            pips += CatanBoardTopology.pipWeight(hex.numberToken)
+            if (hex.terrain == CatanTerrain.GOLD_RIVER) {
+                hasGold = true
+            } else {
+                hex.terrain.produces()?.let { resources.add(it) }
+            }
+        }
+        val harbor = state.harbors.firstOrNull { it.vertexA == vertexId || it.vertexB == vertexId }?.type
+        return CatanVertexPipInfo(
+            vertexId = vertexId,
+            totalPips = pips,
+            distinctResourceCount = resources.size + if (hasGold) 1 else 0,
+            hasGoldRiver = hasGold,
+            harborType = harbor,
+        )
+    }
+
+    /** Computes per-roll (2..12) expected resource yields and total pip odds for a player's empire. */
+    fun computeProductionForecast(state: CatanGameState, playerId: String): CatanProductionForecast {
+        val graph = CatanBoardTopology.forState(state)
+        val entries = mutableListOf<CatanRollYieldEntry>()
+        val expectedMap = CatanResource.entries.associateWith { 0f }.toMutableMap()
+        var expectedGold = 0f
+        var totalPips = 0
+
+        for (roll in 2..12) {
+            if (roll == 7) continue
+            val pips = CatanBoardTopology.pipWeight(roll)
+            val prob = pips / 36f
+            val resGains = mutableMapOf<CatanResource, Int>()
+            var goldPicks = 0
+            var blocked = false
+
+            for (hex in state.hexes) {
+                if (hex.numberToken != roll) continue
+                val spec = graph.hexSpecs.getOrNull(hex.hexId) ?: continue
+                var myYieldOnHex = 0
+                for (vid in spec.vertexIds) {
+                    val b = state.buildings[vid] ?: continue
+                    if (b.ownerId == playerId) {
+                        myYieldOnHex += if (b.kind == CatanBuildingKind.CITY) 2 else 1
+                    }
+                }
+                if (myYieldOnHex <= 0) continue
+                if (hex.hexId == state.robberHexId) {
+                    blocked = true
+                    continue
+                }
+                if (hex.terrain == CatanTerrain.GOLD_RIVER) {
+                    goldPicks += myYieldOnHex
+                    expectedGold += myYieldOnHex * prob
+                    totalPips += pips * myYieldOnHex
+                } else {
+                    val res = hex.terrain.produces() ?: continue
+                    resGains[res] = (resGains[res] ?: 0) + myYieldOnHex
+                    expectedMap[res] = (expectedMap[res] ?: 0f) + myYieldOnHex * prob
+                    totalPips += pips * myYieldOnHex
+                }
+            }
+
+            entries.add(
+                CatanRollYieldEntry(
+                    rollNumber = roll,
+                    pips = pips,
+                    resources = resGains,
+                    goldPicks = goldPicks,
+                    blockedByRobber = blocked,
+                ),
+            )
+        }
+        return CatanProductionForecast(
+            playerId = playerId,
+            byRoll = entries,
+            expectedPerRoll = expectedMap,
+            expectedGoldPerRoll = expectedGold,
+            totalPips = totalPips,
+        )
     }
 
     fun canPlayDevCardType(state: CatanGameState, playerId: String, type: CatanDevCardType): Boolean {
@@ -310,7 +464,9 @@ object CatanEngine {
         return when (action) {
             is CatanAction.PlaceSetupSettlement -> handleSetupSettlement(state, action)
             is CatanAction.PlaceSetupRoad -> handleSetupRoad(state, action)
+            is CatanAction.UndoSetupSettlement -> handleUndoSetupSettlement(state, action)
             is CatanAction.RollDice -> handleRollDice(state, action)
+            is CatanAction.ClaimGoldResources -> handleClaimGoldResources(state, action)
             is CatanAction.DiscardResources -> handleDiscardResources(state, action)
             is CatanAction.MoveRobber -> handleMoveRobber(state, action)
             is CatanAction.StealFromPlayer -> handleStealFromPlayer(state, action)
@@ -326,6 +482,7 @@ object CatanEngine {
             is CatanAction.ProposeTrade -> handleProposeTrade(state, action)
             is CatanAction.RespondTrade -> handleRespondTrade(state, action)
             is CatanAction.FinalizeTrade -> handleFinalizeTrade(state, action)
+            is CatanAction.CounterTrade -> handleCounterTrade(state, action)
             is CatanAction.CancelTrade -> handleCancelTrade(state, action)
             is CatanAction.EndTurn -> handleEndTurn(state, action)
         }
@@ -345,6 +502,7 @@ object CatanEngine {
             return Result.failure(IllegalArgumentException("Invalid or too-close settlement vertex."))
         }
 
+        val graph = CatanBoardTopology.forState(state)
         val player = state.activePlayer
         val nextBuildings = state.buildings + (
             action.vertexId to CatanVertexBuilding(action.vertexId, player.id, CatanBuildingKind.SETTLEMENT)
@@ -353,12 +511,24 @@ object CatanEngine {
         var updatedPlayer = player.copy(settlementsRemaining = (player.settlementsRemaining - 1).coerceAtLeast(0))
         val gained = mutableMapOf<CatanResource, Int>()
         if (state.phase == CatanPhase.SETUP_SETTLEMENT_2) {
-            val adjHexIds = CatanBoardTopology.vertexSpecs[action.vertexId].adjacentHexIds
+            val adjHexIds = graph.vertexSpecs[action.vertexId].adjacentHexIds
+            var goldBonus = 0
             for (hid in adjHexIds) {
-                val res = state.hexes[hid].terrain.produces()
-                if (res != null) {
-                    gained[res] = (gained[res] ?: 0) + 1
+                val hex = state.hexes[hid]
+                if (hex.terrain == CatanTerrain.GOLD_RIVER) {
+                    goldBonus++
+                } else {
+                    val res = hex.terrain.produces()
+                    if (res != null) {
+                        gained[res] = (gained[res] ?: 0) + 1
+                    }
                 }
+            }
+            // Gold River adjacent on 2nd setup settlement grants 1 bonus of the scarcest missing resource
+            repeat(goldBonus) {
+                val bestGoldRes = CatanResource.entries.minByOrNull { (gained[it] ?: 0) + updatedPlayer.resourceCount(it) }
+                    ?: CatanResource.LUMBER
+                gained[bestGoldRes] = (gained[bestGoldRes] ?: 0) + 1
             }
             if (gained.isNotEmpty()) {
                 updatedPlayer = addResources(updatedPlayer, gained)
@@ -371,12 +541,22 @@ object CatanEngine {
             CatanPhase.SETUP_ROAD_2
         }
 
-        val nextState = state.copy(
-            players = replacePlayer(state.players, updatedPlayer),
-            buildings = nextBuildings,
-            phase = nextPhase,
-            lastSetupSettlementVertexId = action.vertexId,
-            revision = state.revision + 1,
+        val undoSnapshot = CatanSetupUndoPoint(
+            actorId = player.id,
+            vertexId = action.vertexId,
+            restorePhase = state.phase,
+            gainedResources = gained.toMap(),
+        )
+
+        val nextState = recomputeHarborMaster(
+            state.copy(
+                players = replacePlayer(state.players, updatedPlayer),
+                buildings = nextBuildings,
+                phase = nextPhase,
+                lastSetupSettlementVertexId = action.vertexId,
+                lastSetupSnapshot = undoSnapshot,
+                revision = state.revision + 1,
+            ),
         ).appendLog(
             en = if (gained.isEmpty()) "${player.name} founded a settlement."
             else "${player.name} founded a second settlement (+${gained.values.sum()} starting resources).",
@@ -384,6 +564,43 @@ object CatanEngine {
             else "${player.name} دومین آبادی را بنا کرد (+${gained.values.sum()} منبع آغازین).",
         )
         return Result.success(nextState)
+    }
+
+    private fun handleUndoSetupSettlement(
+        state: CatanGameState,
+        action: CatanAction.UndoSetupSettlement,
+    ): Result<CatanGameState> {
+        if (state.phase != CatanPhase.SETUP_ROAD_1 && state.phase != CatanPhase.SETUP_ROAD_2) {
+            return Result.failure(IllegalStateException("Undo is only available right after placing a setup settlement."))
+        }
+        val snap = state.lastSetupSnapshot
+            ?: return Result.failure(IllegalStateException("No setup placement available to undo."))
+        if (state.activePlayer.id != action.actorId || snap.actorId != action.actorId) {
+            return Result.failure(IllegalStateException("Not active player's setup placement."))
+        }
+        val player = state.activePlayer
+        val refundedResources = if (snap.gainedResources.isNotEmpty()) {
+            spendResources(player, snap.gainedResources)
+        } else {
+            player
+        }
+        val restoredPlayer = refundedResources.copy(
+            settlementsRemaining = (refundedResources.settlementsRemaining + 1).coerceAtMost(5),
+        )
+        val restoredState = recomputeHarborMaster(
+            state.copy(
+                players = replacePlayer(state.players, restoredPlayer),
+                buildings = state.buildings - snap.vertexId,
+                phase = snap.restorePhase,
+                lastSetupSettlementVertexId = null,
+                lastSetupSnapshot = null,
+                revision = state.revision + 1,
+            ),
+        ).appendLog(
+            en = "${player.name} undid their settlement placement.",
+            fa = "${player.name} جایگذاری آبادی را بازگرداند.",
+        )
+        return Result.success(restoredState)
     }
 
     private fun handleSetupRoad(
@@ -428,6 +645,7 @@ object CatanEngine {
             phase = nextPhase,
             activePlayerIndex = nextPlayerIdx,
             lastSetupSettlementVertexId = null,
+            lastSetupSnapshot = null,
             revision = state.revision + 1,
         ).appendLog(
             en = if (nextPhase == CatanPhase.PRE_ROLL) {
@@ -462,6 +680,9 @@ object CatanEngine {
         val nextSeed = rng.nextLong()
         val roller = state.activePlayer
 
+        val nextHistory = state.diceRollHistory + total
+        val graph = CatanBoardTopology.forState(state)
+
         if (total == 7) {
             val discarders = state.players
                 .filter { it.totalResourceCount() > 7 }
@@ -470,7 +691,9 @@ object CatanEngine {
             val nextState = state.copy(
                 phase = nextPhase,
                 lastDice = dieA to dieB,
+                diceRollHistory = nextHistory,
                 pendingDiscardPlayerIds = discarders,
+                pendingGoldPicks = emptyMap(),
                 returnToPreRollAfterRobber = false,
                 lastHarvest = CatanHarvestEvent(
                     seq = (state.lastHarvest?.seq ?: 0) + 1,
@@ -487,13 +710,22 @@ object CatanEngine {
             return Result.success(nextState)
         }
 
-        // Harvest resources from all non-robber hexes matching total
+        // Harvest resources from all non-robber hexes matching total (including Gold River hexes!)
         val producingHexes = state.hexes.filter { it.numberToken == total && it.hexId != state.robberHexId }
         val owedByResource = mutableMapOf<CatanResource, MutableMap<String, Int>>()
+        val goldOwedByPlayer = mutableMapOf<String, Int>()
 
         for (hex in producingHexes) {
+            val vIds = graph.hexSpecs[hex.hexId].vertexIds
+            if (hex.terrain == CatanTerrain.GOLD_RIVER) {
+                for (vid in vIds) {
+                    val building = state.buildings[vid] ?: continue
+                    val yieldAmount = if (building.kind == CatanBuildingKind.CITY) 2 else 1
+                    goldOwedByPlayer[building.ownerId] = (goldOwedByPlayer[building.ownerId] ?: 0) + yieldAmount
+                }
+                continue
+            }
             val res = hex.terrain.produces() ?: continue
-            val vIds = CatanBoardTopology.hexSpecs[hex.hexId].vertexIds
             for (vid in vIds) {
                 val building = state.buildings[vid] ?: continue
                 val yieldAmount = if (building.kind == CatanBuildingKind.CITY) 2 else 1
@@ -512,10 +744,28 @@ object CatanEngine {
                     pMap[res] = (pMap[res] ?: 0) + amt
                 }
             } else if (playerMap.size == 1 && available > 0) {
-                // Official rule: if only 1 player is owed a scarce resource, they receive whatever remains
                 val (pid, _) = playerMap.entries.first()
                 val pMap = gainsByPlayer.getOrPut(pid) { mutableMapOf() }
                 pMap[res] = (pMap[res] ?: 0) + available
+            }
+        }
+
+        // Bots claim their Gold River picks immediately; human players get the interactive Gold Harvest picker!
+        val pendingHumanGoldPicks = mutableMapOf<String, Int>()
+        for ((pid, goldCount) in goldOwedByPlayer) {
+            val p = state.playerById(pid) ?: continue
+            if (p.effectiveBot()) {
+                val pMap = gainsByPlayer.getOrPut(pid) { mutableMapOf() }
+                repeat(goldCount) {
+                    val bestRes = CatanResource.entries
+                        .filter { bankRemaining(state, it) > (gainsByPlayer.values.sumOf { m -> m[it] ?: 0 }) }
+                        .minByOrNull { p.resourceCount(it) + (pMap[it] ?: 0) }
+                    if (bestRes != null) {
+                        pMap[bestRes] = (pMap[bestRes] ?: 0) + 1
+                    }
+                }
+            } else {
+                pendingHumanGoldPicks[pid] = goldCount
             }
         }
 
@@ -529,10 +779,13 @@ object CatanEngine {
         }
 
         val totalCardsGiven = gainsByPlayer.values.sumOf { it.values.sum() }
+        val nextPhase = if (pendingHumanGoldPicks.isNotEmpty()) CatanPhase.GOLD_HARVEST_CHOICE else CatanPhase.MAIN_TURN
         val nextState = state.copy(
             players = updatedPlayers,
-            phase = CatanPhase.MAIN_TURN,
+            phase = nextPhase,
             lastDice = dieA to dieB,
+            diceRollHistory = nextHistory,
+            pendingGoldPicks = pendingHumanGoldPicks,
             lastHarvest = CatanHarvestEvent(
                 seq = (state.lastHarvest?.seq ?: 0) + 1,
                 diceTotal = total,
@@ -542,10 +795,47 @@ object CatanEngine {
             rngSeed = nextSeed,
             revision = state.revision + 1,
         ).appendLog(
-            en = if (totalCardsGiven > 0) "${roller.name} rolled $total ($dieA+$dieB) · $totalCardsGiven resources harvested."
-            else "${roller.name} rolled $total ($dieA+$dieB) · No harvest.",
-            fa = if (totalCardsGiven > 0) "${roller.name} عدد $total آورد ($dieA+$dieB) · $totalCardsGiven منبع برداشت شد."
-            else "${roller.name} عدد $total آورد ($dieA+$dieB) · برداشتی نبود.",
+            en = when {
+                pendingHumanGoldPicks.isNotEmpty() -> "${roller.name} rolled $total ($dieA+$dieB) · Gold River glistens! Choose bonus resources."
+                totalCardsGiven > 0 -> "${roller.name} rolled $total ($dieA+$dieB) · $totalCardsGiven resources harvested."
+                else -> "${roller.name} rolled $total ($dieA+$dieB) · No harvest."
+            },
+            fa = when {
+                pendingHumanGoldPicks.isNotEmpty() -> "${roller.name} عدد $total آورد ($dieA+$dieB) · رود طلا درخشید! منابع دلخواه را برگزینید."
+                totalCardsGiven > 0 -> "${roller.name} عدد $total آورد ($dieA+$dieB) · $totalCardsGiven منبع برداشت شد."
+                else -> "${roller.name} عدد $total آورد ($dieA+$dieB) · برداشتی نبود."
+            },
+        )
+        return Result.success(nextState)
+    }
+
+    private fun handleClaimGoldResources(
+        state: CatanGameState,
+        action: CatanAction.ClaimGoldResources,
+    ): Result<CatanGameState> {
+        if (state.phase != CatanPhase.GOLD_HARVEST_CHOICE) {
+            return Result.failure(IllegalStateException("Not in Gold River harvest phase."))
+        }
+        val owed = state.pendingGoldPicks[action.actorId]
+            ?: return Result.failure(IllegalStateException("Player has no pending Gold River picks."))
+        val player = state.playerById(action.actorId)
+            ?: return Result.failure(IllegalArgumentException("Unknown player."))
+        val chosen = action.chosen.filterValues { it > 0 }
+        if (chosen.values.sum() != owed) {
+            return Result.failure(IllegalArgumentException("Must choose exactly $owed resource(s)."))
+        }
+        val granted = chosen.mapValues { (res, amt) -> amt.coerceAtMost(bankRemaining(state, res)) }
+        val updatedPlayer = addResources(player, granted, countHarvest = true)
+        val remaining = state.pendingGoldPicks - action.actorId
+        val nextPhase = if (remaining.isEmpty()) CatanPhase.MAIN_TURN else CatanPhase.GOLD_HARVEST_CHOICE
+        val nextState = state.copy(
+            players = replacePlayer(state.players, updatedPlayer),
+            pendingGoldPicks = remaining,
+            phase = nextPhase,
+            revision = state.revision + 1,
+        ).appendLog(
+            en = "${player.name} panned ${granted.values.sum()} resource(s) from the Gold River!",
+            fa = "${player.name} تعداد ${granted.values.sum()} منبع از رود طلا برداشت کرد!",
         )
         return Result.success(nextState)
     }
@@ -763,13 +1053,15 @@ object CatanEngine {
             action.vertexId to CatanVertexBuilding(action.vertexId, player.id, CatanBuildingKind.SETTLEMENT)
         )
 
-        // Placing a settlement can break an opponent's Longest Road!
-        val withAward = recomputeLongestRoad(
-            state.copy(
-                players = replacePlayer(state.players, updatedPlayer),
-                buildings = nextBuildings,
-                activeTrade = null,
-                revision = state.revision + 1,
+        // Placing a settlement can break an opponent's Longest Road & award Harbor Master!
+        val withAward = recomputeHarborMaster(
+            recomputeLongestRoad(
+                state.copy(
+                    players = replacePlayer(state.players, updatedPlayer),
+                    buildings = nextBuildings,
+                    activeTrade = null,
+                    revision = state.revision + 1,
+                ),
             ),
         ).appendLog(
             en = "${player.name} founded a new settlement (+1 VP).",
@@ -804,11 +1096,13 @@ object CatanEngine {
             action.vertexId to CatanVertexBuilding(action.vertexId, player.id, CatanBuildingKind.CITY)
         )
 
-        val nextState = state.copy(
-            players = replacePlayer(state.players, updatedPlayer),
-            buildings = nextBuildings,
-            activeTrade = null,
-            revision = state.revision + 1,
+        val nextState = recomputeHarborMaster(
+            state.copy(
+                players = replacePlayer(state.players, updatedPlayer),
+                buildings = nextBuildings,
+                activeTrade = null,
+                revision = state.revision + 1,
+            ),
         ).appendLog(
             en = "${player.name} upgraded a settlement into a grand City (+2 VP total).",
             fa = "${player.name} آبادی خود را به شهر ارتقا داد (+۲ امتیاز).",
@@ -1242,13 +1536,58 @@ object CatanEngine {
         )
     }
 
+    private fun handleCounterTrade(
+        state: CatanGameState,
+        action: CatanAction.CounterTrade,
+    ): Result<CatanGameState> {
+        if (state.phase != CatanPhase.MAIN_TURN) {
+            return Result.failure(IllegalStateException("Counter-offers are only valid during MAIN_TURN."))
+        }
+        val orig = state.activeTrade ?: return Result.failure(IllegalStateException("No active trade to counter."))
+        if (orig.id != action.tradeId) return Result.failure(IllegalArgumentException("Trade ID mismatch."))
+        if (action.actorId !in orig.responses) {
+            return Result.failure(IllegalStateException("Only a trade recipient may submit a counter-offer."))
+        }
+        val counterProposer = state.playerById(action.actorId)
+            ?: return Result.failure(IllegalArgumentException("Unknown player."))
+        val offering = action.offering.filterValues { it > 0 }
+        val requesting = action.requesting.filterValues { it > 0 }
+        if (offering.isEmpty() || requesting.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Both sides of a counter-offer must include at least 1 resource."))
+        }
+        if (!counterProposer.hasResources(offering)) {
+            return Result.failure(IllegalStateException("Counter-proposer lacks offered resources."))
+        }
+        val targetId = orig.proposerId
+        val targetName = state.playerById(targetId)?.name ?: targetId
+        val counterOffer = CatanTradeOffer(
+            id = "counter_${state.turnNumber}_${state.revision}",
+            proposerId = counterProposer.id,
+            targetPlayerId = targetId,
+            offering = offering,
+            requesting = requesting,
+            responses = mapOf(targetId to CatanTradeResponseStatus.PENDING),
+            isCounterOffer = true,
+            counterToTradeId = orig.id,
+        )
+        return Result.success(
+            state.copy(
+                activeTrade = counterOffer,
+                revision = state.revision + 1,
+            ).appendLog(
+                en = "${counterProposer.name} sent a counter-offer to $targetName.",
+                fa = "${counterProposer.name} پیشنهاد متقابل به $targetName فرستاد.",
+            ),
+        )
+    }
+
     private fun handleCancelTrade(
         state: CatanGameState,
         action: CatanAction.CancelTrade,
     ): Result<CatanGameState> {
         val trade = state.activeTrade ?: return Result.success(state)
-        if (trade.proposerId != action.actorId) {
-            return Result.failure(IllegalStateException("Only proposer can cancel trade."))
+        if (trade.proposerId != action.actorId && state.activePlayer.id != action.actorId) {
+            return Result.failure(IllegalStateException("Only proposer or active player can cancel trade."))
         }
         return Result.success(state.copy(activeTrade = null, revision = state.revision + 1))
     }
@@ -1289,23 +1628,26 @@ object CatanEngine {
     // Longest Road DFS & Victory Computation
     // -------------------------------------------------------------------------
 
-    fun longestRoadLengthForPlayer(state: CatanGameState, playerId: String): Int {
+    fun longestRoadEdgeChainForPlayer(state: CatanGameState, playerId: String): List<Int> {
         val ownedEdges = state.roads.values.filter { it.ownerId == playerId }.map { it.edgeId }.toSet()
-        if (ownedEdges.isEmpty()) return 0
+        if (ownedEdges.isEmpty()) return emptyList()
+        val graph = CatanBoardTopology.forState(state)
 
         val incidentByVertex = mutableMapOf<Int, MutableList<Int>>()
         for (eid in ownedEdges) {
-            val spec = CatanBoardTopology.edgeSpecs[eid]
+            val spec = graph.edgeSpecs[eid]
             incidentByVertex.getOrPut(spec.vertexA) { mutableListOf() }.add(eid)
             incidentByVertex.getOrPut(spec.vertexB) { mutableListOf() }.add(eid)
         }
 
-        var best = 0
-        val visited = BooleanArray(CatanBoardTopology.edgeSpecs.size)
+        var bestPath = emptyList<Int>()
+        val currentPath = mutableListOf<Int>()
+        val visited = BooleanArray(graph.edgeSpecs.size)
 
         fun dfs(currentVertex: Int, depth: Int) {
-            if (depth > best) best = depth
-            // An opponent's settlement or city blocks continuing through currentVertex (unless we started here)
+            if (depth > bestPath.size) {
+                bestPath = currentPath.toList()
+            }
             if (depth > 0) {
                 val building = state.buildings[currentVertex]
                 if (building != null && building.ownerId != playerId) return
@@ -1314,8 +1656,10 @@ object CatanEngine {
             for (eid in nextEdges) {
                 if (!visited[eid]) {
                     visited[eid] = true
-                    val nextV = CatanBoardTopology.otherVertex(eid, currentVertex)
+                    currentPath.add(eid)
+                    val nextV = graph.otherVertex(eid, currentVertex)
                     dfs(nextV, depth + 1)
+                    currentPath.removeAt(currentPath.lastIndex)
                     visited[eid] = false
                 }
             }
@@ -1324,8 +1668,11 @@ object CatanEngine {
         for (startVertex in incidentByVertex.keys) {
             dfs(startVertex, 0)
         }
-        return best
+        return bestPath
     }
+
+    fun longestRoadLengthForPlayer(state: CatanGameState, playerId: String): Int =
+        longestRoadEdgeChainForPlayer(state, playerId).size
 
     private fun recomputeLongestRoad(state: CatanGameState): CatanGameState {
         val lengths = state.players.associate { it.id to longestRoadLengthForPlayer(state, it.id) }
@@ -1342,7 +1689,7 @@ object CatanEngine {
             currentHolder != null && currentHolderLen >= 5 && currentHolderLen == maxLen -> currentHolder
             leaders.size == 1 -> leaders.first()
             currentHolder != null && currentHolder in leaders -> currentHolder
-            else -> null // Split tie among non-holders -> nobody holds Longest Road
+            else -> null
         }
 
         val withUpdated = state.copy(
@@ -1357,6 +1704,38 @@ object CatanEngine {
             )
         } else {
             withUpdated
+        }
+    }
+
+    private fun recomputeHarborMaster(state: CatanGameState): CatanGameState {
+        if (!state.rules.harborMasterEnabled) return state
+        val points = state.players.associate { it.id to harborMasterPointsForPlayer(state, it.id) }
+        val maxPts = points.values.maxOrNull() ?: 0
+        if (maxPts < 3) {
+            return state.copy(harborMasterHolderId = null, harborMasterPoints = 0)
+        }
+        val currentHolder = state.harborMasterHolderId
+        val currentPts = if (currentHolder != null) (points[currentHolder] ?: 0) else 0
+        val leaders = points.filterValues { it == maxPts }.keys
+
+        val newHolder: String? = when {
+            currentHolder != null && currentPts >= 3 && currentPts == maxPts -> currentHolder
+            leaders.size == 1 -> leaders.first()
+            currentHolder != null && currentHolder in leaders -> currentHolder
+            else -> currentHolder?.takeIf { currentPts >= 3 }
+        }
+        val updated = state.copy(
+            harborMasterHolderId = newHolder,
+            harborMasterPoints = if (newHolder != null) (points[newHolder] ?: maxPts) else 0,
+        )
+        return if (newHolder != null && newHolder != currentHolder) {
+            val holderName = state.playerById(newHolder)?.name ?: newHolder
+            updated.appendLog(
+                en = "$holderName claimed Harbor Master ($maxPts harbor pts, +2 VP)!",
+                fa = "$holderName نشان استاد بنادر ($maxPts امتیاز بندر، +۲ امتیاز) را تصاحب کرد!",
+            )
+        } else {
+            updated
         }
     }
 

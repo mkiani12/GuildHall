@@ -8,18 +8,30 @@ import com.example.games.catan.model.CatanGameState
 import com.example.games.catan.model.CatanPhase
 import com.example.games.catan.model.CatanPlayerState
 import com.example.games.catan.model.CatanResource
+import com.example.games.catan.model.CatanTerrain
 import com.example.games.catan.model.CatanTradeResponseStatus
 import kotlin.random.Random
 
 /**
- * Deterministic tactical Catan Smart Bot supporting CASUAL, BALANCED, and RUTHLESS difficulties.
- * Evaluates vertex pip yields + resource diversity, harbor synergy, robber targeting of leaders,
- * maritime conversions, live trade evaluation, development card tactics, and road expansion.
+ * Deterministic tactical Catan Smart Bot supporting CASUAL, BALANCED, and RUTHLESS difficulties
+ * across both 19-hex (3-4P) and 30-hex (5-6P) islands, Gold River picks, counter-offer evaluation,
+ * and proactive resource-need trade proposals to human players.
  */
 object CatanSmartBotEngine {
 
     fun nextAction(state: CatanGameState): CatanAction? {
         if (state.phase == CatanPhase.GAME_OVER) return null
+        val graph = CatanBoardTopology.forState(state)
+
+        // 0. Check if any bot has pending Gold River resource picks
+        if (state.phase == CatanPhase.GOLD_HARVEST_CHOICE) {
+            val botId = state.pendingGoldPicks.keys.firstOrNull { id ->
+                state.playerById(id)?.effectiveBot() == true
+            } ?: return null
+            val bot = state.playerById(botId) ?: return null
+            val owed = state.pendingGoldPicks[botId] ?: return null
+            return CatanAction.ClaimGoldResources(botId, chooseGoldPicks(state, bot, owed))
+        }
 
         // 1. Check if any bot needs to discard on a rolled 7
         if (state.phase == CatanPhase.DISCARD_SEVEN) {
@@ -30,7 +42,7 @@ object CatanSmartBotEngine {
             return CatanAction.DiscardResources(botId, chooseDiscardMap(bot))
         }
 
-        // 2. Check if any bot has a pending response to an active player trade
+        // 2. Check if any bot has a pending response to an active player trade (including counter-offers!)
         val trade = state.activeTrade
         if (trade != null) {
             val pendingBotId = trade.responses.entries.firstOrNull { (pid, status) ->
@@ -38,14 +50,14 @@ object CatanSmartBotEngine {
             }?.key
             if (pendingBotId != null) {
                 val bot = state.playerById(pendingBotId) ?: return null
-                val accept = evaluateIncomingTrade(state, bot, trade.offering, trade.requesting)
+                val accept = evaluateIncomingTrade(state, bot, trade.proposerId, trade.offering, trade.requesting)
                 return CatanAction.RespondTrade(
                     actorId = pendingBotId,
                     tradeId = trade.id,
                     accept = accept,
                 )
             }
-            // If proposer is a bot and someone accepted, finalize!
+            // If proposer is a bot and someone accepted, finalize! If all declined, cancel.
             if (state.playerById(trade.proposerId)?.effectiveBot() == true) {
                 val acceptedPartner = trade.responses.entries.firstOrNull { it.value == CatanTradeResponseStatus.ACCEPTED }?.key
                 return if (acceptedPartner != null) {
@@ -56,6 +68,8 @@ object CatanSmartBotEngine {
                     null
                 }
             }
+            // Wait for human response/finalization when a trade is open
+            return null
         }
 
         // 3. Active player's turn
@@ -68,20 +82,19 @@ object CatanSmartBotEngine {
             CatanPhase.SETUP_SETTLEMENT_1, CatanPhase.SETUP_SETTLEMENT_2 -> {
                 val legal = CatanEngine.legalSetupSettlementVertices(state)
                 if (legal.isEmpty()) return null
-                val chosen = chooseBestSettlementVertex(state, active, legal, isSetup = true, diff = diff, rng = rng)
+                val chosen = chooseBestSettlementVertex(state, active, legal, isSetup = true, diff = diff, rng = rng, graph = graph)
                 CatanAction.PlaceSetupSettlement(active.id, chosen)
             }
             CatanPhase.SETUP_ROAD_1, CatanPhase.SETUP_ROAD_2 -> {
                 val legal = CatanEngine.legalSetupRoadEdges(state)
                 if (legal.isEmpty()) return null
-                val chosen = chooseBestRoadEdge(state, active, legal)
+                val chosen = chooseBestRoadEdge(state, active, legal, graph)
                 CatanAction.PlaceSetupRoad(active.id, chosen)
             }
             CatanPhase.PRE_ROLL -> {
-                // Play Knight before rolling if Robber is blocking one of our hexes (on BALANCED/RUTHLESS)
-                val robberBlocksMe = CatanBoardTopology.hexSpecs[state.robberHexId].vertexIds.any {
+                val robberBlocksMe = graph.hexSpecs.getOrNull(state.robberHexId)?.vertexIds?.any {
                     state.buildings[it]?.ownerId == active.id
-                }
+                } == true
                 if (diff != CatanBotDifficulty.CASUAL &&
                     robberBlocksMe &&
                     CatanEngine.canPlayDevCardType(state, active.id, CatanDevCardType.KNIGHT)
@@ -94,7 +107,7 @@ object CatanSmartBotEngine {
             CatanPhase.MOVE_ROBBER -> {
                 val legal = CatanEngine.legalRobberHexIds(state, active.id)
                 if (legal.isEmpty()) return null
-                CatanAction.MoveRobber(active.id, chooseBestRobberHex(state, active, legal, diff))
+                CatanAction.MoveRobber(active.id, chooseBestRobberHex(state, active, legal, diff, graph))
             }
             CatanPhase.STEAL_CARD -> {
                 val bestVictim = state.pendingStealVictimIds
@@ -106,9 +119,9 @@ object CatanSmartBotEngine {
             CatanPhase.ROAD_BUILDING_FREE -> {
                 val legal = CatanEngine.legalRoadEdges(state, active.id)
                 if (legal.isEmpty()) return CatanAction.EndTurn(active.id)
-                CatanAction.BuildRoad(active.id, chooseBestRoadEdge(state, active, legal))
+                CatanAction.BuildRoad(active.id, chooseBestRoadEdge(state, active, legal, graph))
             }
-            CatanPhase.MAIN_TURN -> chooseMainTurnAction(state, active, diff, rng)
+            CatanPhase.MAIN_TURN -> chooseMainTurnAction(state, active, diff, rng, graph)
             else -> null
         }
     }
@@ -118,12 +131,13 @@ object CatanSmartBotEngine {
         bot: CatanPlayerState,
         diff: CatanBotDifficulty,
         rng: Random,
+        graph: CatanTopologyGraph,
     ): CatanAction {
         // 1. Upgrade to City (+1 VP & double harvest)
         if (bot.hasResources(CatanCosts.CITY)) {
             val citySpots = CatanEngine.legalCityVertices(state, bot.id)
             if (citySpots.isNotEmpty()) {
-                val best = citySpots.maxByOrNull { vertexPipScore(state, it) } ?: citySpots.first()
+                val best = citySpots.maxByOrNull { vertexPipScore(state, it, graph) } ?: citySpots.first()
                 return CatanAction.UpgradeCity(bot.id, best)
             }
         }
@@ -132,7 +146,7 @@ object CatanSmartBotEngine {
         if (bot.hasResources(CatanCosts.SETTLEMENT)) {
             val settleSpots = CatanEngine.legalSettlementVertices(state, bot.id)
             if (settleSpots.isNotEmpty()) {
-                val best = chooseBestSettlementVertex(state, bot, settleSpots, isSetup = false, diff = diff, rng = rng)
+                val best = chooseBestSettlementVertex(state, bot, settleSpots, isSetup = false, diff = diff, rng = rng, graph = graph)
                 return CatanAction.BuildSettlement(bot.id, best)
             }
         }
@@ -159,7 +173,7 @@ object CatanSmartBotEngine {
             }
             if (CatanEngine.canPlayDevCardType(state, bot.id, CatanDevCardType.KNIGHT)) {
                 val worthPlaying = bot.knightsPlayed >= 2 || diff == CatanBotDifficulty.RUTHLESS ||
-                    CatanBoardTopology.hexSpecs[state.robberHexId].vertexIds.any { state.buildings[it]?.ownerId == bot.id }
+                    graph.hexSpecs.getOrNull(state.robberHexId)?.vertexIds?.any { state.buildings[it]?.ownerId == bot.id } == true
                 if (worthPlaying) {
                     return CatanAction.PlayKnight(bot.id)
                 }
@@ -174,7 +188,7 @@ object CatanSmartBotEngine {
             val chasingLongest = currentRoadLen >= 3 && state.longestRoadHolderId != bot.id
             val needSpace = currentSettleSpots.isEmpty() && bot.settlementsRemaining > 0
             if (legalRoads.isNotEmpty() && (needSpace || chasingLongest || bot.totalResourceCount() >= 6)) {
-                return CatanAction.BuildRoad(bot.id, chooseBestRoadEdge(state, bot, legalRoads))
+                return CatanAction.BuildRoad(bot.id, chooseBestRoadEdge(state, bot, legalRoads, graph))
             }
         }
 
@@ -183,11 +197,75 @@ object CatanSmartBotEngine {
             return CatanAction.BuyDevCard(bot.id)
         }
 
-        // 6. Maritime/Harbor trade if we have excess of one resource and are 1 card shy of a build or >7 cards
+        // 6. Proactively propose a smart trade to a human player once per bot turn when 1 card shy of a build
+        val proactiveTrade = chooseProactiveHumanTrade(state, bot, diff)
+        if (proactiveTrade != null) return proactiveTrade
+
+        // 7. Maritime/Harbor trade if we have excess of one resource and are 1 card shy of a build or >7 cards
         val maritime = chooseMaritimeTrade(state, bot)
         if (maritime != null) return maritime
 
         return CatanAction.EndTurn(bot.id)
+    }
+
+    /**
+     * Proposes a targeted trade to a human player at most once per turn when the bot
+     * is 1 resource shy of a build goal and holds a surplus to offer in exchange.
+     */
+    private fun chooseProactiveHumanTrade(
+        state: CatanGameState,
+        bot: CatanPlayerState,
+        diff: CatanBotDifficulty,
+    ): CatanAction.ProposeTrade? {
+        if (state.activeTrade != null) return null
+        val humans = state.players.filter { !it.effectiveBot() && it.id != bot.id }
+        if (humans.isEmpty()) return null
+        // Guard: at most 1 proactive trade proposal per turn so bots never spam or loop
+        val alreadyProposedThisTurn = state.log.any { entry ->
+            entry.turn == state.turnNumber &&
+                (entry.messageEn.contains("proposed a harbor trade") || entry.messageEn.contains("counter-offer"))
+        }
+        if (alreadyProposedThisTurn) return null
+
+        val needed = nextTargetMissingResource(state, bot) ?: return null
+        val surplus = CatanResource.entries
+            .filter { it != needed && bot.resourceCount(it) >= 2 }
+            .maxByOrNull { bot.resourceCount(it) }
+            ?: return null
+
+        val candidateHuman = humans
+            .filter { h ->
+                h.resourceCount(needed) >= 1 &&
+                    !(diff == CatanBotDifficulty.RUTHLESS && state.visibleVictoryPoints(h.id) >= state.rules.targetVictoryPoints - 1)
+            }
+            .maxByOrNull { it.resourceCount(needed) }
+            ?: return null
+
+        // Offer 2:1 if desperate with >=3 surplus, otherwise a clean 1:1 trade
+        val offerQty = if (bot.resourceCount(surplus) >= 3 && bot.totalResourceCount() >= 6) 2 else 1
+        return CatanAction.ProposeTrade(
+            actorId = bot.id,
+            targetPlayerId = candidateHuman.id,
+            offering = mapOf(surplus to offerQty),
+            requesting = mapOf(needed to 1),
+        )
+    }
+
+    private fun chooseGoldPicks(state: CatanGameState, bot: CatanPlayerState, owed: Int): Map<CatanResource, Int> {
+        val result = mutableMapOf<CatanResource, Int>()
+        val target = nextTargetMissingResource(state, bot)
+        repeat(owed) { idx ->
+            val pick = if (idx == 0 && target != null && CatanEngine.bankRemaining(state, target) > 0) {
+                target
+            } else {
+                CatanResource.entries
+                    .filter { CatanEngine.bankRemaining(state, it) > (result[it] ?: 0) }
+                    .minByOrNull { bot.resourceCount(it) + (result[it] ?: 0) }
+                    ?: CatanResource.LUMBER
+            }
+            result[pick] = (result[pick] ?: 0) + 1
+        }
+        return result
     }
 
     private fun chooseMaritimeTrade(state: CatanGameState, bot: CatanPlayerState): CatanAction.MaritimeTrade? {
@@ -206,7 +284,6 @@ object CatanSmartBotEngine {
                 .minByOrNull { bot.resourceCount(it) }
             ?: return null
 
-        // Trade if we either want a specific missing piece OR are over 7 cards (risking robber discard)
         if (targetNeed != null || bot.totalResourceCount() > 7) {
             return CatanAction.MaritimeTrade(bot.id, give, receive)
         }
@@ -239,6 +316,7 @@ object CatanSmartBotEngine {
     private fun evaluateIncomingTrade(
         state: CatanGameState,
         bot: CatanPlayerState,
+        proposerId: String,
         proposerOffers: Map<CatanResource, Int>,
         proposerRequests: Map<CatanResource, Int>,
     ): Boolean {
@@ -247,9 +325,8 @@ object CatanSmartBotEngine {
         val requestCount = proposerRequests.values.sum()
         if (offerCount <= 0 || requestCount <= 0) return false
 
-        // Do not hand an obvious win to the leader on BALANCED/RUTHLESS
-        val leaderVp = state.visibleVictoryPoints(state.activePlayer.id)
-        if (state.rules.botDifficulty == CatanBotDifficulty.RUTHLESS && leaderVp >= state.rules.targetVictoryPoints - 1) {
+        val proposerVp = state.visibleVictoryPoints(proposerId)
+        if (state.rules.botDifficulty == CatanBotDifficulty.RUTHLESS && proposerVp >= state.rules.targetVictoryPoints - 1) {
             return offerCount >= requestCount + 2
         }
 
@@ -269,7 +346,6 @@ object CatanSmartBotEngine {
         val remaining = bot.resources.toMutableMap()
         val dropped = mutableMapOf<CatanResource, Int>()
         while (toDrop > 0) {
-            // Drop from largest stack first to preserve diversity
             val res = CatanResource.entries.maxByOrNull { remaining[it] ?: 0 } ?: break
             val cur = remaining[res] ?: 0
             if (cur <= 0) break
@@ -287,23 +363,25 @@ object CatanSmartBotEngine {
         isSetup: Boolean,
         diff: CatanBotDifficulty,
         rng: Random,
+        graph: CatanTopologyGraph,
     ): Int {
         val ownedResources = state.buildings.values
             .filter { it.ownerId == bot.id }
-            .flatMap { CatanBoardTopology.vertexSpecs[it.vertexId].adjacentHexIds }
+            .flatMap { graph.vertexSpecs[it.vertexId].adjacentHexIds }
             .mapNotNull { state.hexes[it].terrain.produces() }
             .toSet()
 
         val scored = candidates.map { vid ->
-            val spec = CatanBoardTopology.vertexSpecs[vid]
-            var score = vertexPipScore(state, vid) * 10
+            val spec = graph.vertexSpecs[vid]
+            var score = vertexPipScore(state, vid, graph) * 10
             val types = spec.adjacentHexIds.mapNotNull { state.hexes[it].terrain.produces() }.toSet()
             score += types.size * 7
+            val hasGold = spec.adjacentHexIds.any { state.hexes[it].terrain == CatanTerrain.GOLD_RIVER }
+            if (hasGold) score += 14
             val newTypes = types - ownedResources
             score += newTypes.size * (if (isSetup) 9 else 5)
-            // Bonus for harbor access
             val hasHarbor = state.harbors.any { it.vertexA == vid || it.vertexB == vid }
-            if (hasHarbor) score += 6
+            if (hasHarbor) score += if (state.rules.harborMasterEnabled) 14 else 6
             vid to score
         }.sortedByDescending { it.second }
 
@@ -318,18 +396,19 @@ object CatanSmartBotEngine {
         state: CatanGameState,
         bot: CatanPlayerState,
         candidates: Set<Int>,
+        graph: CatanTopologyGraph,
     ): Int {
         return candidates.maxByOrNull { eid ->
-            val edge = CatanBoardTopology.edgeSpecs[eid]
+            val edge = graph.edgeSpecs[eid]
             var score = 0
             for (vid in listOf(edge.vertexA, edge.vertexB)) {
-                val vSpec = CatanBoardTopology.vertexSpecs[vid]
+                val vSpec = graph.vertexSpecs[vid]
                 val openForSettle = vid !in state.buildings && vSpec.adjacentVertexIds.none { it in state.buildings }
                 if (openForSettle) {
-                    score += vertexPipScore(state, vid) * 5 + 15
+                    score += vertexPipScore(state, vid, graph) * 5 + 15
                 }
                 if (state.harbors.any { it.vertexA == vid || it.vertexB == vid } && vid !in state.buildings) {
-                    score += 8
+                    score += if (state.rules.harborMasterEnabled) 14 else 8
                 }
             }
             score
@@ -341,16 +420,18 @@ object CatanSmartBotEngine {
         bot: CatanPlayerState,
         candidates: Set<Int>,
         diff: CatanBotDifficulty,
+        graph: CatanTopologyGraph,
     ): Int {
         return candidates.maxByOrNull { hid ->
             val hex = state.hexes[hid]
             val pips = CatanBoardTopology.pipWeight(hex.numberToken)
-            val vertices = CatanBoardTopology.hexSpecs[hid].vertexIds
+            val goldMult = if (hex.terrain == CatanTerrain.GOLD_RIVER) 2 else 1
+            val vertices = graph.hexSpecs[hid].vertexIds
             var myWeight = 0
             var rivalWeight = 0
             for (vid in vertices) {
                 val b = state.buildings[vid] ?: continue
-                val mult = if (b.kind.name == "CITY") 2 else 1
+                val mult = (if (b.kind.name == "CITY") 2 else 1) * goldMult
                 if (b.ownerId == bot.id) {
                     myWeight += mult * 25
                 } else {
@@ -362,8 +443,8 @@ object CatanSmartBotEngine {
         } ?: candidates.first()
     }
 
-    private fun vertexPipScore(state: CatanGameState, vertexId: Int): Int {
-        return CatanBoardTopology.vertexSpecs[vertexId].adjacentHexIds.sumOf { hid ->
+    private fun vertexPipScore(state: CatanGameState, vertexId: Int, graph: CatanTopologyGraph): Int {
+        return graph.vertexSpecs[vertexId].adjacentHexIds.sumOf { hid ->
             CatanBoardTopology.pipWeight(state.hexes[hid].numberToken)
         }
     }

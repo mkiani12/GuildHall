@@ -429,6 +429,7 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
                 CatanPhase.MOVE_ROBBER, CatanPhase.STEAL_CARD -> "Robber Raid" to "حرکت راهزن"
                 CatanPhase.MAIN_TURN -> "Build & Trade" to "ساخت‌وساز و تجارت"
                 CatanPhase.ROAD_BUILDING_FREE -> "Free Roads" to "ساخت جاده رایگان"
+                CatanPhase.GOLD_HARVEST_CHOICE -> "Gold River Harvest" to "برداشت رود طلا"
                 CatanPhase.GAME_OVER -> "Finished" to "پایان بازی"
             }
             val topVp = state.players.maxOfOrNull { state.visibleVictoryPoints(it.id) } ?: 0

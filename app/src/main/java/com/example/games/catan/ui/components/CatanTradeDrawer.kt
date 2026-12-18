@@ -159,7 +159,7 @@ fun CatanTradeDrawer(
                             )
                         }
                         Text(
-                            text = CatanStrings.trade(isPersian),
+                            text = if (draft.isCounterMode) CatanStrings.counterOffer(isPersian) else CatanStrings.trade(isPersian),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.ExtraBold,
                             color = CatanPalette.CompassGold,
@@ -180,37 +180,61 @@ fun CatanTradeDrawer(
                     }
                 }
 
-                // Tab Switcher
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterChip(
-                        selected = draft.tab == CatanTradeTab.PLAYER_TRADE,
-                        onClick = {
-                            haptics.cardTap()
-                            onSelectTab(CatanTradeTab.PLAYER_TRADE)
-                        },
-                        colors = chipColors,
-                        label = { Text(CatanStrings.playerTradeTab(isPersian), fontWeight = FontWeight.Bold) },
+                // Counter-Offer context banner OR Tab Switcher
+                if (draft.isCounterMode) {
+                    val targetName = draft.targetPlayerId?.let { state.playerById(it)?.name } ?: ""
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = CatanPalette.CompassGold.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, CatanPalette.CompassGold.copy(alpha = 0.72f)),
                         modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("catan_trade_tab_players"),
-                    )
-                    FilterChip(
-                        selected = draft.tab == CatanTradeTab.MARITIME_BANK,
-                        onClick = {
-                            haptics.cardTap()
-                            onSelectTab(CatanTradeTab.MARITIME_BANK)
-                        },
-                        colors = chipColors,
-                        label = { Text(CatanStrings.maritimeTab(isPersian), fontWeight = FontWeight.Bold) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("catan_trade_tab_maritime"),
-                    )
+                            .fillMaxWidth()
+                            .testTag("catan_counter_offer_banner"),
+                    ) {
+                        Text(
+                            text = if (isPersian) {
+                                "پیشنهاد متقابل ${actor.name} به $targetName"
+                            } else {
+                                "Counter-Offer from ${actor.name} to $targetName"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = CatanPalette.CompassGold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = draft.tab == CatanTradeTab.PLAYER_TRADE,
+                            onClick = {
+                                haptics.cardTap()
+                                onSelectTab(CatanTradeTab.PLAYER_TRADE)
+                            },
+                            colors = chipColors,
+                            label = { Text(CatanStrings.playerTradeTab(isPersian), fontWeight = FontWeight.Bold) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("catan_trade_tab_players"),
+                        )
+                        FilterChip(
+                            selected = draft.tab == CatanTradeTab.MARITIME_BANK,
+                            onClick = {
+                                haptics.cardTap()
+                                onSelectTab(CatanTradeTab.MARITIME_BANK)
+                            },
+                            colors = chipColors,
+                            label = { Text(CatanStrings.maritimeTab(isPersian), fontWeight = FontWeight.Bold) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("catan_trade_tab_maritime"),
+                        )
+                    }
                 }
 
                 BrassOrnamentDivider(color = CatanPalette.CompassGold.copy(alpha = 0.42f))
@@ -221,55 +245,57 @@ fun CatanTradeDrawer(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (draft.tab == CatanTradeTab.PLAYER_TRADE) {
-                        // Target partner selector
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            FilterChip(
-                                selected = draft.targetPlayerId == null,
-                                onClick = {
-                                    haptics.cardTap()
-                                    onSelectTarget(null)
-                                },
-                                colors = chipColors,
-                                label = {
-                                    Text(
-                                        CatanStrings.allRivals(isPersian),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            )
-                            state.players.filter { it.id != actor.id }.forEach { rival ->
+                    if (draft.tab == CatanTradeTab.PLAYER_TRADE || draft.isCounterMode) {
+                        // Target partner selector (hidden in counter-offer mode since target is locked)
+                        if (!draft.isCounterMode) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
                                 FilterChip(
-                                    selected = draft.targetPlayerId == rival.id,
+                                    selected = draft.targetPlayerId == null,
                                     onClick = {
                                         haptics.cardTap()
-                                        onSelectTarget(rival.id)
+                                        onSelectTarget(null)
                                     },
                                     colors = chipColors,
-                                    leadingIcon = {
-                                        PixelAvatarMedallion(
-                                            avatarId = rival.avatarId,
-                                            ringColor = CatanPalette.playerPieceColor(rival.colorIndex),
-                                            size = 22.dp,
-                                            isBot = rival.effectiveBot(),
-                                        )
-                                    },
                                     label = {
                                         Text(
-                                            rival.name.take(9),
+                                            CatanStrings.allRivals(isPersian),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     },
                                     modifier = Modifier.heightIn(min = 48.dp),
                                 )
+                                state.players.filter { it.id != actor.id }.forEach { rival ->
+                                    FilterChip(
+                                        selected = draft.targetPlayerId == rival.id,
+                                        onClick = {
+                                            haptics.cardTap()
+                                            onSelectTarget(rival.id)
+                                        },
+                                        colors = chipColors,
+                                        leadingIcon = {
+                                            PixelAvatarMedallion(
+                                                avatarId = rival.avatarId,
+                                                ringColor = CatanPalette.playerPieceColor(rival.colorIndex),
+                                                size = 22.dp,
+                                                isBot = rival.effectiveBot(),
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                rival.name.take(9),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    )
+                                }
                             }
                         }
 
@@ -644,7 +670,7 @@ fun CatanTradeDrawer(
                     }
                 }
 
-                if (draft.tab == CatanTradeTab.PLAYER_TRADE) {
+                if (draft.tab == CatanTradeTab.PLAYER_TRADE || draft.isCounterMode) {
                     val canSubmit = draft.offering.values.sum() > 0 && draft.requesting.values.sum() > 0
                     BeveledLacquerCtaButton(
                         onClick = {
@@ -661,7 +687,11 @@ fun CatanTradeDrawer(
                             .testTag("catan_send_trade_offer_btn"),
                     ) {
                         Text(
-                            text = CatanStrings.sendOffer(isPersian),
+                            text = if (draft.isCounterMode) {
+                                CatanStrings.sendCounterOffer(isPersian)
+                            } else {
+                                CatanStrings.sendOffer(isPersian)
+                            },
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.ExtraBold,
                             color = CatanPalette.ParlorInk,
@@ -772,6 +802,7 @@ fun CatanActiveTradeBanner(
     onRespond: (responderId: String, accept: Boolean) -> Unit,
     onFinalize: (partnerId: String) -> Unit,
     onCancel: () -> Unit,
+    onCounterOffer: ((responderId: String, trade: CatanTradeOffer) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberBoardHaptics()
@@ -799,9 +830,14 @@ fun CatanActiveTradeBanner(
                     avatarId = proposer.avatarId,
                     ringColor = CatanPalette.playerPieceColor(proposer.colorIndex),
                     size = 28.dp,
+                    isBot = proposer.effectiveBot(),
                 )
                 Text(
-                    text = if (isPersian) "پیشنهاد معامله از ${proposer.name}" else "Trade Offer from ${proposer.name}",
+                    text = when {
+                        trade.isCounterOffer -> if (isPersian) "پیشنهاد متقابل از ${proposer.name}" else "Counter-Offer from ${proposer.name}"
+                        proposer.effectiveBot() -> if (isPersian) "پیشنهاد معامله از ربات ${proposer.name}" else "${proposer.name} proposes a trade"
+                        else -> if (isPersian) "پیشنهاد معامله از ${proposer.name}" else "Trade Offer from ${proposer.name}"
+                    },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.ExtraBold,
                     color = CatanPalette.CompassGold,
@@ -892,6 +928,24 @@ fun CatanActiveTradeBanner(
                             fontWeight = FontWeight.Bold,
                             color = CatanPalette.WarmIvory,
                         )
+                    }
+                    if (onCounterOffer != null) {
+                        OutlinedButton(
+                            onClick = {
+                                haptics.cardTap()
+                                onCounterOffer(pid, trade)
+                            },
+                            border = BorderStroke(1.dp, CatanPalette.CompassGold.copy(alpha = 0.80f)),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("catan_trade_counter_btn"),
+                        ) {
+                            Text(
+                                text = CatanStrings.counterOffer(isPersian),
+                                color = CatanPalette.CompassGold,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
                     OutlinedButton(
                         onClick = {

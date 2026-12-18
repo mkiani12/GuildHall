@@ -58,22 +58,29 @@ import com.example.games.catan.model.CatanDevCardType
 import com.example.games.catan.model.CatanHarbor
 import com.example.games.catan.model.CatanPhase
 import com.example.games.catan.model.CatanResource
+import com.example.games.catan.model.CatanTradeOffer
 import com.example.games.catan.ui.CatanStrings
 import com.example.games.catan.ui.components.CatanActiveTradeBanner
+import com.example.games.catan.ui.components.CatanBoardTransform
 import com.example.games.catan.ui.components.CatanBuildCostsDialog
 import com.example.games.catan.ui.components.CatanDevCardRevealDialog
 import com.example.games.catan.ui.components.CatanDevCardsDialog
 import com.example.games.catan.ui.components.CatanDevResourcePickerDialog
+import com.example.games.catan.ui.components.CatanDiceRollOverlay
 import com.example.games.catan.ui.components.CatanDiscardSevenDialog
+import com.example.games.catan.ui.components.CatanGoldHarvestDialog
+import com.example.games.catan.ui.components.CatanHarvestFlightOverlay
 import com.example.games.catan.ui.components.CatanIslandCanvas
 import com.example.games.catan.ui.components.CatanLandscapeTopHud
 import com.example.games.catan.ui.components.CatanMatchLogDialog
 import com.example.games.catan.ui.components.CatanPassDeviceCurtain
+import com.example.games.catan.ui.components.CatanPinConfirmBar
 import com.example.games.catan.ui.components.CatanResourceHandStrip
 import com.example.games.catan.ui.components.CatanRightCommandRail
 import com.example.games.catan.ui.components.CatanRulesDialog
 import com.example.games.catan.ui.components.CatanStealVictimDialog
 import com.example.games.catan.ui.components.CatanTableEffectsOverlay
+import com.example.games.catan.ui.components.CatanTacticalAnalyticsDialog
 import com.example.games.catan.ui.components.CatanTradeDrawer
 import com.example.games.catan.ui.components.CatanVictoryOverlay
 import com.example.games.catan.viewmodel.CatanBuildTool
@@ -130,6 +137,13 @@ fun CatanMatchWorkspaceScreen(
     onPlayAgain: () -> Unit,
     onLeaveTable: () -> Unit,
     onHarborTapped: ((CatanHarbor) -> Unit)? = null,
+    onConfirmBoardPin: () -> Unit = {},
+    onCancelBoardPin: () -> Unit = {},
+    onUndoSetup: () -> Unit = {},
+    onClaimGoldResources: (Map<CatanResource, Int>) -> Unit = {},
+    onOpenCounterTrade: (String, CatanTradeOffer) -> Unit = { _, _ -> },
+    onTogglePipHeatmap: () -> Unit = {},
+    onSetShowTacticalStats: (Boolean) -> Unit = {},
     isCurrentUserHost: Boolean = false,
     onTerminateHostMatch: (() -> Unit)? = null,
     onLeaveKeepOpen: (() -> Unit)? = null,
@@ -155,10 +169,13 @@ fun CatanMatchWorkspaceScreen(
     var dockExpanded by rememberSaveable { mutableStateOf(true) }
     var showMatchMenu by remember { mutableStateOf(false) }
     var showLeaveConfirm by remember { mutableStateOf(false) }
+    var boardTransform by remember { mutableStateOf(CatanBoardTransform()) }
 
     BackHandler {
         when {
+            uiState.pendingBoardPin != null -> onCancelBoardPin()
             uiState.tradeDraft.open -> onCloseTradeDrawer()
+            uiState.showTacticalStatsSheet -> onSetShowTacticalStats(false)
             uiState.showDevCardsSheet -> onSetShowDevCards(false)
             uiState.pendingDevPrompt != null -> onOpenDevPrompt(null)
             uiState.showBuildCostsDialog -> onSetShowBuildCosts(false)
@@ -255,6 +272,9 @@ fun CatanMatchWorkspaceScreen(
                 onToggleSound = onToggleSound,
                 onOpenLogs = { onSetShowLogs(true) },
                 onOpenRules = { onSetShowRules(true) },
+                showPipHeatmap = uiState.showPipHeatmap,
+                onTogglePipHeatmap = onTogglePipHeatmap,
+                onOpenAnalytics = { onSetShowTacticalStats(true) },
             )
 
             Box(
@@ -289,8 +309,21 @@ fun CatanMatchWorkspaceScreen(
                                 }
                             },
                             isPersian = isPersian,
+                            showPipHeatmap = uiState.showPipHeatmap,
+                            pendingPin = uiState.pendingBoardPin,
+                            onBoardTransformChanged = { boardTransform = it },
                             modifier = Modifier.fillMaxSize(),
                         )
+
+                        // Hex-to-hand flying resource tokens on dice harvest
+                        if (state.phase != CatanPhase.GAME_OVER) {
+                            CatanHarvestFlightOverlay(
+                                state = state,
+                                viewingPlayerId = viewingPlayer.id,
+                                boardTransform = boardTransform,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
 
                         // Floating Resource Popups, Robber Raid & Knight Charge Banners, and Maritime Bot Banter
                         if (state.phase != CatanPhase.GAME_OVER) {
@@ -298,6 +331,15 @@ fun CatanMatchWorkspaceScreen(
                                 state = state,
                                 isPersian = isPersian,
                                 modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+
+                        // Dual tactile tumbling Dice Roll overlay
+                        if (state.phase != CatanPhase.GAME_OVER) {
+                            CatanDiceRollOverlay(
+                                state = state,
+                                isPersian = isPersian,
+                                modifier = Modifier.align(Alignment.Center),
                             )
                         }
 
@@ -312,11 +354,26 @@ fun CatanMatchWorkspaceScreen(
                                 onRespond = onRespondTrade,
                                 onFinalize = onFinalizeTrade,
                                 onCancel = onCancelTrade,
+                                onCounterOffer = onOpenCounterTrade,
                                 modifier = Modifier
                                     .align(Alignment.TopCenter)
-                                    .widthIn(max = 460.dp),
+                                    .widthIn(max = 480.dp),
                             )
                         }
+
+                        // Floating Tap Confirmation Pin Bar (sits above Resource Hand Strip)
+                        CatanPinConfirmBar(
+                            state = state,
+                            pendingPin = uiState.pendingBoardPin,
+                            selectedBuildTool = uiState.selectedBuildTool,
+                            isPersian = isPersian,
+                            onConfirm = onConfirmBoardPin,
+                            onCancel = onCancelBoardPin,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(bottom = 64.dp),
+                        )
 
                         // Bottom Resource Hand Strip (tap to open Trade Desk on main turn)
                         CatanResourceHandStrip(
@@ -372,6 +429,7 @@ fun CatanMatchWorkspaceScreen(
                             onBuyDevCard = onBuyDevCard,
                             onOpenTradeDrawer = onOpenTradeDrawer,
                             onOpenDevCards = { onSetShowDevCards(true) },
+                            onUndoSetup = onUndoSetup,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -384,9 +442,12 @@ fun CatanMatchWorkspaceScreen(
                     exit = slideOutHorizontally(targetOffsetX = { it }),
                     modifier = Modifier.align(Alignment.CenterEnd),
                 ) {
+                    val tradeActor = uiState.tradeDraft.counterActorId
+                        ?.let { state.playerById(it) }
+                        ?: viewingPlayer
                     CatanTradeDrawer(
                         state = state,
-                        actor = viewingPlayer,
+                        actor = tradeActor,
                         draft = uiState.tradeDraft,
                         isPersian = isPersian,
                         onClose = onCloseTradeDrawer,
@@ -503,6 +564,36 @@ fun CatanMatchWorkspaceScreen(
             onConfirmYearOfPlenty = onPlayYearOfPlenty,
             onConfirmMonopoly = onPlayMonopoly,
             onDismiss = { onOpenDevPrompt(null) },
+        )
+    }
+
+    // Gold River Resource Picker Dialog (when a Gold River hex rolls for a local human)
+    if (state.phase == CatanPhase.GOLD_HARVEST_CHOICE && uiState.handoffPlayerName == null) {
+        val targetGoldId = if (uiState.isPassAndPlay) {
+            state.pendingGoldPicks.keys.firstOrNull { id -> state.playerById(id)?.effectiveBot() != true }
+        } else {
+            state.pendingGoldPicks.keys.firstOrNull { it == viewingPlayer.id }
+        }
+        val goldPlayer = targetGoldId?.let { state.playerById(it) }
+        val goldCount = targetGoldId?.let { state.pendingGoldPicks[it] } ?: 0
+        if (goldPlayer != null && goldCount > 0) {
+            CatanGoldHarvestDialog(
+                state = state,
+                player = goldPlayer,
+                requiredPicks = goldCount,
+                isPersian = isPersian,
+                onConfirm = onClaimGoldResources,
+            )
+        }
+    }
+
+    // Tactical Analytics Sheet (Production Forecast + Dice Roll Histogram)
+    if (uiState.showTacticalStatsSheet) {
+        CatanTacticalAnalyticsDialog(
+            state = state,
+            viewingPlayer = viewingPlayer,
+            isPersian = isPersian,
+            onDismiss = { onSetShowTacticalStats(false) },
         )
     }
 

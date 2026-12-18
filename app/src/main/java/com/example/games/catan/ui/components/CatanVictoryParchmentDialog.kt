@@ -736,6 +736,9 @@ private fun ChampionVpCompositionCard(
             if (breakdown.largestArmyVp > 0) {
                 add(Triple(CatanStrings.largestArmy(isPersian), breakdown.largestArmyVp, CatanPalette.OceanMid))
             }
+            if (breakdown.harborMasterVp > 0) {
+                add(Triple(CatanStrings.harborMasterShort(isPersian), breakdown.harborMasterVp, CatanPalette.HarborMasterTeal))
+            }
             if (breakdown.hiddenDevVp > 0) {
                 add(Triple(CatanStrings.devCards(isPersian), breakdown.hiddenDevVp, CatanPalette.DevVictoryAccent))
             }

@@ -22,7 +22,10 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Anchor
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.Grain
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.Route
@@ -76,6 +79,9 @@ fun CatanLandscapeTopHud(
     onToggleSound: (() -> Unit)? = null,
     onOpenLogs: (() -> Unit)? = null,
     onOpenRules: (() -> Unit)? = null,
+    showPipHeatmap: Boolean = false,
+    onTogglePipHeatmap: (() -> Unit)? = null,
+    onOpenAnalytics: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
@@ -277,10 +283,71 @@ fun CatanLandscapeTopHud(
                         }
                     }
 
+                    // Harbor Master Badge (when variant active & claimed)
+                    if (state.rules.harborMasterEnabled) {
+                        state.harborMasterHolderId?.let { holderId ->
+                            val holder = state.playerById(holderId)
+                            Surface(
+                                shape = RoundedCornerShape(9.dp),
+                                color = CatanPalette.RailCardElevated,
+                                border = BorderStroke(1.dp, CatanPalette.HarborMasterTeal.copy(alpha = 0.88f)),
+                                modifier = Modifier
+                                    .height(30.dp)
+                                    .testTag("catan_hud_harbor_master_pill"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Anchor,
+                                        contentDescription = CatanStrings.harborMasterShort(isPersian),
+                                        tint = CatanPalette.HarborMasterTeal,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Text(
+                                        text = "${holder?.name?.take(8).orEmpty()} (${state.harborMasterPoints})",
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = CatanPalette.HarborMasterTeal,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Spacer(Modifier.weight(1f, fill = false))
                 }
 
                 GuildTopHudDivider()
+
+                if (onTogglePipHeatmap != null) {
+                    GuildTopHudIconButton(
+                        icon = Icons.Default.Grain,
+                        contentDescription = CatanStrings.pipHeatmapLabel(isPersian),
+                        iconTint = if (showPipHeatmap) BurnishedGoldBright else CatanPalette.WarmSubtext,
+                        borderColor = if (showPipHeatmap) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.55f),
+                        onClick = {
+                            haptics.cardTap()
+                            onTogglePipHeatmap()
+                        },
+                        testTag = "catan_hud_heatmap_btn",
+                    )
+                }
+
+                if (onOpenAnalytics != null) {
+                    GuildTopHudIconButton(
+                        icon = Icons.Default.BarChart,
+                        contentDescription = CatanStrings.tacticalStatsTooltip(isPersian),
+                        onClick = {
+                            haptics.cardTap()
+                            onOpenAnalytics()
+                        },
+                        testTag = "catan_hud_analytics_btn",
+                    )
+                }
 
                 if (onOpenLogs != null) {
                     GuildTopHudIconButton(

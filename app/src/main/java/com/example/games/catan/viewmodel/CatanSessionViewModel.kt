@@ -66,6 +66,12 @@ enum class CatanTradeTab {
     MARITIME_BANK,
 }
 
+sealed interface CatanBoardPin {
+    data class Vertex(val vertexId: Int) : CatanBoardPin
+    data class Edge(val edgeId: Int) : CatanBoardPin
+    data class Hex(val hexId: Int) : CatanBoardPin
+}
+
 data class CatanSeatDraft(
     val id: String,
     val name: String,
@@ -82,7 +88,11 @@ data class CatanTradeDraft(
     val requesting: Map<CatanResource, Int> = emptyMap(),
     val maritimeGive: CatanResource = CatanResource.LUMBER,
     val maritimeReceive: CatanResource = CatanResource.ORE,
-)
+    val counterToTradeId: String? = null,
+    val counterActorId: String? = null,
+) {
+    val isCounterMode: Boolean get() = counterToTradeId != null
+}
 
 data class CatanMatchCompletion(
     val matchId: String,
@@ -121,6 +131,9 @@ data class CatanUiState(
     val showLogsDialog: Boolean = false,
     val showRulesDialog: Boolean = false,
     val showBuildCostsDialog: Boolean = false,
+    val showPipHeatmap: Boolean = false,
+    val showTacticalStatsSheet: Boolean = false,
+    val pendingBoardPin: CatanBoardPin? = null,
     val nearbyRoster: List<LobbySeat> = emptyList(),
     val nearbyVoiceChatEnabled: Boolean = true,
     val activeOnlineRoomCode: String? = null,
@@ -155,6 +168,7 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
 
     private var soundManager: GuildSoundManager? = null
     private var botJob: Job? = null
+    private var persistJob: Job? = null
     private var disconnectTickerJob: Job? = null
     private var onlineActionsJob: Job? = null
     private var latestOnlineRoom: OnlineRoomSummary? = null
@@ -209,7 +223,7 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
     // -------------------------------------------------------------------------
 
     fun setPlayerCount(count: Int) {
-        val clamped = count.coerceIn(3, 4)
+        val clamped = count.coerceIn(3, 6)
         _uiState.update { current ->
             val defaults = defaultSeats(clamped, current.localPlayerId, current.localDisplayName, current.localAvatarId)
             val resized = List(clamped) { idx ->
@@ -247,6 +261,14 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
 
     fun setFriendlyRobber(enabled: Boolean) {
         _uiState.update { it.copy(rules = it.rules.copy(friendlyRobber = enabled)) }
+    }
+
+    fun setHarborMasterEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(rules = it.rules.copy(harborMasterEnabled = enabled)) }
+    }
+
+    fun setGoldHexesEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(rules = it.rules.copy(goldHexesEnabled = enabled)) }
     }
 
     fun setTargetVictoryPoints(vp: Int) {
@@ -393,15 +415,59 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
     fun selectBuildTool(tool: CatanBuildTool) {
         _uiState.update { current ->
             val nextTool = if (current.selectedBuildTool == tool) CatanBuildTool.NONE else tool
-            current.copy(selectedBuildTool = nextTool)
+            current.copy(selectedBuildTool = nextTool, pendingBoardPin = null)
         }
+    }
+
+    fun togglePipHeatmap() {
+        _uiState.update { it.copy(showPipHeatmap = !it.showPipHeatmap) }
+    }
+
+    fun setShowTacticalStatsSheet(show: Boolean) {
+        _uiState.update { it.copy(showTacticalStatsSheet = show) }
+    }
+
+    fun cancelPendingBoardPin() {
+        _uiState.update { it.copy(pendingBoardPin = null) }
     }
 
     fun openTradeDrawer(tab: CatanTradeTab = CatanTradeTab.PLAYER_TRADE) {
         _uiState.update {
             it.copy(
-                tradeDraft = it.tradeDraft.copy(open = true, tab = tab),
+                tradeDraft = it.tradeDraft.copy(
+                    open = true,
+                    tab = tab,
+                    counterToTradeId = null,
+                    counterActorId = null,
+                ),
                 selectedBuildTool = CatanBuildTool.NONE,
+                pendingBoardPin = null,
+            )
+        }
+    }
+
+    fun openCounterTrade(responderId: String, trade: com.example.games.catan.model.CatanTradeOffer) {
+        val state = _uiState.value.matchState ?: return
+        val responder = state.playerById(responderId) ?: return
+        // Pre-populate counter offer: responder gives what proposer wanted (clamped to hand) & asks for what proposer offered
+        val initialOffering = trade.requesting.mapNotNull { (res, qty) ->
+            val capped = qty.coerceAtMost(responder.resourceCount(res))
+            if (capped > 0) res to capped else null
+        }.toMap()
+        val initialRequesting = trade.offering.filterValues { it > 0 }
+        _uiState.update {
+            it.copy(
+                tradeDraft = it.tradeDraft.copy(
+                    open = true,
+                    tab = CatanTradeTab.PLAYER_TRADE,
+                    targetPlayerId = trade.proposerId,
+                    offering = initialOffering,
+                    requesting = initialRequesting,
+                    counterToTradeId = trade.id,
+                    counterActorId = responderId,
+                ),
+                selectedBuildTool = CatanBuildTool.NONE,
+                pendingBoardPin = null,
             )
         }
     }
@@ -431,14 +497,25 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
                     tab = CatanTradeTab.MARITIME_BANK,
                     maritimeGive = preferredGive,
                     maritimeReceive = preferredReceive,
+                    counterToTradeId = null,
+                    counterActorId = null,
                 ),
                 selectedBuildTool = CatanBuildTool.NONE,
+                pendingBoardPin = null,
             )
         }
     }
 
     fun closeTradeDrawer() {
-        _uiState.update { it.copy(tradeDraft = it.tradeDraft.copy(open = false)) }
+        _uiState.update {
+            it.copy(
+                tradeDraft = it.tradeDraft.copy(
+                    open = false,
+                    counterToTradeId = null,
+                    counterActorId = null,
+                ),
+            )
+        }
     }
 
     fun setTradeTab(tab: CatanTradeTab) {
@@ -451,7 +528,7 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
 
     fun adjustTradeOffering(resource: CatanResource, delta: Int) {
         val state = _uiState.value.matchState ?: return
-        val actorId = actingPlayerId(_uiState.value, state) ?: return
+        val actorId = _uiState.value.tradeDraft.counterActorId ?: actingPlayerId(_uiState.value, state) ?: return
         val maxAvail = state.playerById(actorId)?.resourceCount(resource) ?: 0
         _uiState.update { ui ->
             val cur = ui.tradeDraft.offering[resource] ?: 0
@@ -520,7 +597,7 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
     }
 
     // -------------------------------------------------------------------------
-    // Player Gameplay Actions
+    // Player Gameplay Actions (with Tap-to-Pin + Second-Tap / Confirm Bar)
     // -------------------------------------------------------------------------
 
     fun onBoardVertexTapped(vertexId: Int) {
@@ -529,40 +606,13 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
         val actorId = actingPlayerId(ui, state) ?: return
         if (state.activePlayer.id != actorId) return
 
-        when (state.phase) {
-            CatanPhase.SETUP_SETTLEMENT_1, CatanPhase.SETUP_SETTLEMENT_2 -> {
-                if (vertexId in CatanEngine.legalSetupSettlementVertices(state)) {
-                    dispatchAction(CatanAction.PlaceSetupSettlement(actorId, vertexId))
-                }
-            }
-            CatanPhase.MAIN_TURN -> {
-                val player = state.playerById(actorId) ?: return
-                val canUpgradeHere = vertexId in CatanEngine.legalCityVertices(state, actorId) &&
-                    player.hasResources(CatanCosts.CITY)
-                val canSettleHere = vertexId in CatanEngine.legalSettlementVertices(state, actorId) &&
-                    player.hasResources(CatanCosts.SETTLEMENT)
-
-                when (ui.selectedBuildTool) {
-                    CatanBuildTool.CITY -> if (canUpgradeHere) {
-                        dispatchAction(CatanAction.UpgradeCity(actorId, vertexId))
-                        _uiState.update { it.copy(selectedBuildTool = CatanBuildTool.NONE) }
-                    }
-                    CatanBuildTool.SETTLEMENT -> if (canSettleHere) {
-                        dispatchAction(CatanAction.BuildSettlement(actorId, vertexId))
-                        _uiState.update { it.copy(selectedBuildTool = CatanBuildTool.NONE) }
-                    }
-                    CatanBuildTool.NONE -> {
-                        // Smart direct tap-on-board build when player taps an affordable glowing vertex!
-                        if (canUpgradeHere) {
-                            dispatchAction(CatanAction.UpgradeCity(actorId, vertexId))
-                        } else if (canSettleHere) {
-                            dispatchAction(CatanAction.BuildSettlement(actorId, vertexId))
-                        }
-                    }
-                    CatanBuildTool.ROAD -> Unit
-                }
-            }
-            else -> Unit
+        val action = resolveVertexAction(ui, state, actorId, vertexId) ?: return
+        val pin = CatanBoardPin.Vertex(vertexId)
+        if (ui.pendingBoardPin == pin) {
+            _uiState.update { it.copy(pendingBoardPin = null) }
+            executeResolvedBoardAction(action)
+        } else {
+            _uiState.update { it.copy(pendingBoardPin = pin) }
         }
     }
 
@@ -572,30 +622,13 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
         val actorId = actingPlayerId(ui, state) ?: return
         if (state.activePlayer.id != actorId) return
 
-        when (state.phase) {
-            CatanPhase.SETUP_ROAD_1, CatanPhase.SETUP_ROAD_2 -> {
-                if (edgeId in CatanEngine.legalSetupRoadEdges(state)) {
-                    dispatchAction(CatanAction.PlaceSetupRoad(actorId, edgeId))
-                }
-            }
-            CatanPhase.ROAD_BUILDING_FREE -> {
-                if (edgeId in CatanEngine.legalRoadEdges(state, actorId)) {
-                    dispatchAction(CatanAction.BuildRoad(actorId, edgeId))
-                }
-            }
-            CatanPhase.MAIN_TURN -> {
-                val player = state.playerById(actorId) ?: return
-                if ((ui.selectedBuildTool == CatanBuildTool.ROAD || ui.selectedBuildTool == CatanBuildTool.NONE) &&
-                    player.hasResources(CatanCosts.ROAD) &&
-                    edgeId in CatanEngine.legalRoadEdges(state, actorId)
-                ) {
-                    dispatchAction(CatanAction.BuildRoad(actorId, edgeId))
-                    if (!player.hasResources(CatanCosts.ROAD)) {
-                        _uiState.update { it.copy(selectedBuildTool = CatanBuildTool.NONE) }
-                    }
-                }
-            }
-            else -> Unit
+        val action = resolveEdgeAction(ui, state, actorId, edgeId) ?: return
+        val pin = CatanBoardPin.Edge(edgeId)
+        if (ui.pendingBoardPin == pin) {
+            _uiState.update { it.copy(pendingBoardPin = null) }
+            executeResolvedBoardAction(action)
+        } else {
+            _uiState.update { it.copy(pendingBoardPin = pin) }
         }
     }
 
@@ -603,17 +636,122 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
         val ui = _uiState.value
         val state = ui.matchState ?: return
         val actorId = actingPlayerId(ui, state) ?: return
-        if (state.phase == CatanPhase.MOVE_ROBBER && state.activePlayer.id == actorId) {
-            if (hexId in CatanEngine.legalRobberHexIds(state, actorId)) {
-                dispatchAction(CatanAction.MoveRobber(actorId, hexId))
+        if (state.phase != CatanPhase.MOVE_ROBBER || state.activePlayer.id != actorId) return
+        if (hexId !in CatanEngine.legalRobberHexIds(state, actorId)) return
+
+        val pin = CatanBoardPin.Hex(hexId)
+        if (ui.pendingBoardPin == pin) {
+            _uiState.update { it.copy(pendingBoardPin = null) }
+            dispatchAction(CatanAction.MoveRobber(actorId, hexId))
+        } else {
+            _uiState.update { it.copy(pendingBoardPin = pin) }
+        }
+    }
+
+    fun confirmPendingBoardPin() {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        val actorId = actingPlayerId(ui, state) ?: return
+        val pin = ui.pendingBoardPin ?: return
+        _uiState.update { it.copy(pendingBoardPin = null) }
+
+        val action = when (pin) {
+            is CatanBoardPin.Vertex -> resolveVertexAction(ui, state, actorId, pin.vertexId)
+            is CatanBoardPin.Edge -> resolveEdgeAction(ui, state, actorId, pin.edgeId)
+            is CatanBoardPin.Hex -> if (state.phase == CatanPhase.MOVE_ROBBER && pin.hexId in CatanEngine.legalRobberHexIds(state, actorId)) {
+                CatanAction.MoveRobber(actorId, pin.hexId)
+            } else null
+        } ?: return
+        executeResolvedBoardAction(action)
+    }
+
+    private fun resolveVertexAction(
+        ui: CatanUiState,
+        state: CatanGameState,
+        actorId: String,
+        vertexId: Int,
+    ): CatanAction? = when (state.phase) {
+        CatanPhase.SETUP_SETTLEMENT_1, CatanPhase.SETUP_SETTLEMENT_2 ->
+            if (vertexId in CatanEngine.legalSetupSettlementVertices(state)) {
+                CatanAction.PlaceSetupSettlement(actorId, vertexId)
+            } else null
+        CatanPhase.MAIN_TURN -> {
+            val player = state.playerById(actorId) ?: return null
+            val canUpgradeHere = vertexId in CatanEngine.legalCityVertices(state, actorId) &&
+                player.hasResources(CatanCosts.CITY)
+            val canSettleHere = vertexId in CatanEngine.legalSettlementVertices(state, actorId) &&
+                player.hasResources(CatanCosts.SETTLEMENT)
+            when (ui.selectedBuildTool) {
+                CatanBuildTool.CITY -> if (canUpgradeHere) CatanAction.UpgradeCity(actorId, vertexId) else null
+                CatanBuildTool.SETTLEMENT -> if (canSettleHere) CatanAction.BuildSettlement(actorId, vertexId) else null
+                CatanBuildTool.NONE -> when {
+                    canUpgradeHere -> CatanAction.UpgradeCity(actorId, vertexId)
+                    canSettleHere -> CatanAction.BuildSettlement(actorId, vertexId)
+                    else -> null
+                }
+                CatanBuildTool.ROAD -> null
             }
         }
+        else -> null
+    }
+
+    private fun resolveEdgeAction(
+        ui: CatanUiState,
+        state: CatanGameState,
+        actorId: String,
+        edgeId: Int,
+    ): CatanAction? = when (state.phase) {
+        CatanPhase.SETUP_ROAD_1, CatanPhase.SETUP_ROAD_2 ->
+            if (edgeId in CatanEngine.legalSetupRoadEdges(state)) {
+                CatanAction.PlaceSetupRoad(actorId, edgeId)
+            } else null
+        CatanPhase.ROAD_BUILDING_FREE ->
+            if (edgeId in CatanEngine.legalRoadEdges(state, actorId)) {
+                CatanAction.BuildRoad(actorId, edgeId)
+            } else null
+        CatanPhase.MAIN_TURN -> {
+            val player = state.playerById(actorId) ?: return null
+            if ((ui.selectedBuildTool == CatanBuildTool.ROAD || ui.selectedBuildTool == CatanBuildTool.NONE) &&
+                player.hasResources(CatanCosts.ROAD) &&
+                edgeId in CatanEngine.legalRoadEdges(state, actorId)
+            ) {
+                CatanAction.BuildRoad(actorId, edgeId)
+            } else null
+        }
+        else -> null
+    }
+
+    private fun executeResolvedBoardAction(action: CatanAction) {
+        dispatchAction(action)
+        if (action is CatanAction.UpgradeCity || action is CatanAction.BuildSettlement) {
+            _uiState.update { it.copy(selectedBuildTool = CatanBuildTool.NONE) }
+        }
+    }
+
+    fun undoSetupSettlement() {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        val actorId = actingPlayerId(ui, state) ?: return
+        _uiState.update { it.copy(pendingBoardPin = null) }
+        dispatchAction(CatanAction.UndoSetupSettlement(actorId))
+    }
+
+    fun claimGoldResources(chosen: Map<CatanResource, Int>) {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        val goldActor = if (ui.isPassAndPlay) {
+            state.pendingGoldPicks.keys.firstOrNull { id -> state.playerById(id)?.effectiveBot() != true }
+        } else {
+            actingPlayerId(ui, state)
+        } ?: return
+        dispatchAction(CatanAction.ClaimGoldResources(goldActor, chosen))
     }
 
     fun rollDice() {
         val ui = _uiState.value
         val state = ui.matchState ?: return
         val actorId = actingPlayerId(ui, state) ?: return
+        _uiState.update { it.copy(pendingBoardPin = null) }
         dispatchAction(CatanAction.RollDice(actorId))
     }
 
@@ -690,21 +828,36 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
     fun submitPlayerTradeOffer() {
         val ui = _uiState.value
         val state = ui.matchState ?: return
-        val actorId = actingPlayerId(ui, state) ?: return
-        dispatchAction(
-            CatanAction.ProposeTrade(
-                actorId = actorId,
-                targetPlayerId = ui.tradeDraft.targetPlayerId,
-                offering = ui.tradeDraft.offering,
-                requesting = ui.tradeDraft.requesting,
-            ),
-        )
+        val counterId = ui.tradeDraft.counterToTradeId
+        if (counterId != null) {
+            val counterActor = ui.tradeDraft.counterActorId ?: actingPlayerId(ui, state) ?: return
+            dispatchAction(
+                CatanAction.CounterTrade(
+                    actorId = counterActor,
+                    tradeId = counterId,
+                    offering = ui.tradeDraft.offering,
+                    requesting = ui.tradeDraft.requesting,
+                ),
+            )
+        } else {
+            val actorId = actingPlayerId(ui, state) ?: return
+            dispatchAction(
+                CatanAction.ProposeTrade(
+                    actorId = actorId,
+                    targetPlayerId = ui.tradeDraft.targetPlayerId,
+                    offering = ui.tradeDraft.offering,
+                    requesting = ui.tradeDraft.requesting,
+                ),
+            )
+        }
         _uiState.update {
             it.copy(
                 tradeDraft = it.tradeDraft.copy(
                     open = false,
                     offering = emptyMap(),
                     requesting = emptyMap(),
+                    counterToTradeId = null,
+                    counterActorId = null,
                 ),
             )
         }
@@ -816,6 +969,9 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
                 if (next.phase == CatanPhase.DISCARD_SEVEN) {
                     next.pendingDiscardPlayerIds.firstOrNull { id -> next.playerById(id)?.effectiveBot() != true }
                         ?: prevUi.viewingPlayerId
+                } else if (next.phase == CatanPhase.GOLD_HARVEST_CHOICE) {
+                    next.pendingGoldPicks.keys.firstOrNull { id -> next.playerById(id)?.effectiveBot() != true }
+                        ?: prevUi.viewingPlayerId
                 } else if (!nextActive.isBot) {
                     nextActive.id
                 } else {
@@ -832,6 +988,7 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
                 matchState = next,
                 viewingPlayerId = nextViewing,
                 handoffPlayerName = handoff,
+                pendingBoardPin = null,
                 selectedBuildTool = if (next.phase == CatanPhase.ROAD_BUILDING_FREE) CatanBuildTool.ROAD
                 else if (next.phase != CatanPhase.MAIN_TURN) CatanBuildTool.NONE
                 else it.selectedBuildTool,
@@ -968,7 +1125,7 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
         if (!isStartingOnlineMatch.compareAndSet(false, true)) return
 
         val base = (overrideSeats ?: room.roster).ifEmpty { room.roster }
-        val targetCount = maxOf(base.size, 3).coerceIn(3, 4)
+        val targetCount = maxOf(base.size, 3).coerceIn(3, 6)
         val padded = padSeats(base, targetCount, uid, _uiState.value.localDisplayName, _uiState.value.localAvatarId)
         val deduped = PlayerNameUtils.deduplicateNames(
             items = padded,
@@ -1152,7 +1309,7 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
         val ui = _uiState.value
         if (nearbyState.value.role != NearbyRole.HOST) return
         val hostId = ui.localPlayerId.ifBlank { "catan_host" }
-        val targetCount = maxOf(ui.nearbyRoster.size + 1, ui.playerCount).coerceIn(3, 4)
+        val targetCount = maxOf(ui.nearbyRoster.size + 1, ui.playerCount).coerceIn(3, 6)
         val padded = padSeats(ui.nearbyRoster, targetCount, hostId, ui.localDisplayName, ui.localAvatarId)
         val deduped = PlayerNameUtils.deduplicateNames(
             items = padded,
@@ -1280,10 +1437,10 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
             val nextRoster = (withoutOld + LobbySeat(
                 id = guestId,
                 name = guestName,
-                colorIndex = (withoutOld.size + 1).coerceAtMost(3),
+                colorIndex = (withoutOld.size + 1).coerceAtMost(5),
                 avatarId = guestAvatar,
                 isBot = false,
-            )).take(3)
+            )).take(5)
             nearbyManager.sendSeatAssigned(endpointId, GameCatalog.CATAN_ID, guestId)
             nearbyManager.broadcastRoster(nextRoster, ui.nearbyVoiceChatEnabled)
             ui.copy(nearbyRoster = nextRoster)
@@ -1350,7 +1507,8 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
 
     private fun persistLocalMatch(state: CatanGameState) {
         if (_uiState.value.playMode != GuildPlayMode.PASS_AND_PLAY) return
-        viewModelScope.launch(Dispatchers.IO) {
+        persistJob?.cancel()
+        persistJob = viewModelScope.launch(Dispatchers.IO) {
             if (state.phase == CatanPhase.GAME_OVER) {
                 matchStore.clearLocalMatch(GameCatalog.CATAN_ID)
                 _uiState.update { it.copy(savedLocalMatch = null) }
@@ -1448,17 +1606,23 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
         }
         existing.forEach { seat ->
             if (out.none { it.id == seat.id } && out.size < targetCount) {
-                out.add(seat.copy(colorIndex = out.size.coerceAtMost(3)))
+                out.add(seat.copy(colorIndex = out.size.coerceAtMost(5)))
             }
         }
-        val botNames = listOf("Captain Darius", "Lady Shirin", "Navigator Rostam", "Merchant Soraya")
+        val botNames = listOf(
+            "Captain Darius",
+            "Lady Shirin",
+            "Navigator Rostam",
+            "Merchant Soraya",
+            "Admiral Bahram",
+        )
         var botIdx = 0
         while (out.size < targetCount) {
             out.add(
                 LobbySeat(
                     id = "catan_bot_${out.size}",
                     name = botNames[botIdx % botNames.size],
-                    colorIndex = out.size.coerceAtMost(3),
+                    colorIndex = out.size.coerceAtMost(5),
                     avatarId = ((hostAvatarId + out.size * 5) % 30),
                     isBot = true,
                 ),
@@ -1474,7 +1638,13 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
         localName: String,
         localAvatarId: Int,
     ): List<CatanSeatDraft> {
-        val botNames = listOf("Captain Darius", "Lady Shirin", "Navigator Rostam")
+        val botNames = listOf(
+            "Captain Darius",
+            "Lady Shirin",
+            "Navigator Rostam",
+            "Merchant Soraya",
+            "Admiral Bahram",
+        )
         return List(count) { idx ->
             if (idx == 0) {
                 CatanSeatDraft(
@@ -1489,7 +1659,7 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
                     id = "catan_seat_$idx",
                     name = botNames[(idx - 1) % botNames.size],
                     avatarId = (localAvatarId + idx * 6) % 30,
-                    colorIndex = idx,
+                    colorIndex = idx.coerceAtMost(5),
                     isBot = true,
                 )
             }

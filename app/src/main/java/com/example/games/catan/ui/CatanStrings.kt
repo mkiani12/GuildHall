@@ -39,6 +39,7 @@ object CatanStrings {
         CatanTerrain.FIELDS -> if (fa) "گندم‌زار" else "Fields"
         CatanTerrain.MOUNTAINS -> if (fa) "کوهستان" else "Mountains"
         CatanTerrain.DESERT -> if (fa) "کویر" else "Desert"
+        CatanTerrain.GOLD_RIVER -> if (fa) "رود طلا" else "Gold River"
     }
 
     fun harborLabel(type: CatanHarborType, fa: Boolean): String = when (type) {
@@ -111,6 +112,7 @@ object CatanStrings {
             CatanPhase.MOVE_ROBBER -> if (fa) "روی یک شش‌ضلعی جدید بزنید تا راهزن را جابه‌جا کنید" else "Tap a new hex to move the Robber"
             CatanPhase.STEAL_CARD -> if (fa) "رقیبی را برای گرفتن ۱ منبع تصادفی انتخاب کنید" else "Choose an adjacent rival to raid 1 resource"
             CatanPhase.ROAD_BUILDING_FREE -> if (fa) "روی نقشه بزنید تا $freeRoads جاده رایگان بکشید" else "Tap glowing edges to place $freeRoads free road(s)"
+            CatanPhase.GOLD_HARVEST_CHOICE -> if (fa) "رود طلا جاری شد! منابع دلخواه خود را بردارید" else "Gold River flows! Claim your chosen resources"
             CatanPhase.MAIN_TURN -> if (fa) "بسازید، معامله کنید یا نوبت را تمام کنید" else "Tap glowing spots to build, trade, or end turn"
             CatanPhase.GAME_OVER -> if (fa) "مسابقه به پایان رسید!" else "Match Complete!"
         }
@@ -209,4 +211,19 @@ object CatanStrings {
     } else {
         "$playerName leads Knight #$knights into battle!"
     }
+
+    // Tactical Upgrade & Rule Variant Strings
+    fun harborMaster(fa: Boolean) = if (fa) "استاد بندرها (+۲)" else "Harbor Master (+2 VP)"
+    fun harborMasterShort(fa: Boolean) = if (fa) "استاد بندر" else "Harbor Master"
+    fun goldHexes(fa: Boolean) = if (fa) "شش‌ضلعی‌های رود طلا" else "Gold River Hexes"
+    fun extendedMapBadge(fa: Boolean) = if (fa) "جزیره بزرگ ۳۰خانه‌ای (۵–۶ نفر)" else "30-Hex Extended Island (5–6P)"
+    fun undoSettlement(fa: Boolean) = if (fa) "بازگردانی آبادی" else "Undo Settlement"
+    fun counterOffer(fa: Boolean) = if (fa) "پیشنهاد متقابل" else "Counter-Offer"
+    fun sendCounterOffer(fa: Boolean) = if (fa) "ارسال پیشنهاد متقابل" else "Send Counter-Offer"
+    fun tacticalLedgerTitle(fa: Boolean) = if (fa) "دفترچه تاکتیکی جزیره" else "Island Tactical Ledger"
+    fun productionForecastTab(fa: Boolean) = if (fa) "پیش‌بینی تولید" else "Production Odds"
+    fun diceHistogramTab(fa: Boolean) = if (fa) "نمودار تاس‌ها" else "Dice Roll Chart"
+    fun goldRiverHarvestTitle(fa: Boolean) = if (fa) "برداشت رود طلا" else "Gold River Harvest"
+    fun pipHeatmapLabel(fa: Boolean) = if (fa) "نقشه گرمایی امتیازها" else "Pip-Yield Heatmap"
+    fun tacticalStatsTooltip(fa: Boolean) = if (fa) "پیش‌بینی تولید و نمودار تاس" else "Production Odds & Dice Chart"
 }

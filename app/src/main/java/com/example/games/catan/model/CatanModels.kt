@@ -14,7 +14,8 @@ enum class CatanTerrain {
     PASTURE,
     FIELDS,
     MOUNTAINS,
-    DESERT;
+    DESERT,
+    GOLD_RIVER;
 
     fun produces(): CatanResource? = when (this) {
         FOREST -> CatanResource.LUMBER
@@ -23,6 +24,7 @@ enum class CatanTerrain {
         FIELDS -> CatanResource.GRAIN
         MOUNTAINS -> CatanResource.ORE
         DESERT -> null
+        GOLD_RIVER -> null // Produces player's choice of resource on roll
     }
 }
 
@@ -110,6 +112,8 @@ data class CatanRulesConfig(
     val friendlyRobber: Boolean = false,
     val targetVictoryPoints: Int = 10,
     val botDifficulty: CatanBotDifficulty = CatanBotDifficulty.BALANCED,
+    val harborMasterEnabled: Boolean = false,
+    val goldHexesEnabled: Boolean = false,
 )
 
 enum class CatanPhase {
@@ -118,6 +122,7 @@ enum class CatanPhase {
     SETUP_SETTLEMENT_2,
     SETUP_ROAD_2,
     PRE_ROLL,
+    GOLD_HARVEST_CHOICE,
     DISCARD_SEVEN,
     MOVE_ROBBER,
     STEAL_CARD,
@@ -139,6 +144,15 @@ data class CatanTradeOffer(
     val offering: Map<CatanResource, Int> = emptyMap(),
     val requesting: Map<CatanResource, Int> = emptyMap(),
     val responses: Map<String, CatanTradeResponseStatus> = emptyMap(),
+    val isCounterOffer: Boolean = false,
+    val counterToTradeId: String? = null,
+)
+
+data class CatanSetupUndoPoint(
+    val actorId: String,
+    val vertexId: Int,
+    val restorePhase: CatanPhase,
+    val gainedResources: Map<CatanResource, Int> = emptyMap(),
 )
 
 data class CatanHarvestEvent(
@@ -223,6 +237,11 @@ data class CatanGameState(
     val longestRoadLength: Int = 0,
     val largestArmyHolderId: String? = null,
     val largestArmyCount: Int = 0,
+    val harborMasterHolderId: String? = null,
+    val harborMasterPoints: Int = 0,
+    val diceRollHistory: List<Int> = emptyList(),
+    val pendingGoldPicks: Map<String, Int> = emptyMap(),
+    val lastSetupSnapshot: CatanSetupUndoPoint? = null,
     val activeTrade: CatanTradeOffer? = null,
     val lastHarvest: CatanHarvestEvent? = null,
     val lastDevCardReveal: CatanDevCardReveal? = null,
@@ -244,6 +263,7 @@ data class CatanGameState(
         }
         if (longestRoadHolderId == playerId) vp += 2
         if (largestArmyHolderId == playerId) vp += 2
+        if (rules.harborMasterEnabled && harborMasterHolderId == playerId) vp += 2
         return vp
     }
 
@@ -350,8 +370,24 @@ sealed interface CatanAction {
         val partnerId: String,
     ) : CatanAction
 
+        data class CounterTrade(
+        override val actorId: String,
+        val tradeId: String,
+        val offering: Map<CatanResource, Int>,
+        val requesting: Map<CatanResource, Int>,
+    ) : CatanAction
+
         data class CancelTrade(
         override val actorId: String,
+    ) : CatanAction
+
+        data class UndoSetupSettlement(
+        override val actorId: String,
+    ) : CatanAction
+
+        data class ClaimGoldResources(
+        override val actorId: String,
+        val chosen: Map<CatanResource, Int>,
     ) : CatanAction
 
         data class EndTurn(

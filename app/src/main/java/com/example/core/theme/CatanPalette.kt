@@ -44,6 +44,11 @@ object CatanPalette {
     val DesertHighlight = Color(0xFFE4C692)
     val DesertDetail = Color(0xFF9F7A46)
 
+    val GoldRiverFill = Color(0xFFB5821A)
+    val GoldRiverHighlight = Color(0xFFF6D265)
+    val GoldRiverWater = Color(0xFF287C9C)
+    val GoldRiverShimmer = Color(0xFFFFF2B2)
+
     // Resource Card & Badge Accents
     val ResLumber = Color(0xFF225C3B)
     val ResBrick = Color(0xFFA94326)
@@ -63,14 +68,27 @@ object CatanPalette {
     val ShipSailShade = Color(0xFFE4D3B1)
     val ShipWakeFoam = Color(0xFFBCE6F2)
     val HarborActiveAura = Color(0xFFFFD86B)
+    val HarborMasterTeal = Color(0xFF1F8E8A)
 
-    // Robber Figurine & Highlights
+    // Robber Figurine, Longest Road Glow, Pip Heatmap & Pin Confirmation
     val RobberBody = Color(0xFF241E24)
     val RobberRim = Color(0xFF8E7B90)
     val RobberGlow = Color(0xFFE53935)
     val LegalBuildGlow = Color(0xFFFFD54F)
     val LegalBuildFill = Color(0xFF2A1D0A)
     val RolledHexHalo = Color(0xFFFFE082)
+    val LongestRoadGlow = Color(0xFFFFD54F)
+    val LongestRoadCore = Color(0xFFFFF3C4)
+    val HeatmapPeak = Color(0xFF27C281)
+    val HeatmapHigh = Color(0xFFE9B93B)
+    val HeatmapMedium = Color(0xFFD97828)
+    val HeatmapLow = Color(0xFF6B7B8C)
+    val PinConfirmBrass = Color(0xFFFFE082)
+    val WeatherCloudMist = Color(0xFFE6F4FA)
+    val DiceIvory = Color(0xFFFAF2DF)
+    val DiceIvoryEdge = Color(0xFFCBB68E)
+    val DicePipInk = Color(0xFF1F1611)
+    val DiceCrimson = Color(0xFFA82020)
 
     // Development Card Types
     val DevKnightAccent = Color(0xFF8E2424)
@@ -113,12 +131,14 @@ object CatanPalette {
     val PopupRaidCrimson = Color(0xFFC93434)
     val BanterCardBg = Color(0xFF1E1612)
 
-    // 4 Player Piece Colors (high contrast on terrain)
+    // 6 Player Piece Colors (high contrast on terrain — supports 3-6 player games)
     val PlayerPieceColors = listOf(
         Color(0xFFD32F2F), // 0: Crimson
         Color(0xFF1E6BB8), // 1: Royal Sapphire
         Color(0xFFE09F1F), // 2: Burnished Amber
-        Color(0xFFF3ECE0), // 3: Carved Ivory (or Guild Plum fallback for text contrast)
+        Color(0xFFF3ECE0), // 3: Carved Ivory
+        Color(0xFF7B3FA0), // 4: Imperial Violet
+        Color(0xFF198A7E), // 5: Verdigris Teal
     )
 
     val PlayerPieceBorderColors = listOf(
@@ -126,6 +146,8 @@ object CatanPalette {
         Color(0xFF0A2A4D),
         Color(0xFF5B3B05),
         Color(0xFF3E3026),
+        Color(0xFF331447),
+        Color(0xFF0A3C37),
     )
 
     fun playerPieceColor(colorIndex: Int): Color =

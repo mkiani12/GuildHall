@@ -19,9 +19,10 @@ data class CatanVpBreakdown(
     val longestRoadVp: Int,
     val largestArmyVp: Int,
     val hiddenDevVp: Int,
+    val harborMasterVp: Int = 0,
 ) {
     val total: Int
-        get() = settlementsVp + citiesVp + longestRoadVp + largestArmyVp + hiddenDevVp
+        get() = settlementsVp + citiesVp + longestRoadVp + largestArmyVp + hiddenDevVp + harborMasterVp
 }
 
 data class CatanPlayerMatchStat(
@@ -71,6 +72,7 @@ object CatanMatchAnalytics {
             }
             val longestRoadVp = if (state.longestRoadHolderId == player.id) 2 else 0
             val largestArmyVp = if (state.largestArmyHolderId == player.id) 2 else 0
+            val harborMasterVp = if (state.rules.harborMasterEnabled && state.harborMasterHolderId == player.id) 2 else 0
             val hiddenDevVp = player.hiddenVpCardCount()
             val roadLen = CatanEngine.longestRoadLengthForPlayer(state, player.id)
             val roadsBuilt = state.roads.values.count { it.ownerId == player.id }
@@ -95,6 +97,7 @@ object CatanMatchAnalytics {
                     longestRoadVp = longestRoadVp,
                     largestArmyVp = largestArmyVp,
                     hiddenDevVp = hiddenDevVp,
+                    harborMasterVp = harborMasterVp,
                 ),
                 settlementsCount = settlements,
                 citiesCount = cities,

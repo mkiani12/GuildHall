@@ -4,11 +4,10 @@ import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 
 /**
- * Moshi codec for Catan Classic local auto-save, Nearby P2P sync, and Firestore transport.
- * Uses string-keyed wire DTOs so Moshi round-trips Int maps, sealed actions, and dice pairs deterministically.
+ * Moshi JSON serializer/deserializer for Catan Classic states & actions.
+ * Used for Pass-and-Play auto-save, Nearby P2P JSON sync, and Firestore online rooms.
  */
 object CatanStateCodec {
-
     private val moshi: Moshi = Moshi.Builder()
         .addLast(KotlinJsonAdapterFactory())
         .build()
@@ -16,213 +15,378 @@ object CatanStateCodec {
     private val stateWireAdapter = moshi.adapter(CatanGameStateWire::class.java)
     private val actionWireAdapter = moshi.adapter(CatanActionWire::class.java)
 
-    private data class CatanGameStateWire(
-        val matchId: String,
-        val rules: CatanRulesConfig = CatanRulesConfig(),
-        val players: List<CatanPlayerState>,
-        val hexes: List<CatanHexTile>,
-        val harbors: List<CatanHarbor>,
-        val buildings: Map<String, CatanVertexBuilding> = emptyMap(),
-        val roads: Map<String, CatanEdgeRoad> = emptyMap(),
-        val robberHexId: Int = 0,
-        val devDeck: List<CatanDevCardType> = emptyList(),
-        val phase: CatanPhase = CatanPhase.SETUP_SETTLEMENT_1,
-        val activePlayerIndex: Int = 0,
-        val turnNumber: Int = 1,
-        val revision: Int = 0,
-        val lastDieA: Int? = null,
-        val lastDieB: Int? = null,
-        val lastSetupSettlementVertexId: Int? = null,
-        val devCardPlayedThisTurn: Boolean = false,
-        val returnToPreRollAfterRobber: Boolean = false,
-        val freeRoadsRemaining: Int = 0,
-        val pendingDiscardPlayerIds: List<String> = emptyList(),
-        val pendingStealVictimIds: List<String> = emptyList(),
-        val longestRoadHolderId: String? = null,
-        val longestRoadLength: Int = 0,
-        val largestArmyHolderId: String? = null,
-        val largestArmyCount: Int = 0,
-        val activeTrade: CatanTradeOffer? = null,
-        val lastHarvest: CatanHarvestEvent? = null,
-        val lastDevCardReveal: CatanDevCardReveal? = null,
-        val winnerId: String? = null,
-        val log: List<CatanLogEntry> = emptyList(),
-        val rngSeed: Long = 1L,
-    )
-
-    private data class CatanActionWire(
-        val kind: String,
-        val actorId: String,
-        val vertexId: Int? = null,
-        val edgeId: Int? = null,
-        val hexId: Int? = null,
-        val forcedDieA: Int? = null,
-        val forcedDieB: Int? = null,
-        val victimId: String? = null,
-        val targetPlayerId: String? = null,
-        val tradeId: String? = null,
-        val partnerId: String? = null,
-        val accept: Boolean? = null,
-        val resourceA: CatanResource? = null,
-        val resourceB: CatanResource? = null,
-        val offering: Map<CatanResource, Int>? = null,
-        val requesting: Map<CatanResource, Int>? = null,
-    )
-
     fun encodeState(state: CatanGameState): String {
-        val wire = CatanGameStateWire(
-            matchId = state.matchId,
-            rules = state.rules,
-            players = state.players,
-            hexes = state.hexes,
-            harbors = state.harbors,
-            buildings = state.buildings.mapKeys { it.key.toString() },
-            roads = state.roads.mapKeys { it.key.toString() },
-            robberHexId = state.robberHexId,
-            devDeck = state.devDeck,
-            phase = state.phase,
-            activePlayerIndex = state.activePlayerIndex,
-            turnNumber = state.turnNumber,
-            revision = state.revision,
-            lastDieA = state.lastDice?.first,
-            lastDieB = state.lastDice?.second,
-            lastSetupSettlementVertexId = state.lastSetupSettlementVertexId,
-            devCardPlayedThisTurn = state.devCardPlayedThisTurn,
-            returnToPreRollAfterRobber = state.returnToPreRollAfterRobber,
-            freeRoadsRemaining = state.freeRoadsRemaining,
-            pendingDiscardPlayerIds = state.pendingDiscardPlayerIds,
-            pendingStealVictimIds = state.pendingStealVictimIds,
-            longestRoadHolderId = state.longestRoadHolderId,
-            longestRoadLength = state.longestRoadLength,
-            largestArmyHolderId = state.largestArmyHolderId,
-            largestArmyCount = state.largestArmyCount,
-            activeTrade = state.activeTrade,
-            lastHarvest = state.lastHarvest,
-            lastDevCardReveal = state.lastDevCardReveal,
-            winnerId = state.winnerId,
-            log = state.log,
-            rngSeed = state.rngSeed,
-        )
-        return stateWireAdapter.toJson(wire)
+        return stateWireAdapter.toJson(state.toWire())
     }
 
-    fun decodeState(raw: String?): CatanGameState? {
-        if (raw.isNullOrBlank()) return null
-        val wire = runCatching { stateWireAdapter.fromJson(raw) }.getOrNull() ?: return null
-        val dice = if (wire.lastDieA != null && wire.lastDieB != null) {
-            wire.lastDieA to wire.lastDieB
-        } else {
-            null
-        }
-        return CatanGameState(
-            matchId = wire.matchId,
-            rules = wire.rules,
-            players = wire.players,
-            hexes = wire.hexes,
-            harbors = wire.harbors,
-            buildings = wire.buildings.mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v } }.toMap(),
-            roads = wire.roads.mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v } }.toMap(),
-            robberHexId = wire.robberHexId,
-            devDeck = wire.devDeck,
-            phase = wire.phase,
-            activePlayerIndex = wire.activePlayerIndex,
-            turnNumber = wire.turnNumber,
-            revision = wire.revision,
-            lastDice = dice,
-            lastSetupSettlementVertexId = wire.lastSetupSettlementVertexId,
-            devCardPlayedThisTurn = wire.devCardPlayedThisTurn,
-            returnToPreRollAfterRobber = wire.returnToPreRollAfterRobber,
-            freeRoadsRemaining = wire.freeRoadsRemaining,
-            pendingDiscardPlayerIds = wire.pendingDiscardPlayerIds,
-            pendingStealVictimIds = wire.pendingStealVictimIds,
-            longestRoadHolderId = wire.longestRoadHolderId,
-            longestRoadLength = wire.longestRoadLength,
-            largestArmyHolderId = wire.largestArmyHolderId,
-            largestArmyCount = wire.largestArmyCount,
-            activeTrade = wire.activeTrade,
-            lastHarvest = wire.lastHarvest,
-            lastDevCardReveal = wire.lastDevCardReveal,
-            winnerId = wire.winnerId,
-            log = wire.log,
-            rngSeed = wire.rngSeed,
-        )
+    fun decodeState(json: String): CatanGameState? {
+        if (json.isBlank()) return null
+        return runCatching { stateWireAdapter.fromJson(json)?.toDomain() }.getOrNull()
+    }
+
+    fun toFirestoreBoardState(state: CatanGameState): Map<String, Any> = buildMap {
+        put("engine", "CATAN_V1")
+        put("revision", state.revision)
+        put("phase", state.phase.name)
+        put("turnNumber", state.turnNumber)
+        state.winnerId?.let { put("winnerId", it) }
+        put("stateJson", encodeState(state))
+    }
+
+    fun fromFirestoreBoardState(rawBoardState: Map<String, Any?>?): CatanGameState? {
+        val stateJson = rawBoardState?.get("stateJson") as? String ?: return null
+        return decodeState(stateJson)
     }
 
     fun encodeAction(action: CatanAction): String {
         val wire = when (action) {
             is CatanAction.PlaceSetupSettlement -> CatanActionWire("PLACE_SETUP_SETTLEMENT", action.actorId, vertexId = action.vertexId)
             is CatanAction.PlaceSetupRoad -> CatanActionWire("PLACE_SETUP_ROAD", action.actorId, edgeId = action.edgeId)
-            is CatanAction.RollDice -> CatanActionWire("ROLL_DICE", action.actorId, forcedDieA = action.forcedDieA, forcedDieB = action.forcedDieB)
-            is CatanAction.DiscardResources -> CatanActionWire("DISCARD_RESOURCES", action.actorId, offering = action.discarded)
+            is CatanAction.UndoSetupSettlement -> CatanActionWire("UNDO_SETUP_SETTLEMENT", action.actorId)
+            is CatanAction.RollDice -> CatanActionWire("ROLL_DICE", action.actorId, dieA = action.forcedDieA, dieB = action.forcedDieB)
+            is CatanAction.ClaimGoldResources -> CatanActionWire("CLAIM_GOLD_RESOURCES", action.actorId, mapA = encodeResMap(action.chosen))
+            is CatanAction.DiscardResources -> CatanActionWire("DISCARD_RESOURCES", action.actorId, mapA = encodeResMap(action.discarded))
             is CatanAction.MoveRobber -> CatanActionWire("MOVE_ROBBER", action.actorId, hexId = action.hexId)
-            is CatanAction.StealFromPlayer -> CatanActionWire("STEAL_FROM_PLAYER", action.actorId, victimId = action.victimId)
+            is CatanAction.StealFromPlayer -> CatanActionWire("STEAL_FROM_PLAYER", action.actorId, targetId = action.victimId)
             is CatanAction.BuildRoad -> CatanActionWire("BUILD_ROAD", action.actorId, edgeId = action.edgeId)
             is CatanAction.BuildSettlement -> CatanActionWire("BUILD_SETTLEMENT", action.actorId, vertexId = action.vertexId)
             is CatanAction.UpgradeCity -> CatanActionWire("UPGRADE_CITY", action.actorId, vertexId = action.vertexId)
             is CatanAction.BuyDevCard -> CatanActionWire("BUY_DEV_CARD", action.actorId)
             is CatanAction.PlayKnight -> CatanActionWire("PLAY_KNIGHT", action.actorId)
             is CatanAction.PlayRoadBuilding -> CatanActionWire("PLAY_ROAD_BUILDING", action.actorId)
-            is CatanAction.PlayYearOfPlenty -> CatanActionWire("PLAY_YEAR_OF_PLENTY", action.actorId, resourceA = action.resourceA, resourceB = action.resourceB)
-            is CatanAction.PlayMonopoly -> CatanActionWire("PLAY_MONOPOLY", action.actorId, resourceA = action.resource)
-            is CatanAction.MaritimeTrade -> CatanActionWire("MARITIME_TRADE", action.actorId, resourceA = action.giveResource, resourceB = action.receiveResource)
-            is CatanAction.ProposeTrade -> CatanActionWire("PROPOSE_TRADE", action.actorId, targetPlayerId = action.targetPlayerId, offering = action.offering, requesting = action.requesting)
-            is CatanAction.RespondTrade -> CatanActionWire("RESPOND_TRADE", action.actorId, tradeId = action.tradeId, accept = action.accept)
-            is CatanAction.FinalizeTrade -> CatanActionWire("FINALIZE_TRADE", action.actorId, tradeId = action.tradeId, partnerId = action.partnerId)
+            is CatanAction.PlayYearOfPlenty -> CatanActionWire("PLAY_YEAR_OF_PLENTY", action.actorId, resourceA = action.resourceA.name, resourceB = action.resourceB.name)
+            is CatanAction.PlayMonopoly -> CatanActionWire("PLAY_MONOPOLY", action.actorId, resourceA = action.resource.name)
+            is CatanAction.MaritimeTrade -> CatanActionWire("MARITIME_TRADE", action.actorId, resourceA = action.giveResource.name, resourceB = action.receiveResource.name)
+            is CatanAction.ProposeTrade -> CatanActionWire("PROPOSE_TRADE", action.actorId, targetId = action.targetPlayerId, mapA = encodeResMap(action.offering), mapB = encodeResMap(action.requesting))
+            is CatanAction.RespondTrade -> CatanActionWire("RESPOND_TRADE", action.actorId, tradeId = action.tradeId, flag = action.accept)
+            is CatanAction.FinalizeTrade -> CatanActionWire("FINALIZE_TRADE", action.actorId, tradeId = action.tradeId, targetId = action.partnerId)
+            is CatanAction.CounterTrade -> CatanActionWire("COUNTER_TRADE", action.actorId, tradeId = action.tradeId, mapA = encodeResMap(action.offering), mapB = encodeResMap(action.requesting))
             is CatanAction.CancelTrade -> CatanActionWire("CANCEL_TRADE", action.actorId)
             is CatanAction.EndTurn -> CatanActionWire("END_TURN", action.actorId)
         }
         return actionWireAdapter.toJson(wire)
     }
 
-    fun decodeAction(raw: String?): CatanAction? {
-        if (raw.isNullOrBlank()) return null
-        val w = runCatching { actionWireAdapter.fromJson(raw) }.getOrNull() ?: return null
-        return when (w.kind) {
-            "PLACE_SETUP_SETTLEMENT" -> w.vertexId?.let { CatanAction.PlaceSetupSettlement(w.actorId, it) }
-            "PLACE_SETUP_ROAD" -> w.edgeId?.let { CatanAction.PlaceSetupRoad(w.actorId, it) }
-            "ROLL_DICE" -> CatanAction.RollDice(w.actorId, w.forcedDieA, w.forcedDieB)
-            "DISCARD_RESOURCES" -> CatanAction.DiscardResources(w.actorId, w.offering.orEmpty())
-            "MOVE_ROBBER" -> w.hexId?.let { CatanAction.MoveRobber(w.actorId, it) }
-            "STEAL_FROM_PLAYER" -> w.victimId?.let { CatanAction.StealFromPlayer(w.actorId, it) }
-            "BUILD_ROAD" -> w.edgeId?.let { CatanAction.BuildRoad(w.actorId, it) }
-            "BUILD_SETTLEMENT" -> w.vertexId?.let { CatanAction.BuildSettlement(w.actorId, it) }
-            "UPGRADE_CITY" -> w.vertexId?.let { CatanAction.UpgradeCity(w.actorId, it) }
+    fun decodeAction(json: String): CatanAction? {
+        val w = runCatching { actionWireAdapter.fromJson(json) }.getOrNull() ?: return null
+        return when (w.type) {
+            "PLACE_SETUP_SETTLEMENT" -> CatanAction.PlaceSetupSettlement(w.actorId, w.vertexId ?: return null)
+            "PLACE_SETUP_ROAD" -> CatanAction.PlaceSetupRoad(w.actorId, w.edgeId ?: return null)
+            "UNDO_SETUP_SETTLEMENT" -> CatanAction.UndoSetupSettlement(w.actorId)
+            "ROLL_DICE" -> CatanAction.RollDice(w.actorId, w.dieA, w.dieB)
+            "CLAIM_GOLD_RESOURCES" -> CatanAction.ClaimGoldResources(w.actorId, decodeResMap(w.mapA))
+            "DISCARD_RESOURCES" -> CatanAction.DiscardResources(w.actorId, decodeResMap(w.mapA))
+            "MOVE_ROBBER" -> CatanAction.MoveRobber(w.actorId, w.hexId ?: return null)
+            "STEAL_FROM_PLAYER" -> CatanAction.StealFromPlayer(w.actorId, w.targetId ?: return null)
+            "BUILD_ROAD" -> CatanAction.BuildRoad(w.actorId, w.edgeId ?: return null)
+            "BUILD_SETTLEMENT" -> CatanAction.BuildSettlement(w.actorId, w.vertexId ?: return null)
+            "UPGRADE_CITY" -> CatanAction.UpgradeCity(w.actorId, w.vertexId ?: return null)
             "BUY_DEV_CARD" -> CatanAction.BuyDevCard(w.actorId)
             "PLAY_KNIGHT" -> CatanAction.PlayKnight(w.actorId)
             "PLAY_ROAD_BUILDING" -> CatanAction.PlayRoadBuilding(w.actorId)
-            "PLAY_YEAR_OF_PLENTY" -> if (w.resourceA != null && w.resourceB != null) {
-                CatanAction.PlayYearOfPlenty(w.actorId, w.resourceA, w.resourceB)
-            } else null
-            "PLAY_MONOPOLY" -> w.resourceA?.let { CatanAction.PlayMonopoly(w.actorId, it) }
-            "MARITIME_TRADE" -> if (w.resourceA != null && w.resourceB != null) {
-                CatanAction.MaritimeTrade(w.actorId, w.resourceA, w.resourceB)
-            } else null
+            "PLAY_YEAR_OF_PLENTY" -> CatanAction.PlayYearOfPlenty(
+                actorId = w.actorId,
+                resourceA = runCatching { CatanResource.valueOf(w.resourceA ?: "") }.getOrNull() ?: return null,
+                resourceB = runCatching { CatanResource.valueOf(w.resourceB ?: "") }.getOrNull() ?: return null,
+            )
+            "PLAY_MONOPOLY" -> CatanAction.PlayMonopoly(
+                actorId = w.actorId,
+                resource = runCatching { CatanResource.valueOf(w.resourceA ?: "") }.getOrNull() ?: return null,
+            )
+            "MARITIME_TRADE" -> CatanAction.MaritimeTrade(
+                actorId = w.actorId,
+                giveResource = runCatching { CatanResource.valueOf(w.resourceA ?: "") }.getOrNull() ?: return null,
+                receiveResource = runCatching { CatanResource.valueOf(w.resourceB ?: "") }.getOrNull() ?: return null,
+            )
             "PROPOSE_TRADE" -> CatanAction.ProposeTrade(
                 actorId = w.actorId,
-                targetPlayerId = w.targetPlayerId,
-                offering = w.offering.orEmpty(),
-                requesting = w.requesting.orEmpty(),
+                targetPlayerId = w.targetId,
+                offering = decodeResMap(w.mapA),
+                requesting = decodeResMap(w.mapB),
             )
-            "RESPOND_TRADE" -> if (w.tradeId != null && w.accept != null) {
-                CatanAction.RespondTrade(w.actorId, w.tradeId, w.accept)
-            } else null
-            "FINALIZE_TRADE" -> if (w.tradeId != null && w.partnerId != null) {
-                CatanAction.FinalizeTrade(w.actorId, w.tradeId, w.partnerId)
-            } else null
+            "RESPOND_TRADE" -> CatanAction.RespondTrade(w.actorId, w.tradeId ?: return null, w.flag ?: false)
+            "FINALIZE_TRADE" -> CatanAction.FinalizeTrade(w.actorId, w.tradeId ?: return null, w.targetId ?: return null)
+            "COUNTER_TRADE" -> CatanAction.CounterTrade(
+                actorId = w.actorId,
+                tradeId = w.tradeId ?: return null,
+                offering = decodeResMap(w.mapA),
+                requesting = decodeResMap(w.mapB),
+            )
             "CANCEL_TRADE" -> CatanAction.CancelTrade(w.actorId)
             "END_TURN" -> CatanAction.EndTurn(w.actorId)
             else -> null
         }
     }
 
-    fun toFirestoreBoardState(state: CatanGameState): Map<String, Any> = mapOf(
-        "engine" to "catan_classic",
-        "version" to 1,
-        "stateJson" to encodeState(state),
+    private fun encodeResMap(map: Map<CatanResource, Int>): Map<String, Int> =
+        map.entries.associate { (k, v) -> k.name to v }
+
+    private fun decodeResMap(map: Map<String, Int>?): Map<CatanResource, Int> =
+        map.orEmpty().mapNotNull { (k, v) ->
+            runCatching { CatanResource.valueOf(k) to v }.getOrNull()
+        }.toMap()
+
+    private fun CatanGameState.toWire(): CatanGameStateWire = CatanGameStateWire(
+        matchId = matchId,
+        rules = rules,
+        players = players.map { p ->
+            CatanPlayerWire(
+                id = p.id,
+                name = p.name,
+                avatarId = p.avatarId,
+                colorIndex = p.colorIndex,
+                isBot = p.isBot,
+                botTakeover = p.disconnectedBotTakeover,
+                resources = encodeResMap(p.resources),
+                devCards = p.devCards,
+                knightsPlayed = p.knightsPlayed,
+                settlementsRemaining = p.settlementsRemaining,
+                citiesRemaining = p.citiesRemaining,
+                roadsRemaining = p.roadsRemaining,
+                tradesCompleted = p.tradesCompleted,
+                totalCardsHarvested = p.totalCardsHarvested,
+                harvestedByResource = encodeResMap(p.harvestedByResource),
+            )
+        },
+        hexes = hexes,
+        harbors = harbors,
+        buildings = buildings.values.toList(),
+        roads = roads.values.toList(),
+        robberHexId = robberHexId,
+        devDeck = devDeck.map { it.name },
+        phase = phase.name,
+        activePlayerIndex = activePlayerIndex,
+        turnNumber = turnNumber,
+        setupLastSettlementVertexId = lastSetupSettlementVertexId,
+        lastDieA = lastDice?.first,
+        lastDieB = lastDice?.second,
+        pendingDiscardPlayerIds = pendingDiscardPlayerIds,
+        pendingStealVictimIds = pendingStealVictimIds,
+        returnToPreRollAfterRobber = returnToPreRollAfterRobber,
+        devCardPlayedThisTurn = devCardPlayedThisTurn,
+        freeRoadsRemaining = freeRoadsRemaining,
+        longestRoadHolderId = longestRoadHolderId,
+        longestRoadLength = longestRoadLength,
+        largestArmyHolderId = largestArmyHolderId,
+        largestArmyCount = largestArmyCount,
+        harborMasterHolderId = harborMasterHolderId,
+        harborMasterPoints = harborMasterPoints,
+        diceRollHistory = diceRollHistory,
+        pendingGoldPicks = pendingGoldPicks,
+        lastSetupSnapshot = lastSetupSnapshot?.let { snap ->
+            CatanSetupUndoWire(
+                actorId = snap.actorId,
+                vertexId = snap.vertexId,
+                restorePhase = snap.restorePhase.name,
+                gainedResources = encodeResMap(snap.gainedResources),
+            )
+        },
+        activeTrade = activeTrade?.let { t ->
+            CatanTradeWire(
+                id = t.id,
+                proposerId = t.proposerId,
+                targetPlayerId = t.targetPlayerId,
+                offering = encodeResMap(t.offering),
+                requesting = encodeResMap(t.requesting),
+                responses = t.responses.mapValues { it.value.name },
+                isCounterOffer = t.isCounterOffer,
+                counterToTradeId = t.counterToTradeId,
+            )
+        },
+        lastHarvest = lastHarvest?.let { h ->
+            CatanHarvestWire(
+                seq = h.seq,
+                diceTotal = h.diceTotal,
+                producingHexIds = h.producingHexIds,
+                gainsByPlayer = h.gainsByPlayer.mapValues { encodeResMap(it.value) },
+            )
+        },
+        lastDevCardReveal = lastDevCardReveal,
+        winnerId = winnerId,
+        log = log,
+        rngSeed = rngSeed,
+        revision = revision,
     )
 
-    fun fromFirestoreBoardState(boardState: Map<String, Any?>?): CatanGameState? {
-        val raw = boardState?.get("stateJson") as? String ?: return null
-        return decodeState(raw)
-    }
+    private fun CatanGameStateWire.toDomain(): CatanGameState = CatanGameState(
+        matchId = matchId,
+        rules = rules,
+        players = players.map { p ->
+            CatanPlayerState(
+                id = p.id,
+                name = p.name,
+                avatarId = p.avatarId,
+                colorIndex = p.colorIndex,
+                isBot = p.isBot,
+                disconnectedBotTakeover = p.botTakeover,
+                resources = CatanResource.entries.associateWith { res -> p.resources[res.name] ?: 0 },
+                devCards = p.devCards,
+                knightsPlayed = p.knightsPlayed,
+                settlementsRemaining = p.settlementsRemaining,
+                citiesRemaining = p.citiesRemaining,
+                roadsRemaining = p.roadsRemaining,
+                tradesCompleted = p.tradesCompleted,
+                totalCardsHarvested = p.totalCardsHarvested,
+                harvestedByResource = CatanResource.entries.associateWith { res -> p.harvestedByResource[res.name] ?: 0 },
+            )
+        },
+        hexes = hexes,
+        harbors = harbors,
+        buildings = buildings.associateBy { it.vertexId },
+        roads = roads.associateBy { it.edgeId },
+        robberHexId = robberHexId,
+        devDeck = devDeck.mapNotNull { runCatching { CatanDevCardType.valueOf(it) }.getOrNull() },
+        phase = runCatching { CatanPhase.valueOf(phase) }.getOrDefault(CatanPhase.MAIN_TURN),
+        activePlayerIndex = activePlayerIndex,
+        turnNumber = turnNumber,
+        lastSetupSettlementVertexId = setupLastSettlementVertexId,
+        lastDice = if (lastDieA != null && lastDieB != null) lastDieA to lastDieB else null,
+        pendingDiscardPlayerIds = pendingDiscardPlayerIds,
+        pendingStealVictimIds = pendingStealVictimIds,
+        returnToPreRollAfterRobber = returnToPreRollAfterRobber,
+        devCardPlayedThisTurn = devCardPlayedThisTurn,
+        freeRoadsRemaining = freeRoadsRemaining,
+        longestRoadHolderId = longestRoadHolderId,
+        longestRoadLength = longestRoadLength,
+        largestArmyHolderId = largestArmyHolderId,
+        largestArmyCount = largestArmyCount,
+        harborMasterHolderId = harborMasterHolderId,
+        harborMasterPoints = harborMasterPoints,
+        diceRollHistory = diceRollHistory,
+        pendingGoldPicks = pendingGoldPicks,
+        lastSetupSnapshot = lastSetupSnapshot?.let { snap ->
+            CatanSetupUndoPoint(
+                actorId = snap.actorId,
+                vertexId = snap.vertexId,
+                restorePhase = runCatching { CatanPhase.valueOf(snap.restorePhase) }.getOrDefault(CatanPhase.SETUP_SETTLEMENT_1),
+                gainedResources = decodeResMap(snap.gainedResources),
+            )
+        },
+        activeTrade = activeTrade?.let { t ->
+            CatanTradeOffer(
+                id = t.id,
+                proposerId = t.proposerId,
+                targetPlayerId = t.targetPlayerId,
+                offering = decodeResMap(t.offering),
+                requesting = decodeResMap(t.requesting),
+                responses = t.responses.mapValues {
+                    runCatching { CatanTradeResponseStatus.valueOf(it.value) }.getOrDefault(CatanTradeResponseStatus.PENDING)
+                },
+                isCounterOffer = t.isCounterOffer,
+                counterToTradeId = t.counterToTradeId,
+            )
+        },
+        lastHarvest = lastHarvest?.let { h ->
+            CatanHarvestEvent(
+                seq = h.seq,
+                diceTotal = h.diceTotal,
+                producingHexIds = h.producingHexIds,
+                gainsByPlayer = h.gainsByPlayer.mapValues { decodeResMap(it.value) },
+            )
+        },
+        lastDevCardReveal = lastDevCardReveal,
+        winnerId = winnerId,
+        log = log,
+        rngSeed = rngSeed,
+        revision = revision,
+    )
 }
+
+private data class CatanPlayerWire(
+    val id: String,
+    val name: String,
+    val avatarId: Int,
+    val colorIndex: Int,
+    val isBot: Boolean,
+    val botTakeover: Boolean,
+    val resources: Map<String, Int>,
+    val devCards: List<CatanDevCard>,
+    val knightsPlayed: Int,
+    val settlementsRemaining: Int,
+    val citiesRemaining: Int,
+    val roadsRemaining: Int,
+    val tradesCompleted: Int,
+    val totalCardsHarvested: Int,
+    val harvestedByResource: Map<String, Int> = emptyMap(),
+)
+
+private data class CatanTradeWire(
+    val id: String,
+    val proposerId: String,
+    val targetPlayerId: String? = null,
+    val offering: Map<String, Int>,
+    val requesting: Map<String, Int>,
+    val responses: Map<String, String>,
+    val isCounterOffer: Boolean = false,
+    val counterToTradeId: String? = null,
+)
+
+private data class CatanSetupUndoWire(
+    val actorId: String,
+    val vertexId: Int,
+    val restorePhase: String,
+    val gainedResources: Map<String, Int> = emptyMap(),
+)
+
+private data class CatanHarvestWire(
+    val seq: Int,
+    val diceTotal: Int,
+    val producingHexIds: List<Int>,
+    val gainsByPlayer: Map<String, Map<String, Int>>,
+)
+
+private data class CatanGameStateWire(
+    val matchId: String,
+    val rules: CatanRulesConfig,
+    val players: List<CatanPlayerWire>,
+    val hexes: List<CatanHexTile>,
+    val harbors: List<CatanHarbor>,
+    val buildings: List<CatanVertexBuilding>,
+    val roads: List<CatanEdgeRoad>,
+    val robberHexId: Int,
+    val devDeck: List<String>,
+    val phase: String,
+    val activePlayerIndex: Int,
+    val turnNumber: Int,
+    val setupLastSettlementVertexId: Int? = null,
+    val lastDieA: Int? = null,
+    val lastDieB: Int? = null,
+    val pendingDiscardPlayerIds: List<String> = emptyList(),
+    val pendingStealVictimIds: List<String> = emptyList(),
+    val returnToPreRollAfterRobber: Boolean = false,
+    val devCardPlayedThisTurn: Boolean = false,
+    val freeRoadsRemaining: Int = 0,
+    val longestRoadHolderId: String? = null,
+    val longestRoadLength: Int = 0,
+    val largestArmyHolderId: String? = null,
+    val largestArmyCount: Int = 0,
+    val harborMasterHolderId: String? = null,
+    val harborMasterPoints: Int = 0,
+    val diceRollHistory: List<Int> = emptyList(),
+    val pendingGoldPicks: Map<String, Int> = emptyMap(),
+    val lastSetupSnapshot: CatanSetupUndoWire? = null,
+    val activeTrade: CatanTradeWire? = null,
+    val lastHarvest: CatanHarvestWire? = null,
+    val lastDevCardReveal: CatanDevCardReveal? = null,
+    val winnerId: String? = null,
+    val log: List<CatanLogEntry> = emptyList(),
+    val rngSeed: Long = 1L,
+    val revision: Int = 0,
+)
+
+private data class CatanActionWire(
+    val type: String,
+    val actorId: String,
+    val vertexId: Int? = null,
+    val edgeId: Int? = null,
+    val hexId: Int? = null,
+    val targetId: String? = null,
+    val tradeId: String? = null,
+    val resourceA: String? = null,
+    val resourceB: String? = null,
+    val dieA: Int? = null,
+    val dieB: Int? = null,
+    val flag: Boolean? = null,
+    val mapA: Map<String, Int>? = null,
+    val mapB: Map<String, Int>? = null,
+)

@@ -532,5 +532,266 @@ class CatanEngineAndUiTest {
         composeRule.waitForIdle()
         assertTrue(exitClicked)
     }
+
+    @Test
+    fun extendedFiveToSixPlayerIslandHas30Hexes11Harbors34DevCardsAndCompletesBotSim() {
+        val state = CatanEngine.createMatch(
+            seats = sampleSeats(6, bots = true),
+            rules = CatanRulesConfig(
+                boardPreset = CatanBoardPreset.RANDOM_BALANCED,
+                targetVictoryPoints = 8,
+                harborMasterEnabled = true,
+                goldHexesEnabled = true,
+            ),
+            matchId = "catan_6p_extended_sim",
+            seed = 9001L,
+        )
+        assertEquals(30, state.hexes.size)
+        assertEquals(11, state.harbors.size)
+        assertEquals(34, state.devDeck.size)
+        assertEquals(6, state.players.size)
+        assertTrue("Extended board with Gold Hexes enabled should include Gold River hexes", state.hexes.any { it.terrain == CatanTerrain.GOLD_RIVER })
+
+        val graph = CatanBoardTopology.forState(state)
+        assertTrue(graph.isExtended5To6)
+        assertEquals(30, graph.hexSpecs.size)
+        assertEquals(24, CatanEngine.bankRemaining(state, CatanResource.LUMBER))
+
+        var cur = state
+        var steps = 0
+        while (cur.phase != CatanPhase.GAME_OVER && steps < 7000) {
+            val action = CatanSmartBotEngine.nextAction(cur)
+                ?: error("6P Smart Bot stalled at turn ${cur.turnNumber}, phase=${cur.phase}")
+            cur = CatanEngine.applyAction(cur, action).getOrThrow()
+            steps++
+        }
+        assertEquals("6-player extended island bot match should finish cleanly", CatanPhase.GAME_OVER, cur.phase)
+        assertNotNull(cur.winnerId)
+        assertTrue("Dice roll history should accumulate during match", cur.diceRollHistory.isNotEmpty())
+    }
+
+    @Test
+    fun harborMasterGoldRiverSetupUndoCounterOfferAndAnalyticsWorkEndToEnd() {
+        // 1. Setup Undo in Round 1 and Round 2 (including starting-resource rollback)
+        var state = CatanEngine.createMatch(
+            seats = sampleSeats(3, bots = false),
+            rules = CatanRulesConfig(
+                boardPreset = CatanBoardPreset.BEGINNER_FIXED,
+                harborMasterEnabled = true,
+                goldHexesEnabled = true,
+            ),
+            matchId = "catan_tactical_upgrades_test",
+            seed = 404L,
+        )
+        val v1 = CatanEngine.legalSetupSettlementVertices(state).first()
+        val afterPlace1 = CatanEngine.applyAction(state, CatanAction.PlaceSetupSettlement("p1", v1)).getOrThrow()
+        assertEquals(CatanPhase.SETUP_ROAD_1, afterPlace1.phase)
+        assertNotNull(afterPlace1.lastSetupSnapshot)
+        val afterUndo1 = CatanEngine.applyAction(afterPlace1, CatanAction.UndoSetupSettlement("p1")).getOrThrow()
+        assertEquals(CatanPhase.SETUP_SETTLEMENT_1, afterUndo1.phase)
+        assertFalse("Undone settlement must be removed", v1 in afterUndo1.buildings)
+
+        // Advance to SETUP_SETTLEMENT_2 for p3, place, verify starting resources rolled back on undo
+        var cur = afterUndo1
+        val setupOrder = listOf("p1", "p2", "p3")
+        for (pid in setupOrder) {
+            val sv = CatanEngine.legalSetupSettlementVertices(cur).first()
+            cur = CatanEngine.applyAction(cur, CatanAction.PlaceSetupSettlement(pid, sv)).getOrThrow()
+            val se = CatanEngine.legalSetupRoadEdges(cur).first()
+            cur = CatanEngine.applyAction(cur, CatanAction.PlaceSetupRoad(pid, se)).getOrThrow()
+        }
+        assertEquals(CatanPhase.SETUP_SETTLEMENT_2, cur.phase)
+        assertEquals("p3", cur.activePlayer.id)
+        val v2 = CatanEngine.legalSetupSettlementVertices(cur).first { vid ->
+            CatanBoardTopology.vertexSpecs[vid].adjacentHexIds.any { cur.hexes[it].terrain.produces() != null }
+        }
+        val beforeRes = cur.playerById("p3")!!.totalResourceCount()
+        val afterPlace2 = CatanEngine.applyAction(cur, CatanAction.PlaceSetupSettlement("p3", v2)).getOrThrow()
+        assertTrue(afterPlace2.playerById("p3")!!.totalResourceCount() > beforeRes)
+        val afterUndo2 = CatanEngine.applyAction(afterPlace2, CatanAction.UndoSetupSettlement("p3")).getOrThrow()
+        assertEquals(CatanPhase.SETUP_SETTLEMENT_2, afterUndo2.phase)
+        assertEquals(beforeRes, afterUndo2.playerById("p3")!!.totalResourceCount())
+
+        // 2. Harbor Master (+2 VP at 3 points, stolen at 4 points)
+        val h0 = state.harbors[0]
+        val h1 = state.harbors[1]
+        val h2 = state.harbors[2]
+        val h3 = state.harbors[3]
+        var hmState = state.copy(
+            phase = CatanPhase.MAIN_TURN,
+            buildings = mapOf(
+                h0.vertexA to CatanVertexBuilding(h0.vertexA, "p1", CatanBuildingKind.CITY), // 2 pts
+                h1.vertexA to CatanVertexBuilding(h1.vertexA, "p1", CatanBuildingKind.SETTLEMENT), // +1 = 3 pts
+            ),
+            players = state.players.map {
+                if (it.id == "p1") it.copy(resources = mapOf(CatanResource.LUMBER to 2, CatanResource.BRICK to 2, CatanResource.WOOL to 2, CatanResource.GRAIN to 2, CatanResource.ORE to 3))
+                else it
+            },
+        )
+        // Trigger Harbor Master recalculation via upgrading a harbor settlement to a city
+        assertEquals(3, CatanEngine.harborMasterPointsForPlayer(hmState, "p1"))
+        val upgradedHm = CatanEngine.applyAction(hmState, CatanAction.UpgradeCity("p1", h1.vertexA)).getOrThrow()
+        assertEquals("p1", upgradedHm.harborMasterHolderId)
+        assertEquals(4, upgradedHm.harborMasterPoints)
+        assertEquals(6, upgradedHm.visibleVictoryPoints("p1")) // 2 cities (4 VP) + Harbor Master (+2 VP)
+
+        // 3. Gold River Hex harvest + ClaimGoldResources
+        val goldHex = state.hexes.first { it.terrain == CatanTerrain.GOLD_RIVER && it.numberToken != null }
+        val goldVert = CatanBoardTopology.hexSpecs[goldHex.hexId].vertexIds.first()
+        val targetSum = goldHex.numberToken!!
+        val d1 = (targetSum / 2).coerceIn(1, 6)
+        val d2 = (targetSum - d1).coerceIn(1, 6)
+        val goldReady = state.copy(
+            phase = CatanPhase.PRE_ROLL,
+            robberHexId = state.hexes.first { it.hexId != goldHex.hexId }.hexId,
+            buildings = mapOf(goldVert to CatanVertexBuilding(goldVert, "p1", CatanBuildingKind.CITY)),
+        )
+        val afterGoldRoll = CatanEngine.applyAction(goldReady, CatanAction.RollDice("p1", d1, d2)).getOrThrow()
+        assertEquals(CatanPhase.GOLD_HARVEST_CHOICE, afterGoldRoll.phase)
+        assertEquals(2, afterGoldRoll.pendingGoldPicks["p1"])
+        assertEquals(listOf(targetSum), afterGoldRoll.diceRollHistory)
+        val afterGoldClaim = CatanEngine.applyAction(
+            afterGoldRoll,
+            CatanAction.ClaimGoldResources("p1", mapOf(CatanResource.ORE to 1, CatanResource.GRAIN to 1)),
+        ).getOrThrow()
+        assertEquals(CatanPhase.MAIN_TURN, afterGoldClaim.phase)
+        assertEquals(1, afterGoldClaim.playerById("p1")!!.resourceCount(CatanResource.ORE))
+        assertEquals(1, afterGoldClaim.playerById("p1")!!.resourceCount(CatanResource.GRAIN))
+
+        // 4. Counter-Offer trade role reversal + codec round-trip
+        val tradeReady = state.copy(
+            phase = CatanPhase.MAIN_TURN,
+            players = listOf(
+                state.players[0].copy(resources = mapOf(CatanResource.LUMBER to 2, CatanResource.BRICK to 1)),
+                state.players[1].copy(resources = mapOf(CatanResource.ORE to 2, CatanResource.WOOL to 1)),
+                state.players[2],
+            ),
+        )
+        val proposed = CatanEngine.applyAction(
+            tradeReady,
+            CatanAction.ProposeTrade(
+                actorId = "p1",
+                targetPlayerId = "p2",
+                offering = mapOf(CatanResource.LUMBER to 1),
+                requesting = mapOf(CatanResource.ORE to 1),
+            ),
+        ).getOrThrow()
+        val origTradeId = proposed.activeTrade!!.id
+        val countered = CatanEngine.applyAction(
+            proposed,
+            CatanAction.CounterTrade(
+                actorId = "p2",
+                tradeId = origTradeId,
+                offering = mapOf(CatanResource.ORE to 1),
+                requesting = mapOf(CatanResource.LUMBER to 2),
+            ),
+        ).getOrThrow()
+        assertNotNull(countered.activeTrade)
+        assertTrue(countered.activeTrade!!.isCounterOffer)
+        assertEquals("p2", countered.activeTrade!!.proposerId)
+        assertEquals("p1", countered.activeTrade!!.targetPlayerId)
+
+        // 5. Production Forecast & Longest Road chain & State/Action Codec round-trip
+        val forecast = CatanEngine.computeProductionForecast(afterGoldClaim, "p1")
+        assertTrue(
+            "Production forecast expected cards/roll should be > 0",
+            forecast.totalPips > 0 && (forecast.expectedPerRoll.values.sum() + forecast.expectedGoldPerRoll) > 0f,
+        )
+        val encodedState = CatanStateCodec.encodeState(countered)
+        val decodedState = CatanStateCodec.decodeState(encodedState)
+        assertNotNull(decodedState)
+        assertEquals(countered.activeTrade?.isCounterOffer, decodedState!!.activeTrade?.isCounterOffer)
+        assertEquals(countered.rules.harborMasterEnabled, decodedState.rules.harborMasterEnabled)
+        assertEquals(countered.rules.goldHexesEnabled, decodedState.rules.goldHexesEnabled)
+        assertEquals(
+            CatanAction.UndoSetupSettlement("p1"),
+            CatanStateCodec.decodeAction(CatanStateCodec.encodeAction(CatanAction.UndoSetupSettlement("p1"))),
+        )
+        assertEquals(
+            CatanAction.ClaimGoldResources("p1", mapOf(CatanResource.ORE to 2)),
+            CatanStateCodec.decodeAction(CatanStateCodec.encodeAction(CatanAction.ClaimGoldResources("p1", mapOf(CatanResource.ORE to 2)))),
+        )
+        assertEquals(
+            CatanAction.CounterTrade("p2", "t1", mapOf(CatanResource.ORE to 1), mapOf(CatanResource.LUMBER to 2)),
+            CatanStateCodec.decodeAction(CatanStateCodec.encodeAction(CatanAction.CounterTrade("p2", "t1", mapOf(CatanResource.ORE to 1), mapOf(CatanResource.LUMBER to 2)))),
+        )
+    }
+
+    @Test
+    fun tacticalAnalyticsDialogAndPinConfirmBarRenderCleanly() {
+        var state = CatanEngine.createMatch(
+            seats = sampleSeats(4, bots = false),
+            rules = CatanRulesConfig(boardPreset = CatanBoardPreset.BEGINNER_FIXED, harborMasterEnabled = true, goldHexesEnabled = true),
+            seed = 808L,
+        )
+        val v1 = CatanEngine.legalSetupSettlementVertices(state).first()
+        state = CatanEngine.applyAction(state, CatanAction.PlaceSetupSettlement("p1", v1)).getOrThrow()
+
+        var confirmed = false
+        composeRule.setContent {
+            GuildHallTheme {
+                CatanMatchWorkspaceScreen(
+                    uiState = CatanUiState(
+                        localPlayerId = "p1",
+                        viewingPlayerId = "p1",
+                        matchState = state,
+                        showPipHeatmap = true,
+                        showTacticalStatsSheet = true,
+                        pendingBoardPin = com.example.games.catan.viewmodel.CatanBoardPin.Edge(
+                            CatanEngine.legalSetupRoadEdges(state).first(),
+                        ),
+                    ),
+                    soundEnabled = true,
+                    unreadChatCount = 0,
+                    onToggleSound = {},
+                    onOpenOnlineChat = {},
+                    onVertexTapped = {},
+                    onEdgeTapped = {},
+                    onHexTapped = {},
+                    onRollDice = {},
+                    onEndTurn = {},
+                    onSelectBuildTool = {},
+                    onBuyDevCard = {},
+                    onOpenTradeDrawer = {},
+                    onCloseTradeDrawer = {},
+                    onSelectTradeTab = {},
+                    onSelectTradeTarget = {},
+                    onAdjustOffering = { _, _ -> },
+                    onAdjustRequesting = { _, _ -> },
+                    onSubmitPlayerTrade = {},
+                    onSelectMaritimeGive = {},
+                    onSelectMaritimeReceive = {},
+                    onExecuteMaritimeTrade = {},
+                    onRespondTrade = { _, _ -> },
+                    onFinalizeTrade = {},
+                    onCancelTrade = {},
+                    onSetShowDevCards = {},
+                    onPlayKnight = {},
+                    onPlayRoadBuilding = {},
+                    onOpenDevPrompt = {},
+                    onPlayYearOfPlenty = { _, _ -> },
+                    onPlayMonopoly = {},
+                    onDismissDevReveal = {},
+                    onConfirmDiscard = {},
+                    onStealVictim = {},
+                    onDismissHandoff = {},
+                    onSetShowLogs = {},
+                    onSetShowRules = {},
+                    onSetShowBuildCosts = {},
+                    onClearError = {},
+                    onPlayAgain = {},
+                    onLeaveTable = {},
+                    onConfirmBoardPin = { confirmed = true },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("catan_tactical_analytics_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("catan_production_forecast_panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("catan_analytics_tab_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("catan_dice_histogram_chart").assertIsDisplayed()
+    }
 }
+
 

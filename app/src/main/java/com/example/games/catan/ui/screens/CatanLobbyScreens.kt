@@ -72,6 +72,8 @@ fun CatanPassAndPlayLobbyScreen(
     onSetTargetVp: (Int) -> Unit,
     onSetBotDifficulty: (CatanBotDifficulty) -> Unit,
     onStartMatch: () -> Unit,
+    onSetHarborMasterEnabled: (Boolean) -> Unit = {},
+    onSetGoldHexesEnabled: (Boolean) -> Unit = {},
     onResumeSavedMatch: () -> Unit = {},
     onDiscardSavedMatch: () -> Unit = {},
 ) {
@@ -83,15 +85,18 @@ fun CatanPassAndPlayLobbyScreen(
     BackHandler(onBack = onBack)
 
     val summaryPills = buildList {
+        if (uiState.playerCount >= 5) add(CatanStrings.extendedMapBadge(isPersian))
         add(CatanStrings.boardPresetLabel(uiState.rules.boardPreset, isPersian))
         add("${uiState.rules.targetVictoryPoints} ${CatanStrings.victoryPointsShort(isPersian)}")
         if (uiState.rules.friendlyRobber) add(CatanStrings.friendlyRobber(isPersian))
+        if (uiState.rules.harborMasterEnabled) add(CatanStrings.harborMaster(isPersian))
+        if (uiState.rules.goldHexesEnabled) add(CatanStrings.goldHexes(isPersian))
         add(CatanStrings.botDifficultyLabel(uiState.rules.botDifficulty, isPersian))
     }
 
     GuildLobbyScaffold(
         title = CatanStrings.title(isPersian),
-        subtitle = if (isPersian) "نوبتی روی دستگاه · ۳ تا ۴ بازیکن" else "Pass & Play · 3–4 Settlers",
+        subtitle = if (isPersian) "نوبتی روی دستگاه · ۳ تا ۶ بازیکن" else "Pass & Play · 3–6 Settlers",
         leadingIcon = Icons.Default.Explore,
         backTestTag = "catan_pnp_back_btn",
         onBack = onBack,
@@ -197,15 +202,15 @@ fun CatanPassAndPlayLobbyScreen(
                 summaryTestTag = "catan_pnp_settings_summary",
             )
 
-            // 2. Player Count Selector (Classic 3P / 4P)
+            // 2. Player Count Selector (Classic 3-4P & Extended 30-Hex 5-6P)
             GuildMenuSectionHeader(
                 title = if (isPersian) "تعداد مهاجران" else "Table Size",
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                listOf(3, 4).forEach { count ->
+                listOf(3, 4, 5, 6).forEach { count ->
                     FilterChip(
                         selected = uiState.playerCount == count,
                         onClick = {
@@ -214,7 +219,7 @@ fun CatanPassAndPlayLobbyScreen(
                         },
                         label = {
                             Text(
-                                text = if (isPersian) "$count بازیکن" else "$count Players",
+                                text = if (isPersian) "$count نفر" else "${count}P",
                                 fontWeight = FontWeight.Bold,
                             )
                         },
@@ -222,6 +227,24 @@ fun CatanPassAndPlayLobbyScreen(
                             .weight(1f)
                             .heightIn(min = 48.dp)
                             .testTag("catan_player_count_$count"),
+                    )
+                }
+            }
+            if (uiState.playerCount >= 5) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = CatanPalette.CompassGold.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, CatanPalette.CompassGold.copy(alpha = 0.72f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("catan_extended_map_badge"),
+                ) {
+                    Text(
+                        text = CatanStrings.extendedMapBadge(isPersian),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = CatanPalette.CompassGold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
             }
@@ -290,6 +313,8 @@ fun CatanPassAndPlayLobbyScreen(
             isPersian = isPersian,
             onSetBoardPreset = onSetBoardPreset,
             onSetFriendlyRobber = onSetFriendlyRobber,
+            onSetHarborMasterEnabled = onSetHarborMasterEnabled,
+            onSetGoldHexesEnabled = onSetGoldHexesEnabled,
             onSetTargetVp = onSetTargetVp,
             onSetBotDifficulty = onSetBotDifficulty,
             onSetVoiceEnabled = {},
@@ -318,6 +343,8 @@ fun CatanNearbyLobbyScreen(
     onSetBotDifficulty: (CatanBotDifficulty) -> Unit,
     onSetVoiceEnabled: (Boolean) -> Unit,
     onStartNearbyMatch: () -> Unit,
+    onSetHarborMasterEnabled: (Boolean) -> Unit = {},
+    onSetGoldHexesEnabled: (Boolean) -> Unit = {},
 ) {
     val isPersian = LocalAppStrings.current.isPersian
     val haptics = rememberBoardHaptics()
@@ -330,9 +357,12 @@ fun CatanNearbyLobbyScreen(
     }
 
     val summaryPills = buildList {
+        if (uiState.playerCount >= 5) add(CatanStrings.extendedMapBadge(isPersian))
         add(CatanStrings.boardPresetLabel(uiState.rules.boardPreset, isPersian))
         add("${uiState.rules.targetVictoryPoints} ${CatanStrings.victoryPointsShort(isPersian)}")
         if (uiState.rules.friendlyRobber) add(CatanStrings.friendlyRobber(isPersian))
+        if (uiState.rules.harborMasterEnabled) add(CatanStrings.harborMaster(isPersian))
+        if (uiState.rules.goldHexesEnabled) add(CatanStrings.goldHexes(isPersian))
         add(if (uiState.nearbyVoiceChatEnabled) (if (isPersian) "بی‌سیم روشن" else "Voice ON") else (if (isPersian) "بی‌سیم خاموش" else "Voice OFF"))
     }
 
@@ -424,16 +454,16 @@ fun CatanNearbyLobbyScreen(
             if (nearbyState.role == NearbyRole.HOST) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    listOf(3, 4).forEach { count ->
+                    listOf(3, 4, 5, 6).forEach { count ->
                         FilterChip(
                             selected = uiState.playerCount == count,
                             onClick = {
                                 haptics.cardTap()
                                 onSetPlayerCount(count)
                             },
-                            label = { Text(if (isPersian) "$count بازیکن (تکمیل با ربات)" else "$count Seats (Bots fill)") },
+                            label = { Text(if (isPersian) "$count نفر" else "${count}P") },
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp),
@@ -526,7 +556,7 @@ fun CatanNearbyLobbyScreen(
                         ) {
                             PixelAvatarMedallion(
                                 avatarId = seat.avatarId,
-                                ringColor = CatanPalette.playerPieceColor((idx + 1).coerceAtMost(3)),
+                                ringColor = CatanPalette.playerPieceColor((idx + 1).coerceAtMost(5)),
                                 size = 30.dp,
                             )
                             Text(
@@ -548,6 +578,8 @@ fun CatanNearbyLobbyScreen(
             isPersian = isPersian,
             onSetBoardPreset = onSetBoardPreset,
             onSetFriendlyRobber = onSetFriendlyRobber,
+            onSetHarborMasterEnabled = onSetHarborMasterEnabled,
+            onSetGoldHexesEnabled = onSetGoldHexesEnabled,
             onSetTargetVp = onSetTargetVp,
             onSetBotDifficulty = onSetBotDifficulty,
             onSetVoiceEnabled = onSetVoiceEnabled,
@@ -567,6 +599,8 @@ private fun CatanMatchSettingsSheet(
     isPersian: Boolean,
     onSetBoardPreset: (CatanBoardPreset) -> Unit,
     onSetFriendlyRobber: (Boolean) -> Unit,
+    onSetHarborMasterEnabled: (Boolean) -> Unit,
+    onSetGoldHexesEnabled: (Boolean) -> Unit,
     onSetTargetVp: (Int) -> Unit,
     onSetBotDifficulty: (CatanBotDifficulty) -> Unit,
     onSetVoiceEnabled: (Boolean) -> Unit,
@@ -575,7 +609,7 @@ private fun CatanMatchSettingsSheet(
     val haptics = rememberBoardHaptics()
     GuildMatchSettingsSheet(
         title = if (isPersian) "تنظیمات مسابقه کاتان" else "Catan Match Settings",
-        subtitle = CatanStrings.subtitle(isPersian),
+        subtitle = if (uiState.playerCount >= 5) CatanStrings.extendedMapBadge(isPersian) else CatanStrings.subtitle(isPersian),
         onDismiss = onDismiss,
         sheetTestTag = "catan_match_settings_sheet",
     ) {
@@ -661,6 +695,68 @@ private fun CatanMatchSettingsSheet(
                     onSetFriendlyRobber(it)
                 },
                 modifier = Modifier.testTag("catan_friendly_robber_switch"),
+            )
+        }
+
+        HorizontalDivider()
+
+        // 3b. Harbor Master (+2 VP) Variant Toggle
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = CatanStrings.harborMaster(isPersian),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = if (isPersian) "با کسب ۳+ امتیاز بندر (آبادی=۱، شهر=۲) ۲ امتیاز پیروزی ویژه بگیرید."
+                    else "First settler with 3+ harbor points (Settlement=1, City=2) claims +2 VP.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = uiState.rules.harborMasterEnabled,
+                onCheckedChange = {
+                    haptics.cardTap()
+                    onSetHarborMasterEnabled(it)
+                },
+                modifier = Modifier.testTag("catan_harbor_master_switch"),
+            )
+        }
+
+        HorizontalDivider()
+
+        // 3c. Gold River Hexes Variant Toggle
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = CatanStrings.goldHexes(isPersian),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = if (isPersian) "شش‌ضلعی‌های رود طلا در زمان برداشت هر منبع دلخواه را می‌دهند."
+                    else "Gold River hexes grant your choice of any resource whenever rolled.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = uiState.rules.goldHexesEnabled,
+                onCheckedChange = {
+                    haptics.cardTap()
+                    onSetGoldHexesEnabled(it)
+                },
+                modifier = Modifier.testTag("catan_gold_hexes_switch"),
             )
         }
 
