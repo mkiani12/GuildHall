@@ -740,6 +740,10 @@ fun GameLauncherScreen(
                 isPersian = strings.isPersian,
                 onDismiss = { showRulesSheet = false },
             )
+            GameCatalog.CATAN_ID -> com.example.games.catan.ui.components.CatanRulesDialog(
+                isPersian = strings.isPersian,
+                onDismiss = { showRulesSheet = false },
+            )
         }
     }
 

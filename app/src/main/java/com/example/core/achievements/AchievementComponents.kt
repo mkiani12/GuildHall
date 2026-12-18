@@ -167,6 +167,11 @@ fun achievementIcon(id: AchievementId): ImageVector = when (id) {
     AchievementId.MONOPOLY_HOTEL_MAGNATE -> Icons.Default.Domain
     AchievementId.MONOPOLY_DEBT_FREE_VICTOR -> Icons.Default.AttachMoney
     AchievementId.MONOPOLY_RAILROAD_BARON -> Icons.Default.WorkspacePremium
+    AchievementId.CATAN_FIRST_VICTORY -> Icons.Default.EmojiEvents
+    AchievementId.CATAN_LONGEST_ROAD -> Icons.AutoMirrored.Filled.TrendingUp
+    AchievementId.CATAN_LARGEST_ARMY -> Icons.Default.MilitaryTech
+    AchievementId.CATAN_METROPOLIS_BUILDER -> Icons.Default.Domain
+    AchievementId.CATAN_HARBOR_MERCHANT -> Icons.Default.Handshake
 }
 
 fun achievementTierAccent(tier: AchievementTier): Color = when (tier) {

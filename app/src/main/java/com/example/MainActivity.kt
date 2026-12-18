@@ -129,6 +129,12 @@ import com.example.games.monopoly.ui.screens.MonopolyNearbyLobbyScreen
 import com.example.games.monopoly.ui.screens.MonopolyPassAndPlayLobbyScreen
 import com.example.games.monopoly.ui.screens.MonopolyTutorialScreen
 import com.example.games.monopoly.viewmodel.MonopolySessionViewModel
+import com.example.games.catan.model.CatanPhase
+import com.example.games.catan.ui.screens.CatanMatchWorkspaceScreen
+import com.example.games.catan.ui.screens.CatanNearbyLobbyScreen
+import com.example.games.catan.ui.screens.CatanPassAndPlayLobbyScreen
+import com.example.games.catan.ui.screens.CatanTutorialScreen
+import com.example.games.catan.viewmodel.CatanSessionViewModel
 import com.example.hub.GameLauncherScreen
 import com.example.hub.GuildHallHomeScreen
 import com.example.hub.OnlineLoungeScreen
@@ -187,6 +193,10 @@ object GuildHallRoutes {
     const val MONOPOLY_PASS_AND_PLAY = "monopoly_pass_and_play"
     const val MONOPOLY_NEARBY = "monopoly_nearby"
     const val MONOPOLY_MATCH = "monopoly_match"
+    const val CATAN_TUTORIAL = "catan_tutorial"
+    const val CATAN_PASS_AND_PLAY = "catan_pass_and_play"
+    const val CATAN_NEARBY = "catan_nearby"
+    const val CATAN_MATCH = "catan_match"
 
     fun gameLauncher(gameId: String): String = "game_launcher/$gameId"
     fun playerProfile(uid: String? = null): String =
@@ -235,6 +245,7 @@ fun GuildHallApp(
     heartsViewModel: HeartsSessionViewModel = viewModel(),
     haftKhabisViewModel: HaftKhabisSessionViewModel = viewModel(),
     monopolyViewModel: MonopolySessionViewModel = viewModel(),
+    catanViewModel: CatanSessionViewModel = viewModel(),
 ) {
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -255,6 +266,8 @@ fun GuildHallApp(
     val haftKhabisNearbyState by haftKhabisViewModel.nearbyState.collectAsStateWithLifecycle()
     val monopolyUiState by monopolyViewModel.uiState.collectAsStateWithLifecycle()
     val monopolyNearbyState by monopolyViewModel.nearbyState.collectAsStateWithLifecycle()
+    val catanUiState by catanViewModel.uiState.collectAsStateWithLifecycle()
+    val catanNearbyState by catanViewModel.nearbyState.collectAsStateWithLifecycle()
 
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
@@ -465,6 +478,27 @@ fun GuildHallApp(
         }
     }
 
+    // Sync shared GuildHall sound, profile, online room, Daily Missions & match statistics with CatanSessionViewModel
+    LaunchedEffect(viewModel.soundManager) {
+        catanViewModel.attachSoundManager(viewModel.soundManager)
+    }
+    LaunchedEffect(uiState.localDisplayName, uiState.localAvatarId) {
+        catanViewModel.syncProfile(uiState.localDisplayName, uiState.localAvatarId)
+    }
+    LaunchedEffect(uiState.activeOnlineRoom) {
+        catanViewModel.syncOnlineRoom(uiState.activeOnlineRoom)
+    }
+    LaunchedEffect(catanViewModel) {
+        catanViewModel.missionEvents.collect { event ->
+            viewModel.recordExternalMissionEvent(event)
+        }
+    }
+    LaunchedEffect(catanViewModel) {
+        catanViewModel.matchCompletions.collect { summary ->
+            viewModel.recordCatanMatchCompletion(summary)
+        }
+    }
+
     // Automatically transition into the active Match Workspace whenever a Nearby or Online host starts a game
     LaunchedEffect(uiState.gameState?.sessionId) {
         if (uiState.gameState != null &&
@@ -547,6 +581,15 @@ fun GuildHallApp(
             }
         }
     }
+    LaunchedEffect(catanUiState.matchState?.matchId) {
+        if (catanUiState.matchState != null &&
+            navController.currentDestination?.route != GuildHallRoutes.CATAN_MATCH
+        ) {
+            navController.navigate(GuildHallRoutes.CATAN_MATCH) {
+                launchSingleTop = true
+            }
+        }
+    }
 
     val canReplaceWithBot = when (uiState.gameState?.modeEnum()) {
         GameMode.PASS_AND_PLAY -> true
@@ -613,6 +656,7 @@ fun GuildHallApp(
             GuildHallRoutes.HEARTS_MATCH -> GameCatalog.HEARTS_ID
             GuildHallRoutes.HAFT_KHABIS_MATCH -> GameCatalog.HAFT_KHABIS_ID
             GuildHallRoutes.MONOPOLY_MATCH -> GameCatalog.MONOPOLY_ID
+            GuildHallRoutes.CATAN_MATCH -> GameCatalog.CATAN_ID
             else -> ""
         }
         viewModel.setActiveMatchPresence(activeGame)
@@ -631,6 +675,7 @@ fun GuildHallApp(
         heartsUiState.matchState == null,
         haftKhabisUiState.matchState == null,
         monopolyUiState.matchState == null,
+        catanUiState.matchState == null,
         uiState.activeOnlineRoom == null,
     ) {
         if (signedInUid == null || uiState.activeOnlineRoom != null) return@LaunchedEffect
@@ -644,6 +689,7 @@ fun GuildHallApp(
             currentRoute == GuildHallRoutes.HEARTS_MATCH && heartsUiState.matchState == null -> GameCatalog.HEARTS_ID
             currentRoute == GuildHallRoutes.HAFT_KHABIS_MATCH && haftKhabisUiState.matchState == null -> GameCatalog.HAFT_KHABIS_ID
             currentRoute == GuildHallRoutes.MONOPOLY_MATCH && monopolyUiState.matchState == null -> GameCatalog.MONOPOLY_ID
+            currentRoute == GuildHallRoutes.CATAN_MATCH && catanUiState.matchState == null -> GameCatalog.CATAN_ID
             else -> null
         }
         if (recoveryGameId != null) {
@@ -667,6 +713,7 @@ fun GuildHallApp(
         heartsUiState.savedLocalMatch,
         haftKhabisUiState.savedLocalMatch,
         monopolyUiState.savedLocalMatch,
+        catanUiState.savedLocalMatch,
         uiState.savedLocalMatch,
     ) {
         listOfNotNull(
@@ -678,6 +725,7 @@ fun GuildHallApp(
             heartsUiState.savedLocalMatch,
             haftKhabisUiState.savedLocalMatch,
             monopolyUiState.savedLocalMatch,
+            catanUiState.savedLocalMatch,
             uiState.savedLocalMatch,
         ).sortedByDescending { it.savedAtEpochMs }
     }
@@ -740,6 +788,13 @@ fun GuildHallApp(
                     navController.navigate(GuildHallRoutes.MONOPOLY_PASS_AND_PLAY) { launchSingleTop = true }
                 }
             }
+            GameCatalog.CATAN_ID -> {
+                if (catanViewModel.resumeSavedLocalMatch()) {
+                    navController.navigate(GuildHallRoutes.CATAN_MATCH) { launchSingleTop = true }
+                } else {
+                    navController.navigate(GuildHallRoutes.CATAN_PASS_AND_PLAY) { launchSingleTop = true }
+                }
+            }
             else -> {
                 if (viewModel.resumeSavedLocalMatch()) {
                     navController.navigate(GuildHallRoutes.CHINATOWN_MATCH) { launchSingleTop = true }
@@ -783,6 +838,10 @@ fun GuildHallApp(
             GameCatalog.MONOPOLY_ID -> {
                 monopolyViewModel.discardSavedLocalMatch()
                 navController.navigate(GuildHallRoutes.MONOPOLY_PASS_AND_PLAY) { launchSingleTop = true }
+            }
+            GameCatalog.CATAN_ID -> {
+                catanViewModel.discardSavedLocalMatch()
+                navController.navigate(GuildHallRoutes.CATAN_PASS_AND_PLAY) { launchSingleTop = true }
             }
             else -> {
                 viewModel.discardSavedLocalMatch()
@@ -852,7 +911,8 @@ fun GuildHallApp(
             (currentRoute == GuildHallRoutes.HOKM_MATCH && hokmUiState.matchState?.mode == HokmPlayMode.ONLINE) ||
             (currentRoute == GuildHallRoutes.HEARTS_MATCH && heartsUiState.matchState?.mode == HeartsPlayMode.ONLINE) ||
             (currentRoute == GuildHallRoutes.HAFT_KHABIS_MATCH && haftKhabisUiState.matchState?.mode == HaftKhabisPlayMode.ONLINE) ||
-            (currentRoute == GuildHallRoutes.MONOPOLY_MATCH && monopolyUiState.isOnline)
+            (currentRoute == GuildHallRoutes.MONOPOLY_MATCH && monopolyUiState.isOnline) ||
+            (currentRoute == GuildHallRoutes.CATAN_MATCH && catanUiState.isOnline)
 
         val chinatownLocalConnected = nearbyState.connectedEndpoints.isNotEmpty() &&
             nearbyState.activeGameId == GameCatalog.CHINATOWN_ID
@@ -1487,6 +1547,7 @@ fun GuildHallApp(
                         GameCatalog.HEARTS_ID -> heartsUiState.savedLocalMatch
                         GameCatalog.HAFT_KHABIS_ID -> haftKhabisUiState.savedLocalMatch
                         GameCatalog.MONOPOLY_ID -> monopolyUiState.savedLocalMatch
+                        GameCatalog.CATAN_ID -> catanUiState.savedLocalMatch
                         else -> uiState.savedLocalMatch
                     }
                     GameLauncherScreen(
@@ -1545,6 +1606,11 @@ fun GuildHallApp(
                                     GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.MONOPOLY_PASS_AND_PLAY)
                                     GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                                 }
+                                GameCatalog.CATAN_ID -> when (mode) {
+                                    GuildPlayMode.NEARBY_LOCAL -> navController.navigate(GuildHallRoutes.CATAN_NEARBY)
+                                    GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.CATAN_PASS_AND_PLAY)
+                                    GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
+                                }
                                 else -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                             }
                         },
@@ -1575,6 +1641,9 @@ fun GuildHallApp(
                                     launchSingleTop = true
                                 }
                                 GameCatalog.MONOPOLY_ID -> navController.navigate(GuildHallRoutes.MONOPOLY_TUTORIAL) {
+                                    launchSingleTop = true
+                                }
+                                GameCatalog.CATAN_ID -> navController.navigate(GuildHallRoutes.CATAN_TUTORIAL) {
                                     launchSingleTop = true
                                 }
                             }
@@ -1635,6 +1704,7 @@ fun GuildHallApp(
                                     GameCatalog.HEARTS_ID -> heartsViewModel.startOnlineMatchAsHost(activeRoom)
                                     GameCatalog.HAFT_KHABIS_ID -> haftKhabisViewModel.startOnlineMatchAsHost(activeRoom)
                                     GameCatalog.MONOPOLY_ID -> monopolyViewModel.startOnlineMatchAsHost(activeRoom)
+                                    GameCatalog.CATAN_ID -> catanViewModel.startOnlineMatchAsHost(activeRoom)
                                     else -> viewModel.startOnlineMatchAsHost()
                                 }
                             }
@@ -1664,6 +1734,9 @@ fun GuildHallApp(
                                 }
                                 GameCatalog.MONOPOLY_ID -> if (monopolyUiState.matchState != null) {
                                     navController.navigate(GuildHallRoutes.MONOPOLY_MATCH) { launchSingleTop = true }
+                                }
+                                GameCatalog.CATAN_ID -> if (catanUiState.matchState != null) {
+                                    navController.navigate(GuildHallRoutes.CATAN_MATCH) { launchSingleTop = true }
                                 }
                                 else -> if (uiState.gameState != null) {
                                     navController.navigate(GuildHallRoutes.CHINATOWN_MATCH) { launchSingleTop = true }
@@ -1712,6 +1785,10 @@ fun GuildHallApp(
                                         overrideSeats = finalSeats,
                                     )
                                     GameCatalog.MONOPOLY_ID -> monopolyViewModel.startOnlineMatchAsHost(
+                                        room = activeRoom,
+                                        overrideSeats = finalSeats,
+                                    )
+                                    GameCatalog.CATAN_ID -> catanViewModel.startOnlineMatchAsHost(
                                         room = activeRoom,
                                         overrideSeats = finalSeats,
                                     )
@@ -2909,6 +2986,11 @@ fun GuildHallApp(
                     val currentUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull().orEmpty()
                     val matchState = monopolyUiState.matchState
                     var showMonopolyChat by remember { mutableStateOf(false) }
+                    val isHostOfMonopoly = when (monopolyUiState.playMode) {
+                        GuildPlayMode.PASS_AND_PLAY -> true
+                        GuildPlayMode.NEARBY_LOCAL -> monopolyNearbyState.role == NearbyRole.HOST
+                        GuildPlayMode.ONLINE -> currentUid.isNotBlank() && monopolyRoom?.hostUid == currentUid
+                    }
 
                     MonopolyMatchWorkspaceScreen(
                         uiState = monopolyUiState,
@@ -2954,6 +3036,10 @@ fun GuildHallApp(
                         onPlayAgain = {
                             monopolyViewModel.startPassAndPlayMatch()
                         },
+                        onDismissDrawnCard = monopolyViewModel::dismissDrawnCard,
+                        onReopenLastDrawnCard = monopolyViewModel::reopenLastDrawnCard,
+                        onToggleTradeEquityCalculator = { monopolyViewModel.toggleTradeEquityCalculator() },
+                        onApplyTradeCashBalance = monopolyViewModel::applyTradeCashBalance,
                         onLeaveMatch = {
                             monopolyViewModel.leaveActiveMatch()
                             viewModel.clearOnlineRecoveryPointer()
@@ -2966,6 +3052,21 @@ fun GuildHallApp(
                                 }
                             }
                             navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                        isCurrentUserHost = isHostOfMonopoly,
+                        onTerminateHostMatch = {
+                            monopolyViewModel.leaveActiveMatch()
+                            viewModel.terminateActiveOnlineRoomAsHost()
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                        onLeaveKeepOpen = if (monopolyUiState.isOnline) {
+                            {
+                                monopolyViewModel.leaveActiveMatch()
+                                viewModel.detachActiveOnlineRoomToBackground()
+                                navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                            }
+                        } else {
+                            null
                         },
                     )
                     if (showMonopolyChat && monopolyRoom != null) {
@@ -2982,6 +3083,176 @@ fun GuildHallApp(
                         )
                     }
                     if (matchState?.phaseEnum() == MonopolyPhase.GAME_OVER && uiState.pendingEndGameAwards.isNotEmpty()) {
+                        EndGameAchievementPopupDialog(
+                            awards = uiState.pendingEndGameAwards,
+                            onDismiss = viewModel::dismissEndGameAwards,
+                        )
+                    }
+                }
+
+                composable(GuildHallRoutes.CATAN_TUTORIAL) {
+                    CatanTutorialScreen(
+                        onBack = { navController.popBackStack() },
+                        onCompleted = {
+                            viewModel.recordExternalMissionEvent(MissionEvent.TutorialCompleted(GameCatalog.CATAN_ID))
+                            catanViewModel.startPassAndPlayMatch()
+                            navController.navigate(GuildHallRoutes.CATAN_MATCH) { launchSingleTop = true }
+                        },
+                    )
+                }
+
+                composable(GuildHallRoutes.CATAN_PASS_AND_PLAY) {
+                    CatanPassAndPlayLobbyScreen(
+                        uiState = catanUiState,
+                        onBack = { navController.popBackStack() },
+                        onSetPlayerCount = catanViewModel::setPlayerCount,
+                        onUpdateSeatName = catanViewModel::updateSeatName,
+                        onToggleSeatBot = catanViewModel::toggleSeatBot,
+                        onSetBoardPreset = catanViewModel::setBoardPreset,
+                        onSetFriendlyRobber = catanViewModel::setFriendlyRobber,
+                        onSetTargetVp = catanViewModel::setTargetVictoryPoints,
+                        onSetBotDifficulty = catanViewModel::setBotDifficulty,
+                        onResumeSavedMatch = {
+                            if (catanViewModel.resumeSavedLocalMatch()) {
+                                navController.navigate(GuildHallRoutes.CATAN_MATCH) { launchSingleTop = true }
+                            }
+                        },
+                        onDiscardSavedMatch = catanViewModel::discardSavedLocalMatch,
+                        onStartMatch = {
+                            catanViewModel.startPassAndPlayMatch()
+                            navController.navigate(GuildHallRoutes.CATAN_MATCH) { launchSingleTop = true }
+                        },
+                    )
+                }
+
+                composable(GuildHallRoutes.CATAN_NEARBY) {
+                    CatanNearbyLobbyScreen(
+                        uiState = catanUiState,
+                        nearbyState = catanNearbyState,
+                        onBack = {
+                            catanViewModel.stopNearbySession()
+                            navController.popBackStack()
+                        },
+                        onHostTable = catanViewModel::hostNearbyTable,
+                        onScanTables = catanViewModel::scanNearbyTables,
+                        onConnectTable = catanViewModel::connectToNearbyTable,
+                        onStopNearby = catanViewModel::stopNearbySession,
+                        onSetPlayerCount = catanViewModel::setPlayerCount,
+                        onSetBoardPreset = catanViewModel::setBoardPreset,
+                        onSetFriendlyRobber = catanViewModel::setFriendlyRobber,
+                        onSetTargetVp = catanViewModel::setTargetVictoryPoints,
+                        onSetBotDifficulty = catanViewModel::setBotDifficulty,
+                        onSetVoiceEnabled = catanViewModel::setNearbyVoiceChatEnabled,
+                        onStartNearbyMatch = {
+                            catanViewModel.startNearbyMatchAsHost()
+                            navController.navigate(GuildHallRoutes.CATAN_MATCH) { launchSingleTop = true }
+                        },
+                    )
+                }
+
+                composable(GuildHallRoutes.CATAN_MATCH) {
+                    val catanRoom = uiState.activeOnlineRoom?.takeIf { it.gameId == GameCatalog.CATAN_ID }
+                    val currentUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull().orEmpty()
+                    val matchState = catanUiState.matchState
+                    var showCatanChat by remember { mutableStateOf(false) }
+                    val isHostOfCatan = when {
+                        catanUiState.isOnline -> currentUid.isNotBlank() && catanRoom?.hostUid == currentUid
+                        catanUiState.isNearby -> catanNearbyState.role == NearbyRole.HOST
+                        else -> true
+                    }
+
+                    CatanMatchWorkspaceScreen(
+                        uiState = catanUiState,
+                        soundEnabled = uiState.soundEnabled,
+                        unreadChatCount = uiState.roomChatState.unreadCount,
+                        onToggleSound = viewModel::toggleSoundEnabled,
+                        onOpenOnlineChat = {
+                            if (catanRoom != null && catanUiState.isOnline) {
+                                showCatanChat = true
+                                viewModel.setRoomChatOpen(true)
+                            }
+                        },
+                        onVertexTapped = catanViewModel::onBoardVertexTapped,
+                        onEdgeTapped = catanViewModel::onBoardEdgeTapped,
+                        onHexTapped = catanViewModel::onBoardHexTapped,
+                        onRollDice = catanViewModel::rollDice,
+                        onEndTurn = catanViewModel::endTurn,
+                        onSelectBuildTool = catanViewModel::selectBuildTool,
+                        onBuyDevCard = catanViewModel::buyDevCard,
+                        onOpenTradeDrawer = { catanViewModel.openTradeDrawer() },
+                        onHarborTapped = catanViewModel::openMaritimeTradeForHarbor,
+                        onCloseTradeDrawer = catanViewModel::closeTradeDrawer,
+                        onSelectTradeTab = catanViewModel::setTradeTab,
+                        onSelectTradeTarget = catanViewModel::setTradeTarget,
+                        onAdjustOffering = catanViewModel::adjustTradeOffering,
+                        onAdjustRequesting = catanViewModel::adjustTradeRequesting,
+                        onSubmitPlayerTrade = catanViewModel::submitPlayerTradeOffer,
+                        onSelectMaritimeGive = catanViewModel::setMaritimeGive,
+                        onSelectMaritimeReceive = catanViewModel::setMaritimeReceive,
+                        onExecuteMaritimeTrade = catanViewModel::executeMaritimeTrade,
+                        onRespondTrade = catanViewModel::respondToTrade,
+                        onFinalizeTrade = catanViewModel::finalizeTradeWith,
+                        onCancelTrade = catanViewModel::cancelActiveTrade,
+                        onSetShowDevCards = catanViewModel::setShowDevCardsSheet,
+                        onPlayKnight = catanViewModel::playKnight,
+                        onPlayRoadBuilding = catanViewModel::playRoadBuilding,
+                        onOpenDevPrompt = catanViewModel::openDevCardPrompt,
+                        onPlayYearOfPlenty = catanViewModel::playYearOfPlenty,
+                        onPlayMonopoly = catanViewModel::playMonopoly,
+                        onDismissDevReveal = catanViewModel::dismissDevRevealDialog,
+                        onConfirmDiscard = catanViewModel::submitDiscard,
+                        onStealVictim = catanViewModel::stealFromPlayer,
+                        onDismissHandoff = catanViewModel::dismissHandoff,
+                        onSetShowLogs = catanViewModel::setShowLogsDialog,
+                        onSetShowRules = catanViewModel::setShowRulesDialog,
+                        onSetShowBuildCosts = catanViewModel::setShowBuildCostsDialog,
+                        onClearError = catanViewModel::clearError,
+                        onPlayAgain = {
+                            catanViewModel.startPassAndPlayMatch()
+                        },
+                        onLeaveTable = {
+                            catanViewModel.leaveMatch()
+                            viewModel.clearOnlineRecoveryPointer()
+                            val room = uiState.activeOnlineRoom
+                            if (room?.gameId == GameCatalog.CATAN_ID) {
+                                if (room.status == "IN_PROGRESS") {
+                                    viewModel.detachActiveOnlineRoomToBackground()
+                                } else {
+                                    viewModel.leaveActiveOnlineLobby(terminateIfHost = false)
+                                }
+                            }
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                        isCurrentUserHost = isHostOfCatan,
+                        onTerminateHostMatch = {
+                            catanViewModel.leaveMatch()
+                            viewModel.terminateActiveOnlineRoomAsHost()
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                        onLeaveKeepOpen = if (catanUiState.isOnline) {
+                            {
+                                catanViewModel.leaveMatch()
+                                viewModel.detachActiveOnlineRoomToBackground()
+                                navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                    if (showCatanChat && catanRoom != null) {
+                        RoomChatModalSheet(
+                            roomCode = catanRoom.roomCode,
+                            currentUid = currentUid,
+                            chatState = uiState.roomChatState,
+                            onSendMessage = viewModel::sendRoomChatMessage,
+                            onClearError = viewModel::clearRoomChatError,
+                            onDismiss = {
+                                showCatanChat = false
+                                viewModel.setRoomChatOpen(false)
+                            },
+                        )
+                    }
+                    if (matchState?.phase == CatanPhase.GAME_OVER && uiState.pendingEndGameAwards.isNotEmpty()) {
                         EndGameAchievementPopupDialog(
                             awards = uiState.pendingEndGameAwards,
                             onDismiss = viewModel::dismissEndGameAwards,

@@ -116,6 +116,7 @@ object GameCatalog {
     const val HEARTS_ID = "hearts_classic"
     const val HAFT_KHABIS_ID = "haft_khabis"
     const val MONOPOLY_ID = "monopoly_classic"
+    const val CATAN_ID = "catan_classic"
 
     val allGames: List<GameDescriptor> = listOf(
         GameDescriptor(
@@ -307,6 +308,28 @@ object GameCatalog {
             bannerRes = R.drawable.img_monopoly_banner,
             minPlayers = 2,
             maxPlayers = 6,
+            estimatedMinutes = 40,
+            supportedModes = listOf(
+                GuildPlayMode.NEARBY_LOCAL,
+                GuildPlayMode.PASS_AND_PLAY,
+                GuildPlayMode.ONLINE,
+            ),
+            hasInteractiveTutorial = true,
+            hasRulesAid = true,
+        ),
+        GameDescriptor(
+            gameId = CATAN_ID,
+            category = GameCategory.BOARD_GAMES,
+            titleEn = "Catan Classic",
+            titleFa = "کاتان کلاسیک",
+            subtitleEn = "Chart the 19-hex gilded island: harvest resources, trade at harbors, claim Longest Road & Largest Army.",
+            subtitleFa = "جزیره ۱۹خانه‌ای کاتان را بسازید: برداشت منابع، تجارت بندری، بلندترین جاده و بزرگ‌ترین ارتش.",
+            badgeEn = "3–4P · 19-HEX ISLAND",
+            badgeFa = "۳ تا ۴ نفر · جزیره ۱۹خانه‌ای",
+            iconRes = R.drawable.img_catan_icon,
+            bannerRes = R.drawable.img_catan_banner,
+            minPlayers = 3,
+            maxPlayers = 4,
             estimatedMinutes = 40,
             supportedModes = listOf(
                 GuildPlayMode.NEARBY_LOCAL,

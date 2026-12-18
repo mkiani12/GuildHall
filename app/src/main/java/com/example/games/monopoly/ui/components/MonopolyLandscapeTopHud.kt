@@ -4,10 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,9 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -26,12 +22,13 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LocalParking
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.PlatformTextStyle
@@ -40,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
@@ -51,22 +49,24 @@ import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
 import com.example.core.theme.MonopolyPalette
 import com.example.core.theme.WarmIvoryText
+import com.example.core.ui.GuildAnimatedCounterText
 import com.example.core.ui.GuildTopHudDivider
 import com.example.core.ui.GuildTopHudIconButton
 import com.example.core.ui.GuildTopHudMenuButton
+import com.example.core.ui.LiveBeaconDot
 import com.example.games.monopoly.engine.MonopolyEngine
 import com.example.games.monopoly.model.MonopolyGameState
 import com.example.games.monopoly.model.MonopolyPhase
 import com.example.games.monopoly.ui.MonopolyStrings
 
 /**
- * Slim single-row Landscape Top HUD styled to match Chinatown's landscape top bar:
+ * Slim single-row Landscape Top HUD styled to match GuildHall's landscape parlor top bar:
  * - Framed Back button
- * - Round + Phase pill
- * - Viewing/Active player Cash + Net Worth pill
- * - Optional Free Parking Jackpot counter
- * - Compact scrollable Player Roster chips
- * - Logs, Online Chat, Rules, Sound Toggle, and Unified Guild Menu button
+ * - Round + Phase pill with live breathing beacon
+ * - Viewing/Active player animated Cash + Net Worth ticker
+ * - Optional Free Parking Jackpot pill
+ * - Compact scrollable Player Roster chips with active & bot indicators
+ * - Logs, Online Chat, Rules, Sound Toggle, and Canonical Guild Menu button
  */
 @Composable
 fun MonopolyLandscapeTopHud(
@@ -85,6 +85,7 @@ fun MonopolyLandscapeTopHud(
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalAppStrings.current
+    val haptics = rememberBoardHaptics()
     val phase = state.phaseEnum()
     val focusPlayer = state.playerById(viewingPlayerId) ?: state.activePlayer ?: state.players.firstOrNull()
     val netWorth = focusPlayer?.let { MonopolyEngine.calculateNetWorth(state, it.id) } ?: 0
@@ -114,11 +115,14 @@ fun MonopolyLandscapeTopHud(
                 GuildTopHudIconButton(
                     icon = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = strings.leaveButton,
-                    onClick = onBackPressed,
+                    onClick = {
+                        haptics.cardTap()
+                        onBackPressed()
+                    },
                     testTag = "monopoly_hud_back_btn",
                 )
 
-                // Round + Phase badge
+                // Round + Phase badge with live beacon
                 Surface(
                     shape = RoundedCornerShape(9.dp),
                     color = DarkLacquerSurfaceVariant,
@@ -137,17 +141,12 @@ fun MonopolyLandscapeTopHud(
                             fontWeight = FontWeight.Black,
                             maxLines = 1,
                         )
-                        Box(
-                            modifier = Modifier
-                                .size(5.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    when (phase) {
-                                        MonopolyPhase.AUCTION -> LacquerRed
-                                        MonopolyPhase.DEBT_RECOVERY -> LacquerRed
-                                        else -> ImperialJade
-                                    },
-                                ),
+                        LiveBeaconDot(
+                            color = when (phase) {
+                                MonopolyPhase.AUCTION, MonopolyPhase.DEBT_RECOVERY -> LacquerRed
+                                else -> ImperialJade
+                            },
+                            size = 5.dp,
                         )
                         Text(
                             text = MonopolyStrings.phaseLabel(phase, isPersian),
@@ -159,12 +158,12 @@ fun MonopolyLandscapeTopHud(
                     }
                 }
 
-                // Focus Player Cash + Net Worth
+                // Focus Player Cash + Net Worth animated odometer pill
                 if (focusPlayer != null) {
                     Surface(
                         shape = RoundedCornerShape(9.dp),
-                        color = ImperialJade.copy(alpha = 0.25f),
-                        border = BorderStroke(1.dp, ImperialJade.copy(alpha = 0.8f)),
+                        color = ImperialJade.copy(alpha = 0.24f),
+                        border = BorderStroke(1.dp, ImperialJade.copy(alpha = 0.82f)),
                         modifier = Modifier.height(30.dp),
                     ) {
                         Row(
@@ -172,19 +171,58 @@ fun MonopolyLandscapeTopHud(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(
-                                text = "$${focusPlayer.cash}",
+                            GuildAnimatedCounterText(
+                                numericValue = focusPlayer.cash,
+                                formattedText = "$${focusPlayer.cash}",
+                                style = TextStyle(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Black,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                ),
                                 color = BurnishedGoldBright,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Black,
-                                maxLines = 1,
                             )
-                            Text(
-                                text = "${MonopolyStrings.netWorthLabel(isPersian)} $$netWorth",
-                                color = WarmIvoryText.copy(alpha = 0.85f),
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
+                            GuildAnimatedCounterText(
+                                numericValue = netWorth,
+                                formattedText = "${MonopolyStrings.netWorthLabel(isPersian)} $$netWorth",
+                                style = TextStyle(
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                ),
+                                color = WarmIvoryText.copy(alpha = 0.88f),
+                            )
+                        }
+                    }
+                }
+
+                // Optional Free Parking Jackpot badge when active
+                if (state.config.freeParkingJackpotEnabled && state.freeParkingPot > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(9.dp),
+                        color = MonopolyPalette.FreeParkingGold.copy(alpha = 0.22f),
+                        border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.80f)),
+                        modifier = Modifier.height(30.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LocalParking,
+                                contentDescription = MonopolyStrings.freeParkingPot(isPersian, state.freeParkingPot),
+                                tint = BurnishedGoldBright,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            GuildAnimatedCounterText(
+                                numericValue = state.freeParkingPot,
+                                formattedText = "$${state.freeParkingPot}",
+                                style = TextStyle(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Black,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                ),
+                                color = BurnishedGoldBright,
                             )
                         }
                     }
@@ -219,6 +257,8 @@ fun MonopolyLandscapeTopHud(
                                     avatarId = player.avatarId,
                                     ringColor = seatColor,
                                     size = 20.dp,
+                                    isActive = isActive,
+                                    isBot = player.isBot || player.disconnectedBotTakeover,
                                 )
                                 Column {
                                     Text(
@@ -250,11 +290,14 @@ fun MonopolyLandscapeTopHud(
 
                 GuildTopHudDivider()
 
-                // Right Utility Controls (matching Chinatown topbar)
+                // Right Utility Controls
                 GuildTopHudIconButton(
                     icon = Icons.Default.History,
                     contentDescription = MonopolyStrings.logsTitle(isPersian),
-                    onClick = onOpenLogs,
+                    onClick = {
+                        haptics.cardTap()
+                        onOpenLogs()
+                    },
                     testTag = "monopoly_hud_logs_btn",
                 )
                 if (showChatButton) {
@@ -262,25 +305,37 @@ fun MonopolyLandscapeTopHud(
                         icon = Icons.AutoMirrored.Filled.Chat,
                         contentDescription = if (isPersian) "گفتگو" else "Chat",
                         badgeText = if (unreadChatCount > 0) unreadChatCount.coerceAtMost(99).toString() else null,
-                        onClick = onOpenChat,
+                        onClick = {
+                            haptics.cardTap()
+                            onOpenChat()
+                        },
                         testTag = "monopoly_hud_chat_btn",
                     )
                 }
                 GuildTopHudIconButton(
                     icon = Icons.AutoMirrored.Filled.MenuBook,
                     contentDescription = MonopolyStrings.rulesTitle(isPersian),
-                    onClick = onShowRules,
+                    onClick = {
+                        haptics.cardTap()
+                        onShowRules()
+                    },
                     testTag = "monopoly_hud_rules_btn",
                 )
                 GuildTopHudIconButton(
                     icon = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                     contentDescription = if (isPersian) "جلوه‌های صوتی" else "Sound Effects",
-                    onClick = onToggleSound,
+                    onClick = {
+                        haptics.cardTap()
+                        onToggleSound()
+                    },
                     testTag = "monopoly_hud_sound_btn",
                 )
+                // Canonical GuildHall Menu Button keeping default testTag = "guild_match_menu_btn"
                 GuildTopHudMenuButton(
-                    onClick = onOpenMatchMenu,
-                    testTag = "monopoly_hud_menu_btn",
+                    onClick = {
+                        haptics.cardTap()
+                        onOpenMatchMenu()
+                    },
                 )
             }
         }

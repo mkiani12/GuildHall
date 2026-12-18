@@ -1,0 +1,1498 @@
+package com.example.games.catan.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.core.audio.BoardSfx
+import com.example.core.audio.GuildSoundManager
+import com.example.core.missions.MissionEvent
+import com.example.core.multiplayer.firebase.FirestoreOnlineRepository
+import com.example.core.multiplayer.firebase.OnlineActionEnvelope
+import com.example.core.multiplayer.firebase.OnlineRoomSummary
+import com.example.core.multiplayer.model.LobbySeat
+import com.example.core.multiplayer.nearby.NearbyConnectionsManager
+import com.example.core.multiplayer.nearby.NearbyRole
+import com.example.core.multiplayer.nearby.NearbyWirePacket
+import com.example.core.profile.PlayerNameUtils
+import com.example.core.profile.UserPreferencesStore
+import com.example.core.registry.GameCatalog
+import com.example.core.registry.GuildPlayMode
+import com.example.core.storage.ActiveMatchPersistenceStore
+import com.example.core.storage.SavedLocalMatchRecord
+import com.example.core.storage.SavedLocalMatchSummary
+import com.example.games.catan.engine.CatanAudioCueDetector
+import com.example.games.catan.engine.CatanDisconnectSupport
+import com.example.games.catan.engine.CatanEngine
+import com.example.games.catan.engine.CatanSeatSpec
+import com.example.games.catan.engine.CatanSmartBotEngine
+import com.example.games.catan.model.CatanAction
+import com.example.games.catan.model.CatanBoardPreset
+import com.example.games.catan.model.CatanBotDifficulty
+import com.example.games.catan.model.CatanBuildingKind
+import com.example.games.catan.model.CatanCosts
+import com.example.games.catan.model.CatanDevCardType
+import com.example.games.catan.model.CatanGameState
+import com.example.games.catan.model.CatanPhase
+import com.example.games.catan.model.CatanResource
+import com.example.games.catan.model.CatanRulesConfig
+import com.example.games.catan.model.CatanStateCodec
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+
+enum class CatanBuildTool {
+    NONE,
+    ROAD,
+    SETTLEMENT,
+    CITY,
+}
+
+enum class CatanTradeTab {
+    PLAYER_TRADE,
+    MARITIME_BANK,
+}
+
+data class CatanSeatDraft(
+    val id: String,
+    val name: String,
+    val avatarId: Int,
+    val colorIndex: Int,
+    val isBot: Boolean,
+)
+
+data class CatanTradeDraft(
+    val open: Boolean = false,
+    val tab: CatanTradeTab = CatanTradeTab.PLAYER_TRADE,
+    val targetPlayerId: String? = null, // null = All rivals
+    val offering: Map<CatanResource, Int> = emptyMap(),
+    val requesting: Map<CatanResource, Int> = emptyMap(),
+    val maritimeGive: CatanResource = CatanResource.LUMBER,
+    val maritimeReceive: CatanResource = CatanResource.ORE,
+)
+
+data class CatanMatchCompletion(
+    val matchId: String,
+    val mode: GuildPlayMode,
+    val localPlayerId: String,
+    val localPlayerName: String,
+    val localAvatarId: Int,
+    val winnerName: String,
+    val wonMatch: Boolean,
+    val localRank: Int,
+    val localVictoryPoints: Int,
+    val hadLongestRoad: Boolean,
+    val hadLargestArmy: Boolean,
+    val citiesBuilt: Int,
+    val tradesCompleted: Int,
+    val playerCount: Int,
+    val onlineRoomCode: String? = null,
+)
+
+data class CatanUiState(
+    val localPlayerId: String = "",
+    val localDisplayName: String = "Guild Player",
+    val localAvatarId: Int = 0,
+    val playMode: GuildPlayMode = GuildPlayMode.PASS_AND_PLAY,
+    val playerCount: Int = 4,
+    val rules: CatanRulesConfig = CatanRulesConfig(),
+    val passAndPlaySeats: List<CatanSeatDraft> = emptyList(),
+    val matchState: CatanGameState? = null,
+    val viewingPlayerId: String? = null,
+    val handoffPlayerName: String? = null,
+    val selectedBuildTool: CatanBuildTool = CatanBuildTool.NONE,
+    val tradeDraft: CatanTradeDraft = CatanTradeDraft(),
+    val showDevCardsSheet: Boolean = false,
+    val pendingDevPrompt: CatanDevCardType? = null, // YEAR_OF_PLENTY or MONOPOLY resource picker
+    val dismissedDevRevealSeq: Int = 0,
+    val showLogsDialog: Boolean = false,
+    val showRulesDialog: Boolean = false,
+    val showBuildCostsDialog: Boolean = false,
+    val nearbyRoster: List<LobbySeat> = emptyList(),
+    val nearbyVoiceChatEnabled: Boolean = true,
+    val activeOnlineRoomCode: String? = null,
+    val activeOnlineHostUid: String? = null,
+    val disconnectedRecords: Map<String, CatanDisconnectSupport.DisconnectRecord> = emptyMap(),
+    val savedLocalMatch: SavedLocalMatchSummary? = null,
+    val botThinking: Boolean = false,
+    val lastErrorEn: String? = null,
+    val lastErrorFa: String? = null,
+) {
+    val isOnline: Boolean get() = playMode == GuildPlayMode.ONLINE
+    val isNearby: Boolean get() = playMode == GuildPlayMode.NEARBY_LOCAL
+    val isPassAndPlay: Boolean get() = playMode == GuildPlayMode.PASS_AND_PLAY
+}
+
+class CatanSessionViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val prefs = UserPreferencesStore(application)
+    private val matchStore = ActiveMatchPersistenceStore(application)
+    private val firestoreRepo by lazy { FirestoreOnlineRepository(application) }
+    val nearbyManager = NearbyConnectionsManager.shared(application)
+    val nearbyState = nearbyManager.state
+
+    private val _uiState = MutableStateFlow(CatanUiState())
+    val uiState: StateFlow<CatanUiState> = _uiState.asStateFlow()
+
+    private val _missionEvents = MutableSharedFlow<MissionEvent>(extraBufferCapacity = 8)
+    val missionEvents: SharedFlow<MissionEvent> = _missionEvents.asSharedFlow()
+
+    private val _matchCompletions = MutableSharedFlow<CatanMatchCompletion>(extraBufferCapacity = 4)
+    val matchCompletions: SharedFlow<CatanMatchCompletion> = _matchCompletions.asSharedFlow()
+
+    private var soundManager: GuildSoundManager? = null
+    private var botJob: Job? = null
+    private var disconnectTickerJob: Job? = null
+    private var onlineActionsJob: Job? = null
+    private var latestOnlineRoom: OnlineRoomSummary? = null
+    private var activeOnlineRoster: List<LobbySeat> = emptyList()
+    private val processedOnlineActionIds = mutableSetOf<String>()
+    private val completedMatchIds = mutableSetOf<String>()
+    private val nearbyEndpointToPlayerId = mutableMapOf<String, String>()
+    private val isStartingOnlineMatch = AtomicBoolean(false)
+
+    init {
+        viewModelScope.launch {
+            val localId = prefs.getOrCreateDevicePlayerId()
+            val saved = withContext(Dispatchers.IO) {
+                matchStore.loadLocalMatchSummary(GameCatalog.CATAN_ID)
+            }
+            _uiState.update { current ->
+                current.copy(
+                    localPlayerId = localId,
+                    savedLocalMatch = saved,
+                    passAndPlaySeats = if (current.passAndPlaySeats.isEmpty()) {
+                        defaultSeats(current.playerCount, localId, current.localDisplayName, current.localAvatarId)
+                    } else {
+                        current.passAndPlaySeats.mapIndexed { idx, s -> if (idx == 0) s.copy(id = localId) else s }
+                    },
+                )
+            }
+        }
+        observeNearbyPackets()
+        observeNearbyDisconnects()
+    }
+
+    fun attachSoundManager(manager: GuildSoundManager) {
+        soundManager = manager
+    }
+
+    fun syncProfile(displayName: String, avatarId: Int) {
+        val clean = displayName.trim().ifBlank { "Guild Player" }
+        _uiState.update { current ->
+            val updated = if (current.passAndPlaySeats.isEmpty()) {
+                defaultSeats(current.playerCount, current.localPlayerId, clean, avatarId)
+            } else {
+                current.passAndPlaySeats.mapIndexed { idx, seat ->
+                    if (idx == 0) seat.copy(name = clean, avatarId = avatarId) else seat
+                }
+            }
+            current.copy(localDisplayName = clean, localAvatarId = avatarId, passAndPlaySeats = updated)
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Lobby & Rules Settings
+    // -------------------------------------------------------------------------
+
+    fun setPlayerCount(count: Int) {
+        val clamped = count.coerceIn(3, 4)
+        _uiState.update { current ->
+            val defaults = defaultSeats(clamped, current.localPlayerId, current.localDisplayName, current.localAvatarId)
+            val resized = List(clamped) { idx ->
+                current.passAndPlaySeats.getOrNull(idx) ?: defaults[idx]
+            }
+            current.copy(playerCount = clamped, passAndPlaySeats = resized)
+        }
+    }
+
+    fun updateSeatName(index: Int, name: String) {
+        _uiState.update { current ->
+            if (index !in current.passAndPlaySeats.indices) return@update current
+            current.copy(
+                passAndPlaySeats = current.passAndPlaySeats.mapIndexed { i, s ->
+                    if (i == index) s.copy(name = name) else s
+                },
+            )
+        }
+    }
+
+    fun toggleSeatBot(index: Int) {
+        _uiState.update { current ->
+            if (index <= 0 || index !in current.passAndPlaySeats.indices) return@update current
+            current.copy(
+                passAndPlaySeats = current.passAndPlaySeats.mapIndexed { i, s ->
+                    if (i == index) s.copy(isBot = !s.isBot) else s
+                },
+            )
+        }
+    }
+
+    fun setBoardPreset(preset: CatanBoardPreset) {
+        _uiState.update { it.copy(rules = it.rules.copy(boardPreset = preset)) }
+    }
+
+    fun setFriendlyRobber(enabled: Boolean) {
+        _uiState.update { it.copy(rules = it.rules.copy(friendlyRobber = enabled)) }
+    }
+
+    fun setTargetVictoryPoints(vp: Int) {
+        _uiState.update { it.copy(rules = it.rules.copy(targetVictoryPoints = vp.coerceIn(8, 14))) }
+    }
+
+    fun setBotDifficulty(difficulty: CatanBotDifficulty) {
+        _uiState.update { it.copy(rules = it.rules.copy(botDifficulty = difficulty)) }
+    }
+
+    fun setNearbyVoiceChatEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(nearbyVoiceChatEnabled = enabled) }
+    }
+
+    // -------------------------------------------------------------------------
+    // Local Pass & Play Lifecycle & Persistence
+    // -------------------------------------------------------------------------
+
+    fun refreshSavedLocalMatch() {
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                matchStore.loadLocalMatchSummary(GameCatalog.CATAN_ID)
+            }
+            _uiState.update { it.copy(savedLocalMatch = saved) }
+        }
+    }
+
+    fun discardSavedLocalMatch() {
+        viewModelScope.launch(Dispatchers.IO) {
+            matchStore.clearLocalMatch(GameCatalog.CATAN_ID)
+        }
+        _uiState.update { it.copy(savedLocalMatch = null) }
+    }
+
+    fun resumeSavedLocalMatch(): Boolean {
+        val record = matchStore.loadLocalMatch(GameCatalog.CATAN_ID) ?: return false
+        val decoded = CatanStateCodec.decodeState(record.stateJson) ?: run {
+            matchStore.clearLocalMatch(GameCatalog.CATAN_ID)
+            return false
+        }
+        if (decoded.phase == CatanPhase.GAME_OVER) {
+            matchStore.clearLocalMatch(GameCatalog.CATAN_ID)
+            return false
+        }
+        detachOnlineRuntime()
+        val activeHuman = decoded.players.firstOrNull { it.id == decoded.activePlayer.id && !it.isBot }
+            ?: decoded.players.firstOrNull { !it.isBot }
+            ?: decoded.players.first()
+        _uiState.update {
+            it.copy(
+                playMode = GuildPlayMode.PASS_AND_PLAY,
+                matchState = decoded,
+                viewingPlayerId = activeHuman.id,
+                handoffPlayerName = null,
+                selectedBuildTool = CatanBuildTool.NONE,
+                tradeDraft = CatanTradeDraft(),
+                lastErrorEn = null,
+                lastErrorFa = null,
+            )
+        }
+        scheduleBotsIfNeeded()
+        return true
+    }
+
+    fun startPassAndPlayMatch() {
+        val ui = _uiState.value
+        val seats = ui.passAndPlaySeats.ifEmpty {
+            defaultSeats(ui.playerCount, ui.localPlayerId, ui.localDisplayName, ui.localAvatarId)
+        }.take(ui.playerCount)
+
+        val specs = seats.mapIndexed { idx, s ->
+            CatanSeatSpec(
+                id = s.id.ifBlank { "catan_p$idx" },
+                name = s.name,
+                avatarId = s.avatarId,
+                colorIndex = idx,
+                isBot = s.isBot,
+            )
+        }
+        val state = CatanEngine.createMatch(
+            seats = specs,
+            rules = ui.rules,
+            matchId = "catan_local_${UUID.randomUUID().toString().take(8)}",
+        )
+        detachOnlineRuntime()
+        _uiState.update {
+            it.copy(
+                playMode = GuildPlayMode.PASS_AND_PLAY,
+                matchState = state,
+                viewingPlayerId = state.players.firstOrNull { p -> !p.isBot }?.id ?: state.players.first().id,
+                handoffPlayerName = null,
+                selectedBuildTool = CatanBuildTool.NONE,
+                tradeDraft = CatanTradeDraft(),
+                dismissedDevRevealSeq = 0,
+                showDevCardsSheet = false,
+                pendingDevPrompt = null,
+                lastErrorEn = null,
+                lastErrorFa = null,
+            )
+        }
+        persistLocalMatch(state)
+        playSfx(BoardSfx.MILESTONE_FANFARE)
+        scheduleBotsIfNeeded()
+    }
+
+    fun leaveMatch(clearSavedLocal: Boolean = false) {
+        botJob?.cancel()
+        disconnectTickerJob?.cancel()
+        if (_uiState.value.isNearby) {
+            nearbyManager.updateHostMatchStatus(false)
+            nearbyManager.stopAll()
+        }
+        detachOnlineRuntime()
+        if (clearSavedLocal) {
+            viewModelScope.launch(Dispatchers.IO) {
+                matchStore.clearLocalMatch(GameCatalog.CATAN_ID)
+            }
+        }
+        _uiState.update {
+            it.copy(
+                matchState = null,
+                handoffPlayerName = null,
+                selectedBuildTool = CatanBuildTool.NONE,
+                tradeDraft = CatanTradeDraft(),
+                showDevCardsSheet = false,
+                pendingDevPrompt = null,
+                showLogsDialog = false,
+                showRulesDialog = false,
+                showBuildCostsDialog = false,
+                savedLocalMatch = if (clearSavedLocal) null else it.savedLocalMatch,
+            )
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // UI Controls & Direct Tap-on-Board Actions
+    // -------------------------------------------------------------------------
+
+    fun dismissHandoff() {
+        _uiState.update { it.copy(handoffPlayerName = null) }
+        scheduleBotsIfNeeded()
+    }
+
+    fun selectBuildTool(tool: CatanBuildTool) {
+        _uiState.update { current ->
+            val nextTool = if (current.selectedBuildTool == tool) CatanBuildTool.NONE else tool
+            current.copy(selectedBuildTool = nextTool)
+        }
+    }
+
+    fun openTradeDrawer(tab: CatanTradeTab = CatanTradeTab.PLAYER_TRADE) {
+        _uiState.update {
+            it.copy(
+                tradeDraft = it.tradeDraft.copy(open = true, tab = tab),
+                selectedBuildTool = CatanBuildTool.NONE,
+            )
+        }
+    }
+
+    fun openMaritimeTradeForHarbor(harbor: com.example.games.catan.model.CatanHarbor) {
+        val state = _uiState.value.matchState ?: return
+        val actorId = actingPlayerId(_uiState.value, state)
+        val actor = actorId?.let { state.playerById(it) }
+        val preferredGive = harbor.type.resource() ?: run {
+            actor?.let { p ->
+                CatanResource.entries.maxByOrNull { res ->
+                    val rate = CatanEngine.bestMaritimeRate(state, p.id, res)
+                    val count = p.resourceCount(res)
+                    (if (count >= rate) 100 else 0) + count * 4 - rate
+                }
+            } ?: _uiState.value.tradeDraft.maritimeGive
+        }
+        val preferredReceive = if (_uiState.value.tradeDraft.maritimeReceive == preferredGive) {
+            CatanResource.entries.first { it != preferredGive }
+        } else {
+            _uiState.value.tradeDraft.maritimeReceive
+        }
+        _uiState.update {
+            it.copy(
+                tradeDraft = it.tradeDraft.copy(
+                    open = true,
+                    tab = CatanTradeTab.MARITIME_BANK,
+                    maritimeGive = preferredGive,
+                    maritimeReceive = preferredReceive,
+                ),
+                selectedBuildTool = CatanBuildTool.NONE,
+            )
+        }
+    }
+
+    fun closeTradeDrawer() {
+        _uiState.update { it.copy(tradeDraft = it.tradeDraft.copy(open = false)) }
+    }
+
+    fun setTradeTab(tab: CatanTradeTab) {
+        _uiState.update { it.copy(tradeDraft = it.tradeDraft.copy(tab = tab)) }
+    }
+
+    fun setTradeTarget(targetPlayerId: String?) {
+        _uiState.update { it.copy(tradeDraft = it.tradeDraft.copy(targetPlayerId = targetPlayerId)) }
+    }
+
+    fun adjustTradeOffering(resource: CatanResource, delta: Int) {
+        val state = _uiState.value.matchState ?: return
+        val actorId = actingPlayerId(_uiState.value, state) ?: return
+        val maxAvail = state.playerById(actorId)?.resourceCount(resource) ?: 0
+        _uiState.update { ui ->
+            val cur = ui.tradeDraft.offering[resource] ?: 0
+            val next = (cur + delta).coerceIn(0, maxAvail)
+            val map = ui.tradeDraft.offering.toMutableMap()
+            if (next == 0) map.remove(resource) else map[resource] = next
+            ui.copy(tradeDraft = ui.tradeDraft.copy(offering = map))
+        }
+    }
+
+    fun adjustTradeRequesting(resource: CatanResource, delta: Int) {
+        _uiState.update { ui ->
+            val cur = ui.tradeDraft.requesting[resource] ?: 0
+            val next = (cur + delta).coerceIn(0, 8)
+            val map = ui.tradeDraft.requesting.toMutableMap()
+            if (next == 0) map.remove(resource) else map[resource] = next
+            ui.copy(tradeDraft = ui.tradeDraft.copy(requesting = map))
+        }
+    }
+
+    fun setMaritimeGive(resource: CatanResource) {
+        _uiState.update { ui ->
+            val recv = if (ui.tradeDraft.maritimeReceive == resource) {
+                CatanResource.entries.first { it != resource }
+            } else {
+                ui.tradeDraft.maritimeReceive
+            }
+            ui.copy(tradeDraft = ui.tradeDraft.copy(maritimeGive = resource, maritimeReceive = recv))
+        }
+    }
+
+    fun setMaritimeReceive(resource: CatanResource) {
+        _uiState.update { ui ->
+            if (resource == ui.tradeDraft.maritimeGive) ui
+            else ui.copy(tradeDraft = ui.tradeDraft.copy(maritimeReceive = resource))
+        }
+    }
+
+    fun setShowDevCardsSheet(show: Boolean) {
+        _uiState.update { it.copy(showDevCardsSheet = show) }
+    }
+
+    fun openDevCardPrompt(type: CatanDevCardType?) {
+        _uiState.update { it.copy(pendingDevPrompt = type, showDevCardsSheet = false) }
+    }
+
+    fun dismissDevRevealDialog() {
+        val seq = _uiState.value.matchState?.lastDevCardReveal?.seq ?: return
+        _uiState.update { it.copy(dismissedDevRevealSeq = seq) }
+    }
+
+    fun setShowLogsDialog(show: Boolean) {
+        _uiState.update { it.copy(showLogsDialog = show) }
+    }
+
+    fun setShowRulesDialog(show: Boolean) {
+        _uiState.update { it.copy(showRulesDialog = show) }
+    }
+
+    fun setShowBuildCostsDialog(show: Boolean) {
+        _uiState.update { it.copy(showBuildCostsDialog = show) }
+    }
+
+    fun clearError() {
+        _uiState.update { it.copy(lastErrorEn = null, lastErrorFa = null) }
+    }
+
+    // -------------------------------------------------------------------------
+    // Player Gameplay Actions
+    // -------------------------------------------------------------------------
+
+    fun onBoardVertexTapped(vertexId: Int) {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        val actorId = actingPlayerId(ui, state) ?: return
+        if (state.activePlayer.id != actorId) return
+
+        when (state.phase) {
+            CatanPhase.SETUP_SETTLEMENT_1, CatanPhase.SETUP_SETTLEMENT_2 -> {
+                if (vertexId in CatanEngine.legalSetupSettlementVertices(state)) {
+                    dispatchAction(CatanAction.PlaceSetupSettlement(actorId, vertexId))
+                }
+            }
+            CatanPhase.MAIN_TURN -> {
+                val player = state.playerById(actorId) ?: return
+                val canUpgradeHere = vertexId in CatanEngine.legalCityVertices(state, actorId) &&
+                    player.hasResources(CatanCosts.CITY)
+                val canSettleHere = vertexId in CatanEngine.legalSettlementVertices(state, actorId) &&
+                    player.hasResources(CatanCosts.SETTLEMENT)
+
+                when (ui.selectedBuildTool) {
+                    CatanBuildTool.CITY -> if (canUpgradeHere) {
+                        dispatchAction(CatanAction.UpgradeCity(actorId, vertexId))
+                        _uiState.update { it.copy(selectedBuildTool = CatanBuildTool.NONE) }
+                    }
+                    CatanBuildTool.SETTLEMENT -> if (canSettleHere) {
+                        dispatchAction(CatanAction.BuildSettlement(actorId, vertexId))
+                        _uiState.update { it.copy(selectedBuildTool = CatanBuildTool.NONE) }
+                    }
+                    CatanBuildTool.NONE -> {
+                        // Smart direct tap-on-board build when player taps an affordable glowing vertex!
+                        if (canUpgradeHere) {
+                            dispatchAction(CatanAction.UpgradeCity(actorId, vertexId))
+                        } else if (canSettleHere) {
+                            dispatchAction(CatanAction.BuildSettlement(actorId, vertexId))
+                        }
+                    }
+                    CatanBuildTool.ROAD -> Unit
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    fun onBoardEdgeTapped(edgeId: Int) {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        val actorId = actingPlayerId(ui, state) ?: return
+        if (state.activePlayer.id != actorId) return
+
+        when (state.phase) {
+            CatanPhase.SETUP_ROAD_1, CatanPhase.SETUP_ROAD_2 -> {
+                if (edgeId in CatanEngine.legalSetupRoadEdges(state)) {
+                    dispatchAction(CatanAction.PlaceSetupRoad(actorId, edgeId))
+                }
+            }
+            CatanPhase.ROAD_BUILDING_FREE -> {
+                if (edgeId in CatanEngine.legalRoadEdges(state, actorId)) {
+                    dispatchAction(CatanAction.BuildRoad(actorId, edgeId))
+                }
+            }
+            CatanPhase.MAIN_TURN -> {
+                val player = state.playerById(actorId) ?: return
+                if ((ui.selectedBuildTool == CatanBuildTool.ROAD || ui.selectedBuildTool == CatanBuildTool.NONE) &&
+                    player.hasResources(CatanCosts.ROAD) &&
+                    edgeId in CatanEngine.legalRoadEdges(state, actorId)
+                ) {
+                    dispatchAction(CatanAction.BuildRoad(actorId, edgeId))
+                    if (!player.hasResources(CatanCosts.ROAD)) {
+                        _uiState.update { it.copy(selectedBuildTool = CatanBuildTool.NONE) }
+                    }
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    fun onBoardHexTapped(hexId: Int) {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        val actorId = actingPlayerId(ui, state) ?: return
+        if (state.phase == CatanPhase.MOVE_ROBBER && state.activePlayer.id == actorId) {
+            if (hexId in CatanEngine.legalRobberHexIds(state, actorId)) {
+                dispatchAction(CatanAction.MoveRobber(actorId, hexId))
+            }
+        }
+    }
+
+    fun rollDice() {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        val actorId = actingPlayerId(ui, state) ?: return
+        dispatchAction(CatanAction.RollDice(actorId))
+    }
+
+    fun submitDiscard(discarded: Map<CatanResource, Int>) {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        val discardActor = if (ui.isPassAndPlay) {
+            state.pendingDiscardPlayerIds.firstOrNull { id -> state.playerById(id)?.effectiveBot() != true }
+        } else {
+            actingPlayerId(ui, state)
+        } ?: return
+        dispatchAction(CatanAction.DiscardResources(discardActor, discarded))
+    }
+
+    fun stealFromPlayer(victimId: String) {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        val actorId = actingPlayerId(ui, state) ?: return
+        dispatchAction(CatanAction.StealFromPlayer(actorId, victimId))
+    }
+
+    fun buyDevCard() {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        val actorId = actingPlayerId(ui, state) ?: return
+        dispatchAction(CatanAction.BuyDevCard(actorId))
+    }
+
+    fun playKnight() {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        val actorId = actingPlayerId(ui, state) ?: return
+        _uiState.update { it.copy(showDevCardsSheet = false) }
+        dispatchAction(CatanAction.PlayKnight(actorId))
+    }
+
+    fun playRoadBuilding() {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        val actorId = actingPlayerId(ui, state) ?: return
+        _uiState.update { it.copy(showDevCardsSheet = false, selectedBuildTool = CatanBuildTool.ROAD) }
+        dispatchAction(CatanAction.PlayRoadBuilding(actorId))
+    }
+
+    fun playYearOfPlenty(resourceA: CatanResource, resourceB: CatanResource) {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        val actorId = actingPlayerId(ui, state) ?: return
+        _uiState.update { it.copy(pendingDevPrompt = null, showDevCardsSheet = false) }
+        dispatchAction(CatanAction.PlayYearOfPlenty(actorId, resourceA, resourceB))
+    }
+
+    fun playMonopoly(resource: CatanResource) {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        val actorId = actingPlayerId(ui, state) ?: return
+        _uiState.update { it.copy(pendingDevPrompt = null, showDevCardsSheet = false) }
+        dispatchAction(CatanAction.PlayMonopoly(actorId, resource))
+    }
+
+    fun executeMaritimeTrade() {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        val actorId = actingPlayerId(ui, state) ?: return
+        dispatchAction(
+            CatanAction.MaritimeTrade(
+                actorId = actorId,
+                giveResource = ui.tradeDraft.maritimeGive,
+                receiveResource = ui.tradeDraft.maritimeReceive,
+            ),
+        )
+    }
+
+    fun submitPlayerTradeOffer() {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        val actorId = actingPlayerId(ui, state) ?: return
+        dispatchAction(
+            CatanAction.ProposeTrade(
+                actorId = actorId,
+                targetPlayerId = ui.tradeDraft.targetPlayerId,
+                offering = ui.tradeDraft.offering,
+                requesting = ui.tradeDraft.requesting,
+            ),
+        )
+        _uiState.update {
+            it.copy(
+                tradeDraft = it.tradeDraft.copy(
+                    open = false,
+                    offering = emptyMap(),
+                    requesting = emptyMap(),
+                ),
+            )
+        }
+    }
+
+    fun respondToTrade(responderId: String, accept: Boolean) {
+        val trade = _uiState.value.matchState?.activeTrade ?: return
+        dispatchAction(CatanAction.RespondTrade(responderId, trade.id, accept))
+    }
+
+    fun finalizeTradeWith(partnerId: String) {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        val trade = state.activeTrade ?: return
+        val actorId = actingPlayerId(ui, state) ?: return
+        dispatchAction(CatanAction.FinalizeTrade(actorId, trade.id, partnerId))
+    }
+
+    fun cancelActiveTrade() {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        val actorId = actingPlayerId(ui, state) ?: return
+        dispatchAction(CatanAction.CancelTrade(actorId))
+    }
+
+    fun endTurn() {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        val actorId = actingPlayerId(ui, state) ?: return
+        _uiState.update {
+            it.copy(
+                selectedBuildTool = CatanBuildTool.NONE,
+                tradeDraft = it.tradeDraft.copy(open = false),
+                showDevCardsSheet = false,
+            )
+        }
+        dispatchAction(CatanAction.EndTurn(actorId))
+    }
+
+    // -------------------------------------------------------------------------
+    // Authoritative Dispatch & State Sync
+    // -------------------------------------------------------------------------
+
+    private fun dispatchAction(action: CatanAction) {
+        val ui = _uiState.value
+        if (ui.matchState == null) return
+        when (ui.playMode) {
+            GuildPlayMode.PASS_AND_PLAY -> applyAuthoritativeAction(action)
+            GuildPlayMode.NEARBY_LOCAL -> {
+                if (nearbyState.value.role == NearbyRole.HOST) {
+                    applyAuthoritativeAction(action)
+                } else {
+                    nearbyManager.sendGameActionJsonToHost(
+                        GameCatalog.CATAN_ID,
+                        CatanStateCodec.encodeAction(action),
+                    )
+                }
+            }
+            GuildPlayMode.ONLINE -> {
+                val uid = currentUid()
+                if (uid != null && latestOnlineRoom?.hostUid == uid) {
+                    applyAuthoritativeAction(action)
+                } else {
+                    val room = latestOnlineRoom ?: return
+                    viewModelScope.launch {
+                        firestoreRepo.submitRawRoomAction(
+                            room = room,
+                            actionType = "CATAN_ACTION",
+                            payloadMap = mapOf("actionJson" to CatanStateCodec.encodeAction(action)),
+                        ).onFailure { err ->
+                            postError(err.message ?: "Failed to send Catan action.", "ارسال حرکت کاتان ناموفق بود.")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun applyAuthoritativeAction(action: CatanAction) {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        val result = CatanEngine.applyAction(state, action)
+        result.onSuccess { next ->
+            if (next != state) {
+                commitAuthoritativeState(next, ui)
+            }
+        }.onFailure { err ->
+            postError(err.message ?: "Action not permitted.", "این حرکت مجاز نیست.")
+        }
+    }
+
+    private fun commitAuthoritativeState(next: CatanGameState, prevUi: CatanUiState) {
+        val prevState = prevUi.matchState
+        val prevActiveId = prevState?.activePlayer?.id
+        val nextActive = next.activePlayer
+        val humanCount = next.players.count { !it.isBot }
+
+        val shouldHandoff = prevUi.playMode == GuildPlayMode.PASS_AND_PLAY &&
+            humanCount > 1 &&
+            !nextActive.isBot &&
+            nextActive.id != prevActiveId &&
+            (next.phase == CatanPhase.PRE_ROLL ||
+                next.phase == CatanPhase.SETUP_SETTLEMENT_1 ||
+                next.phase == CatanPhase.SETUP_SETTLEMENT_2)
+
+        val handoff = if (shouldHandoff) nextActive.name else null
+        val nextViewing = when (prevUi.playMode) {
+            GuildPlayMode.PASS_AND_PLAY -> {
+                if (next.phase == CatanPhase.DISCARD_SEVEN) {
+                    next.pendingDiscardPlayerIds.firstOrNull { id -> next.playerById(id)?.effectiveBot() != true }
+                        ?: prevUi.viewingPlayerId
+                } else if (!nextActive.isBot) {
+                    nextActive.id
+                } else {
+                    prevUi.viewingPlayerId
+                }
+            }
+            else -> currentLocalSeatId(prevUi, next) ?: prevUi.viewingPlayerId
+        }
+
+        playTransitionAudioCues(prevState, next)
+
+        _uiState.update {
+            it.copy(
+                matchState = next,
+                viewingPlayerId = nextViewing,
+                handoffPlayerName = handoff,
+                selectedBuildTool = if (next.phase == CatanPhase.ROAD_BUILDING_FREE) CatanBuildTool.ROAD
+                else if (next.phase != CatanPhase.MAIN_TURN) CatanBuildTool.NONE
+                else it.selectedBuildTool,
+                botThinking = CatanSmartBotEngine.nextAction(next) != null,
+                lastErrorEn = null,
+                lastErrorFa = null,
+            )
+        }
+
+        persistLocalMatch(next)
+
+        if (prevUi.playMode == GuildPlayMode.NEARBY_LOCAL && nearbyState.value.role == NearbyRole.HOST) {
+            nearbyManager.broadcastGameStateJson(
+                gameId = GameCatalog.CATAN_ID,
+                stateJson = CatanStateCodec.encodeState(next),
+                voiceChatEnabled = prevUi.nearbyVoiceChatEnabled,
+            )
+            if (next.phase == CatanPhase.GAME_OVER) {
+                nearbyManager.updateHostMatchStatus(false)
+            }
+        }
+        if (prevUi.playMode == GuildPlayMode.ONLINE && latestOnlineRoom != null) {
+            publishOnlineState(next, latestOnlineRoom!!.roomCode)
+        }
+
+        if (next.phase == CatanPhase.GAME_OVER) {
+            emitMatchCompletion(next, prevUi)
+        } else {
+            scheduleBotsIfNeeded()
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Smart Bot Scheduler
+    // -------------------------------------------------------------------------
+
+    private fun scheduleBotsIfNeeded() {
+        val ui = _uiState.value
+        val state = ui.matchState ?: return
+        if (!isAuthoritative(ui)) return
+        if (ui.handoffPlayerName != null) return
+        if (state.phase == CatanPhase.GAME_OVER) return
+        if (CatanSmartBotEngine.nextAction(state) == null) return
+
+        botJob?.cancel()
+        botJob = viewModelScope.launch {
+            val delayMs = when (state.phase) {
+                CatanPhase.SETUP_SETTLEMENT_1, CatanPhase.SETUP_SETTLEMENT_2 -> 680L
+                CatanPhase.SETUP_ROAD_1, CatanPhase.SETUP_ROAD_2 -> 520L
+                CatanPhase.PRE_ROLL -> 850L
+                CatanPhase.MOVE_ROBBER, CatanPhase.STEAL_CARD -> 780L
+                else -> 640L
+            }
+            delay(delayMs)
+            val latestUi = _uiState.value
+            val latestState = latestUi.matchState ?: return@launch
+            if (latestUi.handoffPlayerName != null) return@launch
+            val action = withContext(Dispatchers.Default) {
+                CatanSmartBotEngine.nextAction(latestState)
+            } ?: return@launch
+            CatanEngine.applyAction(latestState, action).onSuccess { next ->
+                if (next != latestState) {
+                    commitAuthoritativeState(next, latestUi)
+                }
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Online Cloud Rooms (Firestore)
+    // -------------------------------------------------------------------------
+
+    fun syncOnlineRoom(room: OnlineRoomSummary?) {
+        if (room == null || room.gameId != GameCatalog.CATAN_ID) {
+            if (_uiState.value.isOnline) detachOnlineRuntime()
+            return
+        }
+        attachToOnlineRoom(room)
+    }
+
+    fun onAppForegrounded() {
+        refreshSavedLocalMatch()
+        val room = latestOnlineRoom
+        if (room != null && _uiState.value.isOnline) {
+            attachToOnlineRoom(room)
+        }
+    }
+
+    fun attachToOnlineRoom(room: OnlineRoomSummary) {
+        val uid = currentUid()
+        latestOnlineRoom = room
+        activeOnlineRoster = room.roster
+        _uiState.update {
+            it.copy(
+                playMode = GuildPlayMode.ONLINE,
+                activeOnlineRoomCode = room.roomCode,
+                activeOnlineHostUid = room.hostUid,
+            )
+        }
+        val decoded = CatanStateCodec.fromFirestoreBoardState(room.rawBoardState) ?: return
+        val current = _uiState.value.matchState
+        if (current != null && current.matchId == decoded.matchId && decoded.revision <= current.revision) {
+            ensureOnlineHostRuntime(room, uid)
+            return
+        }
+        val localSeat = decoded.players.firstOrNull { it.id == uid || it.id == _uiState.value.localPlayerId }?.id
+            ?: decoded.players.firstOrNull()?.id
+        playTransitionAudioCues(current, decoded)
+        _uiState.update {
+            it.copy(
+                playMode = GuildPlayMode.ONLINE,
+                matchState = decoded,
+                viewingPlayerId = localSeat,
+                handoffPlayerName = null,
+                botThinking = CatanSmartBotEngine.nextAction(decoded) != null,
+                lastErrorEn = null,
+                lastErrorFa = null,
+            )
+        }
+        ensureOnlineHostRuntime(room, uid)
+        if (decoded.phase == CatanPhase.GAME_OVER) {
+            emitMatchCompletion(decoded, _uiState.value)
+        } else {
+            scheduleBotsIfNeeded()
+        }
+    }
+
+    fun startOnlineMatchAsHost(room: OnlineRoomSummary, overrideSeats: List<LobbySeat>? = null) {
+        val uid = currentUid() ?: run {
+            postError("Sign in to start an online Catan match.", "برای شروع بازی آنلاین کاتان وارد شوید.")
+            return
+        }
+        if (room.hostUid != uid || room.gameId != GameCatalog.CATAN_ID || room.status != "LOBBY") return
+        if (!isStartingOnlineMatch.compareAndSet(false, true)) return
+
+        val base = (overrideSeats ?: room.roster).ifEmpty { room.roster }
+        val targetCount = maxOf(base.size, 3).coerceIn(3, 4)
+        val padded = padSeats(base, targetCount, uid, _uiState.value.localDisplayName, _uiState.value.localAvatarId)
+        val deduped = PlayerNameUtils.deduplicateNames(
+            items = padded,
+            nameSelector = { it.name },
+            fallbackPrefix = "Settler",
+            updater = { seat, unique -> seat.copy(name = unique) },
+        )
+        val specs = deduped.mapIndexed { idx, seat ->
+            CatanSeatSpec(
+                id = seat.id,
+                name = seat.name,
+                avatarId = seat.avatarId,
+                colorIndex = idx,
+                isBot = seat.isBot,
+            )
+        }
+        val state = CatanEngine.createMatch(
+            seats = specs,
+            rules = _uiState.value.rules,
+            matchId = room.roomCode,
+        )
+        latestOnlineRoom = room
+        activeOnlineRoster = deduped
+        _uiState.update {
+            it.copy(
+                playMode = GuildPlayMode.ONLINE,
+                matchState = state,
+                viewingPlayerId = uid,
+                handoffPlayerName = null,
+                activeOnlineRoomCode = room.roomCode,
+                activeOnlineHostUid = room.hostUid,
+                lastErrorEn = null,
+                lastErrorFa = null,
+            )
+        }
+        viewModelScope.launch {
+            try {
+                firestoreRepo.publishHostRawBoardState(
+                    roomCode = room.roomCode,
+                    status = "IN_PROGRESS",
+                    turnNumber = state.turnNumber,
+                    phase = state.phase.name,
+                    revision = state.revision,
+                    boardMap = CatanStateCodec.toFirestoreBoardState(state),
+                    updatedRoster = deduped,
+                ).onFailure { err ->
+                    postError(err.message ?: "Failed to publish Catan island.", "انتشار نقشه کاتان ناموفق بود.")
+                }
+                startHostOnlineActionObserver(room.roomCode)
+                playSfx(BoardSfx.MILESTONE_FANFARE)
+                scheduleBotsIfNeeded()
+            } finally {
+                isStartingOnlineMatch.set(false)
+            }
+        }
+    }
+
+    private fun ensureOnlineHostRuntime(room: OnlineRoomSummary, uid: String?) {
+        if (uid == null || room.hostUid != uid || room.status != "IN_PROGRESS") return
+        if (onlineActionsJob?.isActive != true) {
+            startHostOnlineActionObserver(room.roomCode)
+        }
+    }
+
+    private fun startHostOnlineActionObserver(roomCode: String) {
+        onlineActionsJob?.cancel()
+        onlineActionsJob = viewModelScope.launch {
+            firestoreRepo.observeRoomActions(roomCode)
+                .catch { err ->
+                    if (err is CancellationException) throw err
+                    postError(err.message ?: "Lost online action feed.", "ارتباط با حرکات آنلاین قطع شد.")
+                }
+                .collect { envelopes ->
+                    processOnlineActions(roomCode, envelopes)
+                }
+        }
+    }
+
+    private suspend fun processOnlineActions(roomCode: String, envelopes: List<OnlineActionEnvelope>) {
+        val ui = _uiState.value
+        val activeMatch = ui.matchState ?: return
+        if (ui.playMode != GuildPlayMode.ONLINE || latestOnlineRoom?.roomCode != roomCode) return
+        val pending = envelopes.filter { !it.processed && it.actionId !in processedOnlineActionIds }
+        if (pending.isEmpty()) return
+
+        var latest = activeMatch
+        var changed = false
+        for (envelope in pending) {
+            processedOnlineActionIds.add(envelope.actionId)
+            if (envelope.action.actionType != "CATAN_ACTION") {
+                firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                continue
+            }
+            val rawJson = envelope.rawPayload["actionJson"] as? String
+            val decoded = rawJson?.let { CatanStateCodec.decodeAction(it) }
+            if (decoded != null && decoded.actorId == envelope.senderUid && latest.players.any { it.id == envelope.senderUid }) {
+                CatanEngine.applyAction(latest, decoded).onSuccess { reduced ->
+                    if (reduced != latest) {
+                        latest = reduced
+                        changed = true
+                    }
+                }
+            }
+            firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+        }
+        if (changed) {
+            commitAuthoritativeState(latest, ui)
+        }
+    }
+
+    private fun publishOnlineState(state: CatanGameState, roomCode: String) {
+        val room = latestOnlineRoom ?: return
+        val finished = state.phase == CatanPhase.GAME_OVER
+        viewModelScope.launch {
+            firestoreRepo.publishHostRawBoardState(
+                roomCode = roomCode,
+                status = if (finished) "FINISHED" else "IN_PROGRESS",
+                turnNumber = state.turnNumber,
+                phase = state.phase.name,
+                revision = state.revision,
+                boardMap = CatanStateCodec.toFirestoreBoardState(state),
+                updatedRoster = activeOnlineRoster.ifEmpty { room.roster },
+            ).onSuccess {
+                if (finished) {
+                    onlineActionsJob?.cancel()
+                    onlineActionsJob = null
+                }
+            }.onFailure { err ->
+                postError(err.message ?: "Failed to sync Catan state.", "همگام‌سازی وضعیت کاتان ناموفق بود.")
+            }
+        }
+    }
+
+    private fun detachOnlineRuntime() {
+        onlineActionsJob?.cancel()
+        onlineActionsJob = null
+        latestOnlineRoom = null
+        activeOnlineRoster = emptyList()
+    }
+
+    // -------------------------------------------------------------------------
+    // Nearby Local P2P
+    // -------------------------------------------------------------------------
+
+    fun hostNearbyTable() {
+        val ui = _uiState.value
+        nearbyEndpointToPlayerId.clear()
+        _uiState.update { it.copy(playMode = GuildPlayMode.NEARBY_LOCAL, nearbyRoster = emptyList()) }
+        nearbyManager.startHosting(
+            hostDisplayName = ui.localDisplayName,
+            playerId = ui.localPlayerId.ifBlank { "catan_host" },
+            avatarId = ui.localAvatarId,
+            gameId = GameCatalog.CATAN_ID,
+            onlineUid = currentUid(),
+        )
+    }
+
+    fun scanNearbyTables() {
+        val ui = _uiState.value
+        _uiState.update { it.copy(playMode = GuildPlayMode.NEARBY_LOCAL) }
+        nearbyManager.startScanning(
+            guestDisplayName = ui.localDisplayName,
+            playerId = ui.localPlayerId.ifBlank { "catan_guest" },
+            avatarId = ui.localAvatarId,
+            gameId = GameCatalog.CATAN_ID,
+            onlineUid = currentUid(),
+        )
+    }
+
+    fun connectToNearbyTable(endpointId: String, tableName: String, hostPlayerId: String? = null) {
+        nearbyManager.connectToTable(endpointId, tableName, hostPlayerId)
+    }
+
+    fun stopNearbySession() {
+        nearbyManager.stopAll()
+        nearbyEndpointToPlayerId.clear()
+        _uiState.update { it.copy(nearbyRoster = emptyList()) }
+    }
+
+    fun startNearbyMatchAsHost() {
+        val ui = _uiState.value
+        if (nearbyState.value.role != NearbyRole.HOST) return
+        val hostId = ui.localPlayerId.ifBlank { "catan_host" }
+        val targetCount = maxOf(ui.nearbyRoster.size + 1, ui.playerCount).coerceIn(3, 4)
+        val padded = padSeats(ui.nearbyRoster, targetCount, hostId, ui.localDisplayName, ui.localAvatarId)
+        val deduped = PlayerNameUtils.deduplicateNames(
+            items = padded,
+            nameSelector = { it.name },
+            fallbackPrefix = "Settler",
+            updater = { seat, unique -> seat.copy(name = unique) },
+        )
+        val specs = deduped.mapIndexed { idx, seat ->
+            CatanSeatSpec(
+                id = seat.id,
+                name = seat.name,
+                avatarId = seat.avatarId,
+                colorIndex = idx,
+                isBot = seat.isBot,
+            )
+        }
+        val state = CatanEngine.createMatch(
+            seats = specs,
+            rules = ui.rules,
+            matchId = "catan_nearby_${UUID.randomUUID().toString().take(8)}",
+        )
+        detachOnlineRuntime()
+        _uiState.update {
+            it.copy(
+                playMode = GuildPlayMode.NEARBY_LOCAL,
+                matchState = state,
+                viewingPlayerId = hostId,
+                handoffPlayerName = null,
+                nearbyRoster = deduped,
+                disconnectedRecords = emptyMap(),
+                lastErrorEn = null,
+                lastErrorFa = null,
+            )
+        }
+        nearbyManager.updateHostMatchStatus(true)
+        nearbyManager.broadcastRoster(roster = deduped, voiceChatEnabled = ui.nearbyVoiceChatEnabled)
+        nearbyManager.broadcastGameStateJson(
+            gameId = GameCatalog.CATAN_ID,
+            stateJson = CatanStateCodec.encodeState(state),
+            voiceChatEnabled = ui.nearbyVoiceChatEnabled,
+        )
+        playSfx(BoardSfx.MILESTONE_FANFARE)
+        scheduleBotsIfNeeded()
+    }
+
+    private fun observeNearbyPackets() {
+        viewModelScope.launch {
+            nearbyManager.incomingPackets.collect { (endpointId, packet) ->
+                if (packet.gameId != GameCatalog.CATAN_ID) return@collect
+                when (packet.type) {
+                    "HELLO" -> handleNearbyHello(endpointId, packet)
+                    "SEAT_ASSIGNED" -> {
+                        val assigned = packet.assignedPlayerId?.takeIf { it.isNotBlank() } ?: return@collect
+                        nearbyEndpointToPlayerId[endpointId] = assigned
+                        _uiState.update { it.copy(localPlayerId = assigned, viewingPlayerId = assigned) }
+                    }
+                    "ROSTER_SYNC" -> {
+                        _uiState.update {
+                            it.copy(
+                                nearbyRoster = packet.roster ?: it.nearbyRoster,
+                                nearbyVoiceChatEnabled = packet.voiceChatEnabled ?: it.nearbyVoiceChatEnabled,
+                            )
+                        }
+                    }
+                    "STATE_SYNC" -> {
+                        val remote = packet.stateJson?.let { CatanStateCodec.decodeState(it) } ?: return@collect
+                        val prev = _uiState.value.matchState
+                        if (prev != null && prev.matchId == remote.matchId && remote.revision < prev.revision) return@collect
+                        val localId = _uiState.value.localPlayerId
+                        playTransitionAudioCues(prev, remote)
+                        _uiState.update {
+                            it.copy(
+                                playMode = GuildPlayMode.NEARBY_LOCAL,
+                                matchState = remote,
+                                viewingPlayerId = remote.players.firstOrNull { p -> p.id == localId }?.id ?: it.viewingPlayerId,
+                                handoffPlayerName = null,
+                            )
+                        }
+                        if (remote.phase == CatanPhase.GAME_OVER) {
+                            emitMatchCompletion(remote, _uiState.value)
+                        }
+                    }
+                    "GAME_ACTION" -> {
+                        if (nearbyState.value.role != NearbyRole.HOST) return@collect
+                        val decoded = packet.actionJson?.let { CatanStateCodec.decodeAction(it) } ?: return@collect
+                        val senderId = nearbyEndpointToPlayerId[endpointId] ?: decoded.actorId
+                        if (senderId == decoded.actorId) {
+                            applyAuthoritativeAction(decoded)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun handleNearbyHello(endpointId: String, packet: NearbyWirePacket) {
+        if (nearbyState.value.role != NearbyRole.HOST) return
+        val guestId = packet.senderPlayerId?.takeIf { it.isNotBlank() } ?: "nearby_${endpointId.take(6)}"
+        val guestName = packet.senderName?.trim().takeUnless { it.isNullOrBlank() } ?: "Settler"
+        val guestAvatar = packet.senderAvatarId ?: 1
+        nearbyEndpointToPlayerId[endpointId] = guestId
+
+        val currentState = _uiState.value.matchState
+        if (currentState != null) {
+            val (restored, nextRecs) = CatanDisconnectSupport.markReconnected(
+                currentState,
+                _uiState.value.disconnectedRecords,
+                guestId,
+            )
+            _uiState.update { it.copy(disconnectedRecords = nextRecs) }
+            nearbyManager.sendSeatAssigned(endpointId, GameCatalog.CATAN_ID, guestId)
+            nearbyManager.broadcastGameStateJson(
+                gameId = GameCatalog.CATAN_ID,
+                stateJson = CatanStateCodec.encodeState(restored),
+                voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled,
+            )
+            if (restored != currentState) {
+                commitAuthoritativeState(restored, _uiState.value)
+            }
+            return
+        }
+
+        _uiState.update { ui ->
+            val withoutOld = ui.nearbyRoster.filterNot { it.id == guestId }
+            val nextRoster = (withoutOld + LobbySeat(
+                id = guestId,
+                name = guestName,
+                colorIndex = (withoutOld.size + 1).coerceAtMost(3),
+                avatarId = guestAvatar,
+                isBot = false,
+            )).take(3)
+            nearbyManager.sendSeatAssigned(endpointId, GameCatalog.CATAN_ID, guestId)
+            nearbyManager.broadcastRoster(nextRoster, ui.nearbyVoiceChatEnabled)
+            ui.copy(nearbyRoster = nextRoster)
+        }
+    }
+
+    private fun observeNearbyDisconnects() {
+        viewModelScope.launch {
+            nearbyManager.disconnectedEndpoints.collect { endpointId ->
+                val playerId = nearbyEndpointToPlayerId.remove(endpointId) ?: return@collect
+                val ui = _uiState.value
+                if (ui.matchState != null && nearbyState.value.role == NearbyRole.HOST) {
+                    val nextRecs = CatanDisconnectSupport.markDisconnected(
+                        ui.disconnectedRecords,
+                        playerId,
+                        System.currentTimeMillis(),
+                    )
+                    _uiState.update { it.copy(disconnectedRecords = nextRecs) }
+                    ensureDisconnectTicker()
+                }
+            }
+        }
+    }
+
+    private fun ensureDisconnectTicker() {
+        if (disconnectTickerJob?.isActive == true) return
+        disconnectTickerJob = viewModelScope.launch {
+            while (true) {
+                delay(5_000L)
+                val ui = _uiState.value
+                val state = ui.matchState ?: break
+                if (ui.disconnectedRecords.isEmpty()) break
+                val (updated, remaining) = CatanDisconnectSupport.evaluateTimeouts(
+                    state,
+                    ui.disconnectedRecords,
+                    System.currentTimeMillis(),
+                )
+                _uiState.update { it.copy(disconnectedRecords = remaining) }
+                if (updated != state) {
+                    commitAuthoritativeState(updated, ui)
+                }
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Helpers, Audio Cues, Persistence & Achievements
+    // -------------------------------------------------------------------------
+
+    private fun playTransitionAudioCues(prev: CatanGameState?, next: CatanGameState) {
+        val cues = CatanAudioCueDetector.detectCues(prev, next)
+        if (cues.isEmpty()) return
+        for (cue in cues) {
+            if (cue.delayMs <= 0L) {
+                playSfx(cue.sfx)
+            } else {
+                viewModelScope.launch {
+                    delay(cue.delayMs)
+                    playSfx(cue.sfx)
+                }
+            }
+        }
+    }
+
+    private fun persistLocalMatch(state: CatanGameState) {
+        if (_uiState.value.playMode != GuildPlayMode.PASS_AND_PLAY) return
+        viewModelScope.launch(Dispatchers.IO) {
+            if (state.phase == CatanPhase.GAME_OVER) {
+                matchStore.clearLocalMatch(GameCatalog.CATAN_ID)
+                _uiState.update { it.copy(savedLocalMatch = null) }
+            } else {
+                val summary = ActiveMatchPersistenceStore.buildCatanSummary(
+                    state = state,
+                    viewingPlayerId = _uiState.value.viewingPlayerId,
+                )
+                val record = SavedLocalMatchRecord(
+                    summary = summary,
+                    stateJson = CatanStateCodec.encodeState(state),
+                )
+                matchStore.saveLocalMatch(record)
+                _uiState.update { it.copy(savedLocalMatch = summary) }
+            }
+        }
+    }
+
+    private fun emitMatchCompletion(state: CatanGameState, ui: CatanUiState) {
+        if (!completedMatchIds.add(state.matchId)) return
+        val ranked = CatanEngine.rankPlayers(state)
+        val localId = currentLocalSeatId(ui, state) ?: state.players.firstOrNull { !it.isBot }?.id ?: state.players.first().id
+        val localPlayer = state.playerById(localId) ?: state.players.first()
+        val winner = ranked.firstOrNull() ?: localPlayer
+        val rank = (ranked.indexOfFirst { it.id == localPlayer.id } + 1).coerceAtLeast(1)
+        val localVp = state.totalVictoryPoints(localPlayer.id)
+        val cities = state.buildings.values.count { it.ownerId == localPlayer.id && it.kind == CatanBuildingKind.CITY }
+
+        _matchCompletions.tryEmit(
+            CatanMatchCompletion(
+                matchId = state.matchId,
+                mode = ui.playMode,
+                localPlayerId = localPlayer.id,
+                localPlayerName = localPlayer.name,
+                localAvatarId = localPlayer.avatarId,
+                winnerName = winner.name,
+                wonMatch = winner.id == localPlayer.id,
+                localRank = rank,
+                localVictoryPoints = localVp,
+                hadLongestRoad = state.longestRoadHolderId == localPlayer.id,
+                hadLargestArmy = state.largestArmyHolderId == localPlayer.id,
+                citiesBuilt = cities,
+                tradesCompleted = localPlayer.tradesCompleted,
+                playerCount = state.players.size,
+                onlineRoomCode = ui.activeOnlineRoomCode,
+            ),
+        )
+        _missionEvents.tryEmit(
+            MissionEvent.MatchFinished(
+                gameId = GameCatalog.CATAN_ID,
+                won = winner.id == localPlayer.id,
+                completedMonopolies = 0,
+            ),
+        )
+    }
+
+    private fun actingPlayerId(ui: CatanUiState, state: CatanGameState): String? {
+        return when (ui.playMode) {
+            GuildPlayMode.PASS_AND_PLAY -> ui.viewingPlayerId ?: state.activePlayer.id
+            else -> currentLocalSeatId(ui, state)
+        }
+    }
+
+    private fun currentLocalSeatId(ui: CatanUiState, state: CatanGameState): String? {
+        val uid = currentUid()
+        return state.players.firstOrNull { it.id == uid || it.id == ui.localPlayerId }?.id
+    }
+
+    private fun isAuthoritative(ui: CatanUiState): Boolean = when (ui.playMode) {
+        GuildPlayMode.PASS_AND_PLAY -> true
+        GuildPlayMode.NEARBY_LOCAL -> nearbyState.value.role == NearbyRole.HOST
+        GuildPlayMode.ONLINE -> currentUid() != null && latestOnlineRoom?.hostUid == currentUid()
+    }
+
+    private fun currentUid(): String? = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+
+    private fun playSfx(sfx: BoardSfx) {
+        soundManager?.play(sfx)
+    }
+
+    private fun postError(en: String, fa: String) {
+        _uiState.update { it.copy(lastErrorEn = en, lastErrorFa = fa) }
+    }
+
+    private fun padSeats(
+        existing: List<LobbySeat>,
+        targetCount: Int,
+        hostId: String,
+        hostName: String,
+        hostAvatarId: Int,
+    ): List<LobbySeat> {
+        val out = mutableListOf<LobbySeat>()
+        if (existing.none { it.id == hostId }) {
+            out.add(LobbySeat(id = hostId, name = hostName, colorIndex = 0, avatarId = hostAvatarId, host = true))
+        }
+        existing.forEach { seat ->
+            if (out.none { it.id == seat.id } && out.size < targetCount) {
+                out.add(seat.copy(colorIndex = out.size.coerceAtMost(3)))
+            }
+        }
+        val botNames = listOf("Captain Darius", "Lady Shirin", "Navigator Rostam", "Merchant Soraya")
+        var botIdx = 0
+        while (out.size < targetCount) {
+            out.add(
+                LobbySeat(
+                    id = "catan_bot_${out.size}",
+                    name = botNames[botIdx % botNames.size],
+                    colorIndex = out.size.coerceAtMost(3),
+                    avatarId = ((hostAvatarId + out.size * 5) % 30),
+                    isBot = true,
+                ),
+            )
+            botIdx++
+        }
+        return out
+    }
+
+    private fun defaultSeats(
+        count: Int,
+        localId: String,
+        localName: String,
+        localAvatarId: Int,
+    ): List<CatanSeatDraft> {
+        val botNames = listOf("Captain Darius", "Lady Shirin", "Navigator Rostam")
+        return List(count) { idx ->
+            if (idx == 0) {
+                CatanSeatDraft(
+                    id = localId.ifBlank { "catan_local_0" },
+                    name = localName,
+                    avatarId = localAvatarId,
+                    colorIndex = 0,
+                    isBot = false,
+                )
+            } else {
+                CatanSeatDraft(
+                    id = "catan_seat_$idx",
+                    name = botNames[(idx - 1) % botNames.size],
+                    avatarId = (localAvatarId + idx * 6) % 30,
+                    colorIndex = idx,
+                    isBot = true,
+                )
+            }
+        }
+    }
+}

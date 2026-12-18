@@ -1195,6 +1195,61 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun recordCatanMatchCompletion(completion: com.example.games.catan.viewmodel.CatanMatchCompletion) {
+        val currentAch = _uiState.value.achievementState
+        val evaluated = AchievementEvaluator.evaluateCatanMatchEnd(
+            playerName = completion.localPlayerName,
+            avatarId = completion.localAvatarId,
+            won = completion.wonMatch,
+            hadLongestRoad = completion.hadLongestRoad,
+            hadLargestArmy = completion.hadLargestArmy,
+            citiesBuilt = completion.citiesBuilt,
+            tradesCompleted = completion.tradesCompleted,
+            existingState = currentAch,
+        )
+        _uiState.update { state ->
+            state.copy(
+                achievementState = evaluated.updatedState,
+                pendingEndGameAwards = evaluated.newlyUnlocked,
+                lastMatchEarnedAwards = evaluated.newlyUnlocked,
+            )
+        }
+        viewModelScope.launch {
+            prefs.saveAchievementState(evaluated.updatedState)
+            val storageMode = when (completion.mode) {
+                com.example.core.registry.GuildPlayMode.ONLINE -> GameMode.ONLINE.name
+                com.example.core.registry.GuildPlayMode.NEARBY_LOCAL -> GameMode.NEARBY_LOCAL.name
+                com.example.core.registry.GuildPlayMode.PASS_AND_PLAY -> GameMode.PASS_AND_PLAY.name
+            }
+            localStorageRepo.recordCompletedMatch(
+                matchKey = "catan_${completion.matchId}",
+                gameId = GameCatalog.CATAN_ID,
+                mode = storageMode,
+                playerName = completion.localPlayerName,
+                winnerName = completion.winnerName,
+                finalCash = completion.localVictoryPoints.coerceAtLeast(0),
+                rank = completion.localRank.coerceIn(1, 4),
+                playerCount = completion.playerCount.coerceIn(3, 4),
+                completedBusinesses = completion.citiesBuilt.coerceAtLeast(0),
+            )
+            val user = currentOnlineUser()
+            if (user != null) {
+                getFirestoreRepo()?.archiveMatchRecord(
+                    MatchRecord(
+                        gameId = GameCatalog.CATAN_ID,
+                        mode = storageMode,
+                        playerName = completion.localPlayerName,
+                        winnerName = completion.winnerName,
+                        finalCash = completion.localVictoryPoints.coerceAtLeast(0),
+                        rank = completion.localRank.coerceIn(1, 4),
+                        playerCount = completion.playerCount.coerceIn(3, 4),
+                        completedBusinesses = completion.citiesBuilt.coerceAtLeast(0),
+                    ),
+                )
+            }
+        }
+    }
+
     fun recordMarsMatchCompletion(summary: com.example.games.mars.viewmodel.MarsMatchCompletionSummary) {
         val currentAch = _uiState.value.achievementState
         val evaluated = AchievementEvaluator.evaluateMarsMatchEnd(

@@ -179,6 +179,35 @@ data class MonopolyDrawnCard(
     fun body(isPersian: Boolean): String = if (isPersian) bodyFa else bodyEn
 }
 
+enum class MonopolyTransactionKind {
+    TRADE,
+    MORTGAGE,
+    UNMORTGAGE,
+    AUCTION_BID,
+    AUCTION_WIN,
+}
+
+@JsonClass(generateAdapter = true)
+data class MonopolyTransactionRecord(
+    val seq: Int,
+    val round: Int,
+    val kind: String,
+    val actorId: String,
+    val counterpartyId: String? = null,
+    val spaceIndices: List<Int> = emptyList(),
+    val amount: Int = 0,
+    val summaryEn: String,
+    val summaryFa: String,
+    val detailEn: String = "",
+    val detailFa: String = "",
+) {
+    fun kindEnum(): MonopolyTransactionKind =
+        runCatching { MonopolyTransactionKind.valueOf(kind) }.getOrDefault(MonopolyTransactionKind.TRADE)
+
+    fun summary(isPersian: Boolean): String = if (isPersian) summaryFa else summaryEn
+    fun detail(isPersian: Boolean): String = if (isPersian) detailFa else detailEn
+}
+
 @JsonClass(generateAdapter = true)
 data class MonopolyLogEntry(
     val seq: Int,
@@ -219,6 +248,7 @@ data class MonopolyGameState(
     val movementPlayerId: String? = null,
     val movementSeq: Int = 0,
     val logs: List<MonopolyLogEntry> = emptyList(),
+    val transactions: List<MonopolyTransactionRecord> = emptyList(),
     val revision: Int = 0,
     val rngSeed: Long = 1935L,
 ) {

@@ -2881,4 +2881,140 @@ test("Dead of Winter extended online actions (repeat search, card request, panic
   );
 });
 
+test("Catan Classic (catan_classic): online room lifecycle, CATAN_ACTION queue, phases, and match archive", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  const catanRoom = "CT1954";
+
+  // 1. Create Catan Classic online room in SETUP_SETTLEMENT_1 phase
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(catanRoom).set(
+      makeRoomPayload({
+        gameId: "catan_classic",
+        roomCode: catanRoom,
+        phase: "SETUP_SETTLEMENT_1",
+      })
+    )
+  );
+
+  // 2. Bob joins lobby, Alice starts IN_PROGRESS match
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(catanRoom).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(1700),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(catanRoom).update({
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "SETUP_SETTLEMENT_1",
+      revision: 1,
+      boardState: { stateJson: "{\"turnNumber\":1,\"phase\":\"SETUP_SETTLEMENT_1\"}" },
+      updatedAt: nowPast(1600),
+    })
+  );
+
+  // 3. Seated member Bob submits CATAN_ACTION; unregistered action and outsider denied
+  await assertSucceeds(
+    bobDb
+      .collection("onlineRooms")
+      .doc(catanRoom)
+      .collection("actions")
+      .doc("catan_act_1")
+      .set({
+        roomId: catanRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "CATAN_ACTION",
+        payload: { actionJson: "{\"type\":\"ROLL_DICE\",\"playerId\":\"bob\"}" },
+        processed: false,
+        createdAt: nowPast(1500),
+        updatedAt: nowPast(1500),
+      })
+  );
+
+  await assertFails(
+    bobDb
+      .collection("onlineRooms")
+      .doc(catanRoom)
+      .collection("actions")
+      .doc("catan_bad_act")
+      .set({
+        roomId: catanRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "CATAN_GIVE_FREE_VP",
+        payload: {},
+        processed: false,
+        createdAt: nowPast(1450),
+        updatedAt: nowPast(1450),
+      })
+  );
+  await assertFails(carolDb.collection("onlineRooms").doc(catanRoom).get());
+
+  // 4. Advance across all Catan turn phases -> GAME_OVER
+  const phases = [
+    "SETUP_ROAD_1",
+    "SETUP_SETTLEMENT_2",
+    "SETUP_ROAD_2",
+    "PRE_ROLL",
+    "DISCARD_SEVEN",
+    "MOVE_ROBBER",
+    "STEAL_CARD",
+    "MAIN_TURN",
+    "ROAD_BUILDING_FREE",
+  ];
+  for (let i = 0; i < phases.length; i++) {
+    await assertSucceeds(
+      aliceDb.collection("onlineRooms").doc(catanRoom).update({
+        phase: phases[i],
+        revision: i + 2,
+        boardState: { stateJson: JSON.stringify({ phase: phases[i] }) },
+        updatedAt: nowPast(1300 - i * 40),
+      })
+    );
+  }
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(catanRoom).update({
+      status: "FINISHED",
+      year: 18,
+      phase: "GAME_OVER",
+      revision: phases.length + 2,
+      boardState: { stateJson: "{\"phase\":\"GAME_OVER\"}" },
+      updatedAt: nowPast(600),
+    })
+  );
+
+  // 5. Archiving a Catan Classic match record succeeds
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("matchHistory")
+      .doc("catan_match_1")
+      .set({
+        gameId: "catan_classic",
+        mode: "ONLINE",
+        playerName: "Alice",
+        winnerName: "Alice",
+        finalCash: 10,
+        rank: 1,
+        playerCount: 4,
+        completedBusinesses: 3,
+        createdAt: nowPast(400),
+      })
+  );
+});
+
+
 

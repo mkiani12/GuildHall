@@ -6,6 +6,10 @@ import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -27,14 +31,9 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -47,33 +46,37 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.registry.GuildPlayMode
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DarkLacquerBg
 import com.example.core.theme.DarkLacquerSurface
-import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
-import com.example.core.theme.OnLacquerRed
-import com.example.core.theme.WarmIvoryText
+import com.example.core.ui.GameImmersiveFullscreenEffect
 import com.example.core.ui.GuildInGameMenuSheet
 import com.example.core.ui.GuildMenuActionItem
+import com.example.core.ui.HostLeaveOrTerminateDialog
+import com.example.core.ui.LeaveTableConfirmDialog
+import com.example.games.monopoly.engine.MonopolyTradeEquityCalculator
 import com.example.games.monopoly.model.MonopolyPhase
 import com.example.games.monopoly.ui.MonopolyStrings
 import com.example.games.monopoly.ui.components.MonopolyAuctionOverlay
 import com.example.games.monopoly.ui.components.MonopolyBoardCanvas
+import com.example.games.monopoly.ui.components.MonopolyCardRevealDialog
 import com.example.games.monopoly.ui.components.MonopolyCommandDock
 import com.example.games.monopoly.ui.components.MonopolyDeedInspectorDialog
-import com.example.games.monopoly.ui.components.MonopolyDrawnCardBanner
 import com.example.games.monopoly.ui.components.MonopolyIncomingTradeCard
 import com.example.games.monopoly.ui.components.MonopolyLandscapeTopHud
+import com.example.games.monopoly.ui.components.MonopolyLastCardRecallChip
 import com.example.games.monopoly.ui.components.MonopolyLogsDialog
 import com.example.games.monopoly.ui.components.MonopolyPassDeviceCurtain
 import com.example.games.monopoly.ui.components.MonopolyRulesDialog
 import com.example.games.monopoly.ui.components.MonopolyTradeDrawer
+import com.example.games.monopoly.ui.components.MonopolyTradeEquityDrawer
+import com.example.games.monopoly.ui.components.MonopolyTransactionTicker
 import com.example.games.monopoly.ui.components.MonopolyVictoryOverlay
 import com.example.games.monopoly.viewmodel.MonopolyUiState
 
@@ -128,17 +131,27 @@ fun MonopolyMatchWorkspaceScreen(
     onConcludeByNetWorth: () -> Unit,
     onPlayAgain: () -> Unit,
     onLeaveMatch: () -> Unit,
+    onDismissDrawnCard: () -> Unit = {},
+    onReopenLastDrawnCard: () -> Unit = {},
+    onToggleTradeEquityCalculator: () -> Unit = {},
+    onApplyTradeCashBalance: (Int, Int) -> Unit = { _, _ -> },
+    isCurrentUserHost: Boolean = false,
+    onTerminateHostMatch: (() -> Unit)? = null,
+    onLeaveKeepOpen: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val appStrings = LocalAppStrings.current
     val isPersian = appStrings.isPersian
+    val haptics = rememberBoardHaptics()
     val state = uiState.matchState ?: return
 
     var dockExpanded by rememberSaveable { mutableStateOf(true) }
+    var txTickerExpanded by rememberSaveable { mutableStateOf(false) }
     var showMatchMenu by remember { mutableStateOf(false) }
     var showLeaveConfirm by remember { mutableStateOf(false) }
 
-    // Landscape orientation lock (matching Chinatown, Risk & Dead of Winter)
+    // Full-screen immersive mode + sensor landscape lock (matching GuildHall tabletop games)
+    GameImmersiveFullscreenEffect()
     DisposableEffect(Unit) {
         val activity = context.findActivity()
         val previousOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -148,9 +161,19 @@ fun MonopolyMatchWorkspaceScreen(
         }
     }
 
+    val drawnCard = state.lastDrawnCard
+    val showCardDialog = drawnCard != null &&
+        drawnCard.seq != uiState.dismissedCardSeq &&
+        state.phaseEnum() != MonopolyPhase.AUCTION &&
+        state.phaseEnum() != MonopolyPhase.GAME_OVER &&
+        uiState.handoffPlayerName == null
+
     BackHandler {
         when {
+            showCardDialog -> onDismissDrawnCard()
             uiState.inspectedSpaceIndex != null -> onDismissInspectedSpace()
+            txTickerExpanded -> txTickerExpanded = false
+            uiState.tradeDraft.showEquityCalculator -> onToggleTradeEquityCalculator()
             uiState.tradeDraft.open -> onCloseTradeDrawer()
             uiState.showLogsDialog -> onToggleLogs(false)
             uiState.showRulesDialog -> onToggleRules(false)
@@ -216,21 +239,39 @@ fun MonopolyMatchWorkspaceScreen(
                         modifier = Modifier.fillMaxSize(),
                     )
 
-                    // Drawn Chance / Community Chest card callout
-                    val drawnCard = state.lastDrawnCard
-                    if (drawnCard != null && phase != MonopolyPhase.AUCTION) {
-                        MonopolyDrawnCardBanner(
+                    // Compact recall chip after dismissing a Chance / Community Chest card
+                    if (drawnCard != null && !showCardDialog && phase != MonopolyPhase.AUCTION) {
+                        MonopolyLastCardRecallChip(
                             card = drawnCard,
                             isPersian = isPersian,
+                            onClick = onReopenLastDrawnCard,
                             modifier = Modifier
                                 .align(Alignment.TopStart)
-                                .padding(8.dp)
-                                .widthIn(max = 260.dp),
+                                .padding(6.dp),
+                        )
+                    }
+
+                    // Live Transaction History Ticker Panel (Trades, Mortgages, Auctions)
+                    val pendingTrade = state.pendingTrade
+                    val hasPendingTradeBanner = pendingTrade != null && pendingTrade.status == "PENDING" && (
+                        uiState.playMode == GuildPlayMode.PASS_AND_PLAY ||
+                            pendingTrade.toPlayerId == uiState.viewingPlayerId ||
+                            pendingTrade.fromPlayerId == uiState.viewingPlayerId
+                        )
+                    if (phase != MonopolyPhase.GAME_OVER && !hasPendingTradeBanner) {
+                        MonopolyTransactionTicker(
+                            state = state,
+                            expanded = txTickerExpanded,
+                            isPersian = isPersian,
+                            onExpandedChange = { txTickerExpanded = it },
+                            onInspectSpace = onBoardSpaceTapped,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(6.dp),
                         )
                     }
 
                     // Incoming Trade Offer floating review card
-                    val pendingTrade = state.pendingTrade
                     if (pendingTrade != null && pendingTrade.status == "PENDING") {
                         val isRecipient = uiState.playMode == GuildPlayMode.PASS_AND_PLAY ||
                             pendingTrade.toPlayerId == uiState.viewingPlayerId
@@ -261,7 +302,10 @@ fun MonopolyMatchWorkspaceScreen(
                             modifier = Modifier.align(Alignment.CenterEnd),
                         ) {
                             IconButton(
-                                onClick = { dockExpanded = !dockExpanded },
+                                onClick = {
+                                    haptics.cardTap()
+                                    dockExpanded = !dockExpanded
+                                },
                                 modifier = Modifier.testTag("monopoly_dock_toggle_btn"),
                             ) {
                                 Icon(
@@ -271,6 +315,57 @@ fun MonopolyMatchWorkspaceScreen(
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
+                        }
+                    }
+                    // Slide-out Quick Trade Equity Calculator Helper Drawer floating beside Trade Desk
+                    val activeActorForEquity = if (phase == MonopolyPhase.DEBT_RECOVERY) {
+                        state.pendingDebt?.debtorId
+                    } else {
+                        state.activePlayer?.id
+                    }
+                    val equityPartner = activeActorForEquity?.let { actorId ->
+                        state.playerById(uiState.tradeDraft.partnerPlayerId)
+                            ?: state.activeNonBankruptPlayers.firstOrNull { it.id != actorId }
+                    }
+                    val equityProposer = activeActorForEquity?.let { state.playerById(it) }
+                    val liveEquityReport = remember(state, activeActorForEquity, equityPartner?.id, uiState.tradeDraft) {
+                        if (activeActorForEquity != null && equityPartner != null && uiState.tradeDraft.open) {
+                            MonopolyTradeEquityCalculator.evaluate(
+                                state = state,
+                                proposerId = activeActorForEquity,
+                                partnerId = equityPartner.id,
+                                offerSpaces = uiState.tradeDraft.offerSpaces,
+                                requestSpaces = uiState.tradeDraft.requestSpaces,
+                                offerCash = uiState.tradeDraft.offerCash,
+                                requestCash = uiState.tradeDraft.requestCash,
+                                offerJailCards = uiState.tradeDraft.offerJailCards,
+                                requestJailCards = uiState.tradeDraft.requestJailCards,
+                            )
+                        } else {
+                            null
+                        }
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = uiState.tradeDraft.open && uiState.tradeDraft.showEquityCalculator && liveEquityReport != null && equityProposer != null && equityPartner != null,
+                        enter = slideInHorizontally(initialOffsetX = { it / 2 }) + fadeIn(),
+                        exit = slideOutHorizontally(targetOffsetX = { it / 2 }) + fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 4.dp),
+                    ) {
+                        if (liveEquityReport != null && equityProposer != null && equityPartner != null) {
+                            MonopolyTradeEquityDrawer(
+                                report = liveEquityReport,
+                                proposerName = equityProposer.name,
+                                partnerName = equityPartner.name,
+                                currentOfferCash = uiState.tradeDraft.offerCash,
+                                currentRequestCash = uiState.tradeDraft.requestCash,
+                                isPersian = isPersian,
+                                onApplyBalancedCash = onApplyTradeCashBalance,
+                                onClose = onToggleTradeEquityCalculator,
+                                modifier = Modifier.width(248.dp),
+                            )
                         }
                     }
                 }
@@ -295,6 +390,7 @@ fun MonopolyMatchWorkspaceScreen(
                             onRequestJailChange = onTradeRequestJailChange,
                             onSubmitOffer = onSubmitTradeOffer,
                             onClose = onCloseTradeDrawer,
+                            onToggleEquityCalculator = onToggleTradeEquityCalculator,
                             modifier = Modifier.width(284.dp),
                         )
                     } else {
@@ -326,6 +422,17 @@ fun MonopolyMatchWorkspaceScreen(
         }
 
         // 3. Modals & Overlays
+        if (showCardDialog && drawnCard != null) {
+            val drawerPlayer = state.playerById(drawnCard.drawnByPlayerId)
+            MonopolyCardRevealDialog(
+                card = drawnCard,
+                drawnBy = drawerPlayer,
+                isBotDraw = drawerPlayer?.isBot == true || drawerPlayer?.disconnectedBotTakeover == true,
+                isPersian = isPersian,
+                onDismiss = onDismissDrawnCard,
+            )
+        }
+
         val auction = state.activeAuction
         if (phase == MonopolyPhase.AUCTION && auction != null) {
             MonopolyAuctionOverlay(
@@ -356,10 +463,13 @@ fun MonopolyMatchWorkspaceScreen(
 
         val handoff = uiState.handoffPlayerName
         if (handoff != null) {
+            val handoffPlayer = state.players.firstOrNull { it.name == handoff } ?: state.activePlayer
             MonopolyPassDeviceCurtain(
                 nextPlayerName = handoff,
                 isPersian = isPersian,
                 onReveal = onDismissHandoff,
+                nextPlayerAvatarId = handoffPlayer?.avatarId ?: 0,
+                nextPlayerSeatIndex = handoffPlayer?.seatIndex ?: 0,
             )
         }
 
@@ -433,44 +543,46 @@ fun MonopolyMatchWorkspaceScreen(
         }
 
         if (showLeaveConfirm) {
-            AlertDialog(
-                onDismissRequest = { showLeaveConfirm = false },
-                containerColor = DarkLacquerSurface,
-                title = {
-                    Text(
-                        text = if (isPersian) "خروج از مسابقه؟" else "Leave Monopoly Table?",
-                        color = BurnishedGoldBright,
-                        fontWeight = FontWeight.Black,
-                    )
-                },
-                text = {
-                    Text(
-                        text = if (isPersian) {
+            val isOnlineOrNearby = uiState.isOnline || uiState.isNearby
+            if (isCurrentUserHost && isOnlineOrNearby && onTerminateHostMatch != null) {
+                HostLeaveOrTerminateDialog(
+                    isPersian = isPersian,
+                    isOnline = uiState.isOnline,
+                    onTerminateGame = {
+                        showLeaveConfirm = false
+                        onTerminateHostMatch()
+                    },
+                    onLeaveKeepOpen = if (uiState.isOnline && onLeaveKeepOpen != null) {
+                        {
+                            showLeaveConfirm = false
+                            onLeaveKeepOpen()
+                        }
+                    } else {
+                        null
+                    },
+                    onStay = { showLeaveConfirm = false },
+                )
+            } else {
+                LeaveTableConfirmDialog(
+                    title = if (isPersian) "خروج از مسابقه؟" else "Leave Monopoly Table?",
+                    body = if (uiState.playMode == GuildPlayMode.PASS_AND_PLAY) {
+                        if (isPersian) {
                             "پیشرفت بازی نوبتی شما به‌صورت خودکار ذخیره می‌شود و بعداً می‌توانید ادامه دهید."
                         } else {
                             "Local Pass-and-Play progress is auto-saved so you can resume later."
-                        },
-                        color = WarmIvoryText,
-                    )
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            showLeaveConfirm = false
-                            onLeaveMatch()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = LacquerRed, contentColor = OnLacquerRed),
-                        modifier = Modifier.testTag("monopoly_confirm_leave_btn"),
-                    ) {
-                        Text(appStrings.leaveButton, fontWeight = FontWeight.Bold)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showLeaveConfirm = false }) {
-                        Text(appStrings.cancelLabel, color = BurnishedGoldBright)
-                    }
-                },
-            )
+                        }
+                    } else {
+                        if (isPersian) "آیا مطمئنید می‌خواهید میز را ترک کنید؟" else "Are you sure you want to leave this match?"
+                    },
+                    leaveLabel = appStrings.leaveButton,
+                    stayLabel = appStrings.cancelLabel,
+                    onLeave = {
+                        showLeaveConfirm = false
+                        onLeaveMatch()
+                    },
+                    onStay = { showLeaveConfirm = false },
+                )
+            }
         }
     }
 }

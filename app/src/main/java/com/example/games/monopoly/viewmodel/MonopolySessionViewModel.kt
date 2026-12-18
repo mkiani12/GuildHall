@@ -20,6 +20,7 @@ import com.example.core.registry.GuildPlayMode
 import com.example.core.storage.ActiveMatchPersistenceStore
 import com.example.core.storage.SavedLocalMatchRecord
 import com.example.core.storage.SavedLocalMatchSummary
+import com.example.games.monopoly.engine.MonopolyAudioCueDetector
 import com.example.games.monopoly.engine.MonopolyDisconnectRecord
 import com.example.games.monopoly.engine.MonopolyDisconnectSupport
 import com.example.games.monopoly.engine.MonopolyEngine
@@ -69,6 +70,7 @@ data class MonopolyTradeDraft(
     val requestCash: Int = 0,
     val offerJailCards: Int = 0,
     val requestJailCards: Int = 0,
+    val showEquityCalculator: Boolean = false,
 )
 
 data class MonopolyMatchCompletion(
@@ -101,6 +103,7 @@ data class MonopolyUiState(
     val viewingPlayerId: String? = null,
     val handoffPlayerName: String? = null,
     val inspectedSpaceIndex: Int? = null,
+    val dismissedCardSeq: Int = 0,
     val tradeDraft: MonopolyTradeDraft = MonopolyTradeDraft(),
     val showLogsDialog: Boolean = false,
     val showRulesDialog: Boolean = false,
@@ -281,6 +284,7 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
                 viewingPlayerId = state.players.firstOrNull { p -> !p.isBot }?.id ?: state.players.first().id,
                 handoffPlayerName = null,
                 inspectedSpaceIndex = null,
+                dismissedCardSeq = 0,
                 tradeDraft = MonopolyTradeDraft(),
                 showLogsDialog = false,
                 showRulesDialog = false,
@@ -343,6 +347,7 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
                 viewingPlayerId = viewId,
                 handoffPlayerName = null,
                 inspectedSpaceIndex = null,
+                dismissedCardSeq = state.lastDrawnCard?.seq ?: 0,
                 tradeDraft = MonopolyTradeDraft(),
                 config = state.config,
                 playerCount = state.players.size,
@@ -408,6 +413,17 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
         _uiState.update { it.copy(handoffPlayerName = null) }
     }
 
+    fun dismissDrawnCard() {
+        val currentSeq = _uiState.value.matchState?.lastDrawnCard?.seq ?: return
+        _uiState.update { it.copy(dismissedCardSeq = currentSeq) }
+    }
+
+    fun reopenLastDrawnCard() {
+        if (_uiState.value.matchState?.lastDrawnCard == null) return
+        playSfx(BoardSfx.MONOPOLY_CARD_DRAW)
+        _uiState.update { it.copy(dismissedCardSeq = -1) }
+    }
+
     fun toggleLogsDialog(show: Boolean) {
         _uiState.update { it.copy(showLogsDialog = show) }
     }
@@ -464,6 +480,26 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
 
     fun setTradeRequestJailCards(count: Int) {
         _uiState.update { it.copy(tradeDraft = it.tradeDraft.copy(requestJailCards = count.coerceAtLeast(0))) }
+    }
+
+    fun toggleTradeEquityCalculator(show: Boolean? = null) {
+        playSfx(BoardSfx.BUTTON_CLICK)
+        _uiState.update {
+            val next = show ?: !it.tradeDraft.showEquityCalculator
+            it.copy(tradeDraft = it.tradeDraft.copy(showEquityCalculator = next))
+        }
+    }
+
+    fun applyTradeCashBalance(offerCash: Int, requestCash: Int) {
+        playSfx(BoardSfx.SLIDER_TICK)
+        _uiState.update {
+            it.copy(
+                tradeDraft = it.tradeDraft.copy(
+                    offerCash = offerCash.coerceAtLeast(0),
+                    requestCash = requestCash.coerceAtLeast(0),
+                ),
+            )
+        }
     }
 
     private fun toggleTradeSpaceOnBoard(
@@ -716,6 +752,8 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
             else -> currentLocalSeatId(prevUi, next) ?: prevUi.viewingPlayerId
         }
 
+        playTransitionAudioCues(prevUi.matchState, next)
+
         _uiState.update {
             it.copy(
                 matchState = next,
@@ -780,10 +818,7 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
             val next = MonopolySmartBotEngine.applyAction(latestState, action)
             if (next != latestState) {
                 when (action) {
-                    is com.example.games.monopoly.engine.MonopolyBotAction.RollDice -> playSfx(BoardSfx.DICE_ROLL)
-                    is com.example.games.monopoly.engine.MonopolyBotAction.BuyProperty,
-                    is com.example.games.monopoly.engine.MonopolyBotAction.BuildHouse,
-                    -> playSfx(BoardSfx.TILE_PLACE)
+                    is com.example.games.monopoly.engine.MonopolyBotAction.BuildHouse -> playSfx(BoardSfx.TILE_PLACE)
                     is com.example.games.monopoly.engine.MonopolyBotAction.PlaceAuctionBid -> playSfx(BoardSfx.BUTTON_CLICK)
                     else -> Unit
                 }
@@ -833,6 +868,7 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
         }
         val localSeat = decoded.players.firstOrNull { it.id == uid || it.id == _uiState.value.localPlayerId }?.id
             ?: decoded.players.firstOrNull()?.id
+        playTransitionAudioCues(current, decoded)
         _uiState.update {
             it.copy(
                 playMode = GuildPlayMode.ONLINE,
@@ -1116,6 +1152,7 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
                         val prev = _uiState.value.matchState
                         if (prev != null && prev.matchId == remote.matchId && remote.revision < prev.revision) return@collect
                         val localId = _uiState.value.localPlayerId
+                        playTransitionAudioCues(prev, remote)
                         _uiState.update {
                             it.copy(
                                 playMode = GuildPlayMode.NEARBY_LOCAL,
@@ -1363,13 +1400,29 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
         playSfx(BoardSfx.MILESTONE_FANFARE)
     }
 
+    private fun playTransitionAudioCues(previous: MonopolyGameState?, next: MonopolyGameState) {
+        val cues = MonopolyAudioCueDetector.detectCues(previous, next)
+        for (cue in cues) {
+            if (cue.delayMs <= 0L) {
+                playSfx(cue.sfx)
+            } else {
+                viewModelScope.launch {
+                    delay(cue.delayMs)
+                    playSfx(cue.sfx)
+                }
+            }
+        }
+    }
+
     private fun playSfxForAction(action: MonopolyPlayerAction) {
         when (action.type) {
-            "ROLL_DICE" -> playSfx(BoardSfx.DICE_ROLL)
-            "BUY", "BUILD", "UNMORTGAGE" -> playSfx(BoardSfx.TILE_PLACE)
+            // ROLL_DICE, BUY (and Pass GO / Pay Rent / Card Draw) are handled by MonopolyAudioCueDetector
+            "ROLL_DICE", "BUY" -> Unit
+            "BUILD", "UNMORTGAGE" -> playSfx(BoardSfx.TILE_PLACE)
             "PROPOSE_TRADE" -> playSfx(BoardSfx.TRADE_PROPOSE)
             "RESPOND_TRADE" -> playSfx(if (action.accept) BoardSfx.TRADE_ACCEPTED else BoardSfx.TRADE_REJECTED)
-            "BID", "PAY_BAIL", "SETTLE_DEBT" -> playSfx(BoardSfx.BUTTON_CLICK)
+            "SETTLE_DEBT" -> playSfx(BoardSfx.MONOPOLY_PAY_RENT)
+            "BID", "PAY_BAIL" -> playSfx(BoardSfx.BUTTON_CLICK)
             "BANKRUPTCY" -> playSfx(BoardSfx.CONTRACT_BROKEN)
             else -> playSfx(BoardSfx.BUTTON_CLICK)
         }

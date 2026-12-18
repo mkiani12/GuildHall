@@ -16,6 +16,8 @@ import com.example.games.monopoly.model.MonopolyPropertyState
 import com.example.games.monopoly.model.MonopolySpaceType
 import com.example.games.monopoly.model.MonopolyToken
 import com.example.games.monopoly.model.MonopolyTradeOffer
+import com.example.games.monopoly.model.MonopolyTransactionKind
+import com.example.games.monopoly.model.MonopolyTransactionRecord
 import kotlin.math.max
 import kotlin.random.Random
 
@@ -34,6 +36,7 @@ data class MonopolySeatSpec(
 object MonopolyEngine {
 
     private const val MAX_LOGS = 80
+    private const val MAX_TRANSACTIONS = 80
 
     fun createMatch(
         seats: List<MonopolySeatSpec>,
@@ -819,6 +822,7 @@ object MonopolyEngine {
         val minBid = if (auction.highestBid == 0) 10 else auction.highestBid + 10
         if (amount < minBid || amount > bidder.cash) return state
 
+        val spec = MonopolyBoardData.space(auction.spaceIndex)
         val nextTurn = nextBidderAfter(auction.activeBidderIds, bidderId)
         val historyEntry = "${bidder.name}: $$amount"
         val updatedAuction = auction.copy(
@@ -828,6 +832,17 @@ object MonopolyEngine {
             bidHistory = (auction.bidHistory + historyEntry).takeLast(12),
         )
         var next = state.copy(activeAuction = updatedAuction, revision = state.revision + 1)
+        next = appendTransaction(
+            state = next,
+            kind = MonopolyTransactionKind.AUCTION_BID,
+            actorId = bidderId,
+            spaceIndices = listOf(auction.spaceIndex),
+            amount = amount,
+            summaryEn = "${bidder.name} bid $$amount on ${spec.nameEn}",
+            summaryFa = "پیشنهاد ${bidder.name} برای ${spec.nameFa}: $$amount",
+            detailEn = "Live auction bid · List $${spec.price}",
+            detailFa = "پیشنهاد مزایده زنده · قیمت سند $${spec.price}",
+        )
 
         // If only 1 bidder remains and they just bid, conclude immediately
         if (updatedAuction.activeBidderIds.size == 1) {
@@ -880,6 +895,17 @@ object MonopolyEngine {
                         propertiesBought = it.propertiesBought + 1,
                     )
                 }.copy(properties = updatedProps)
+                next = appendTransaction(
+                    state = next,
+                    kind = MonopolyTransactionKind.AUCTION_WIN,
+                    actorId = winnerId,
+                    spaceIndices = listOf(auction.spaceIndex),
+                    amount = auction.highestBid,
+                    summaryEn = "${winner.name} won ${spec.nameEn} for $${auction.highestBid}",
+                    summaryFa = "${winner.name} برنده مزایده ${spec.nameFa} ($$${auction.highestBid})",
+                    detailEn = "Auction gavel closed · List $${spec.price}",
+                    detailFa = "پایان مزایده · قیمت سند $${spec.price}",
+                )
                 next = appendLog(
                     next,
                     en = "${winner.name} won ${spec.nameEn} at auction for $${auction.highestBid}!",
@@ -1007,8 +1033,19 @@ object MonopolyEngine {
             revision = state.revision + 1,
         )
         val playerName = state.playerById(playerId)?.name ?: "Player"
+        val withTx = appendTransaction(
+            state = next,
+            kind = MonopolyTransactionKind.MORTGAGE,
+            actorId = playerId,
+            spaceIndices = listOf(spaceIndex),
+            amount = spec.mortgageValue,
+            summaryEn = "$playerName mortgaged ${spec.nameEn} (+$${spec.mortgageValue})",
+            summaryFa = "$playerName ملک ${spec.nameFa} را رهن گذاشت (+$${spec.mortgageValue})",
+            detailEn = "Unmortgage payoff: $${spec.unmortgageCost}",
+            detailFa = "هزینه فک رهن: $${spec.unmortgageCost}",
+        )
         return appendLog(
-            next,
+            withTx,
             en = "$playerName mortgaged ${spec.nameEn} (+$${spec.mortgageValue}).",
             fa = "$playerName ملک ${spec.nameFa} را رهن گذاشت (+${spec.mortgageValue} دلار).",
             actorId = playerId,
@@ -1031,8 +1068,19 @@ object MonopolyEngine {
             revision = state.revision + 1,
         )
         val playerName = state.playerById(playerId)?.name ?: "Player"
+        val withTx = appendTransaction(
+            state = next,
+            kind = MonopolyTransactionKind.UNMORTGAGE,
+            actorId = playerId,
+            spaceIndices = listOf(spaceIndex),
+            amount = spec.unmortgageCost,
+            summaryEn = "$playerName unmortgaged ${spec.nameEn} (-$${spec.unmortgageCost})",
+            summaryFa = "$playerName ملک ${spec.nameFa} را از رهن خارج کرد (-$${spec.unmortgageCost})",
+            detailEn = "Deed restored to active rent",
+            detailFa = "سند به دریافت اجاره بازگشت",
+        )
         return appendLog(
-            next,
+            withTx,
             en = "$playerName unmortgaged ${spec.nameEn} (-$${spec.unmortgageCost}).",
             fa = "$playerName ملک ${spec.nameFa} را از رهن خارج کرد (-${spec.unmortgageCost} دلار).",
             actorId = playerId,
@@ -1151,8 +1199,42 @@ object MonopolyEngine {
             pendingTrade = null,
             revision = state.revision + 1,
         )
+        val offeredPartsEn = buildList {
+            if (trade.offerSpaces.isNotEmpty()) add(trade.offerSpaces.joinToString(", ") { MonopolyBoardData.space(it).nameEn })
+            if (trade.offerCash > 0) add("$${trade.offerCash}")
+            if (trade.offerJailCards > 0) add("${trade.offerJailCards} Jail Card")
+        }.joinToString(" + ").ifEmpty { "—" }
+        val requestedPartsEn = buildList {
+            if (trade.requestSpaces.isNotEmpty()) add(trade.requestSpaces.joinToString(", ") { MonopolyBoardData.space(it).nameEn })
+            if (trade.requestCash > 0) add("$${trade.requestCash}")
+            if (trade.requestJailCards > 0) add("${trade.requestJailCards} Jail Card")
+        }.joinToString(" + ").ifEmpty { "—" }
+
+        val offeredPartsFa = buildList {
+            if (trade.offerSpaces.isNotEmpty()) add(trade.offerSpaces.joinToString("، ") { MonopolyBoardData.space(it).nameFa })
+            if (trade.offerCash > 0) add("$${trade.offerCash}")
+            if (trade.offerJailCards > 0) add("${trade.offerJailCards} کارت آزادی")
+        }.joinToString(" + ").ifEmpty { "—" }
+        val requestedPartsFa = buildList {
+            if (trade.requestSpaces.isNotEmpty()) add(trade.requestSpaces.joinToString("، ") { MonopolyBoardData.space(it).nameFa })
+            if (trade.requestCash > 0) add("$${trade.requestCash}")
+            if (trade.requestJailCards > 0) add("${trade.requestJailCards} کارت آزادی")
+        }.joinToString(" + ").ifEmpty { "—" }
+
+        val withTx = appendTransaction(
+            state = next,
+            kind = MonopolyTransactionKind.TRADE,
+            actorId = from.id,
+            counterpartyId = to.id,
+            spaceIndices = (trade.offerSpaces + trade.requestSpaces).distinct(),
+            amount = trade.offerCash + trade.requestCash,
+            summaryEn = "${from.name} ⇄ ${to.name} trade closed",
+            summaryFa = "معامله ${from.name} ⇄ ${to.name} انجام شد",
+            detailEn = "$offeredPartsEn ⇄ $requestedPartsEn",
+            detailFa = "$offeredPartsFa ⇄ $requestedPartsFa",
+        )
         return appendLog(
-            next,
+            withTx,
             en = "Deal closed! ${from.name} and ${to.name} exchanged deeds & cash.",
             fa = "معامله انجام شد! ${from.name} و ${to.name} سند و وجه نقد مبادله کردند.",
             actorId = responderId,
@@ -1479,6 +1561,35 @@ object MonopolyEngine {
 
     private fun bumpRevision(state: MonopolyGameState): MonopolyGameState =
         state.copy(revision = state.revision + 1)
+
+    private fun appendTransaction(
+        state: MonopolyGameState,
+        kind: MonopolyTransactionKind,
+        actorId: String,
+        counterpartyId: String? = null,
+        spaceIndices: List<Int> = emptyList(),
+        amount: Int = 0,
+        summaryEn: String,
+        summaryFa: String,
+        detailEn: String = "",
+        detailFa: String = "",
+    ): MonopolyGameState {
+        val seq = (state.transactions.lastOrNull()?.seq ?: 0) + 1
+        val record = MonopolyTransactionRecord(
+            seq = seq,
+            round = state.roundNumber,
+            kind = kind.name,
+            actorId = actorId,
+            counterpartyId = counterpartyId,
+            spaceIndices = spaceIndices,
+            amount = amount,
+            summaryEn = summaryEn,
+            summaryFa = summaryFa,
+            detailEn = detailEn,
+            detailFa = detailFa,
+        )
+        return state.copy(transactions = (state.transactions + record).takeLast(MAX_TRANSACTIONS))
+    }
 
     private fun appendLog(
         state: MonopolyGameState,

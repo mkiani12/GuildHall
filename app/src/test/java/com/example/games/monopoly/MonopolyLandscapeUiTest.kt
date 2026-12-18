@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.example.core.registry.GuildPlayMode
 import com.example.core.theme.GuildHallTheme
 import com.example.games.monopoly.engine.MonopolyEngine
@@ -263,4 +264,148 @@ class MonopolyLandscapeUiTest {
         }
         assertTrue(finished)
     }
+
+    @Test
+    fun `Vintage parchment Title Deed dialog displays rent schedule, building costs, mortgage breakdown, and mortgaged stamp`() {
+        var buildTapped = false
+        var unmortgageTapped = false
+        var state = MonopolyEngine.createMatch(
+            seats = listOf(
+                MonopolySeatSpec("p1", "Aria"),
+                MonopolySeatSpec("p2", "Bram"),
+            ),
+            seed = 21L,
+        )
+        // Give Aria both Dark Blue deeds (Park Place 37 & Boardwalk 39) so Monopoly 2x + Build CTA are active
+        val ownedProps = state.properties.toMutableMap().apply {
+            put(37, com.example.games.monopoly.model.MonopolyPropertyState(spaceIndex = 37, ownerId = "p1", buildingLevel = 0, mortgaged = false))
+            put(39, com.example.games.monopoly.model.MonopolyPropertyState(spaceIndex = 39, ownerId = "p1", buildingLevel = 0, mortgaged = false))
+        }
+        state = state.copy(
+            phase = com.example.games.monopoly.model.MonopolyPhase.MANAGE_TURN.name,
+            properties = ownedProps,
+        )
+
+        val mortgagedState = state.copy(
+            properties = ownedProps.toMutableMap().apply {
+                put(39, com.example.games.monopoly.model.MonopolyPropertyState(spaceIndex = 39, ownerId = "p1", buildingLevel = 0, mortgaged = true))
+            },
+        )
+        val showMortgaged = androidx.compose.runtime.mutableStateOf(false)
+
+        composeRule.setContent {
+            GuildHallTheme {
+                com.example.games.monopoly.ui.components.MonopolyDeedInspectorDialog(
+                    state = if (showMortgaged.value) mortgagedState else state,
+                    spaceIndex = 39,
+                    canManage = true,
+                    activePlayerId = "p1",
+                    isPersian = false,
+                    onBuildHouse = { buildTapped = true },
+                    onSellHouse = {},
+                    onMortgage = {},
+                    onUnmortgage = { unmortgageTapped = true },
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("monopoly_deed_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("monopoly_deed_rent_schedule").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("monopoly_deed_building_breakdown").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("monopoly_deed_mortgage_breakdown").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("monopoly_deed_build_btn").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertTrue(buildTapped)
+
+        // Switch to mortgaged state and verify angled MORTGAGED stamp + Unmortgage CTA
+        showMortgaged.value = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("monopoly_deed_mortgaged_stamp").assertIsDisplayed()
+        composeRule.onNodeWithTag("monopoly_deed_unmortgage_btn").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertTrue(unmortgageTapped)
+    }
+
+    @Test
+    fun `Live Transaction History Ticker tracks trades, mortgages, unmortgages, and auction bids with category filtering`() {
+        var state = MonopolyEngine.createMatch(
+            seats = listOf(
+                MonopolySeatSpec("p1", "Aria"),
+                MonopolySeatSpec("p2", "Bram"),
+            ),
+            config = MonopolyMatchConfig(auctionsEnabled = true),
+            seed = 303L,
+        )
+
+        // 1. Trigger a live auction -> place bid -> pass -> auction win
+        state = MonopolyEngine.rollDice(state, "p1", forcedDie1 = 1, forcedDie2 = 2) // Baltic Ave (space 3)
+        state = MonopolyEngine.declineCurrentProperty(state, "p1")
+        val firstBidder = state.activeAuction!!.currentTurnBidderId!!
+        state = MonopolyEngine.placeAuctionBid(state, firstBidder, 40)
+        val secondBidder = state.activeAuction!!.currentTurnBidderId!!
+        state = MonopolyEngine.passAuction(state, secondBidder)
+
+        // 2. Mortgage & unmortgage the won property
+        val winnerId = state.properties[3]!!.ownerId!!
+        state = MonopolyEngine.mortgageProperty(state, winnerId, 3)
+        state = MonopolyEngine.unmortgageProperty(state, winnerId, 3)
+
+        // 3. Propose & accept a property + cash trade
+        val otherId = if (winnerId == "p1") "p2" else "p1"
+        state = MonopolyEngine.proposeTrade(
+            state = state,
+            fromPlayerId = winnerId,
+            toPlayerId = otherId,
+            offerSpaces = listOf(3),
+            requestSpaces = emptyList(),
+            offerCash = 0,
+            requestCash = 75,
+        )
+        state = MonopolyEngine.respondToTrade(state, otherId, accept = true)
+
+        val kinds = state.transactions.map { it.kindEnum() }
+        org.junit.Assert.assertTrue(com.example.games.monopoly.model.MonopolyTransactionKind.AUCTION_BID in kinds)
+        org.junit.Assert.assertTrue(com.example.games.monopoly.model.MonopolyTransactionKind.AUCTION_WIN in kinds)
+        org.junit.Assert.assertTrue(com.example.games.monopoly.model.MonopolyTransactionKind.MORTGAGE in kinds)
+        org.junit.Assert.assertTrue(com.example.games.monopoly.model.MonopolyTransactionKind.UNMORTGAGE in kinds)
+        org.junit.Assert.assertTrue(com.example.games.monopoly.model.MonopolyTransactionKind.TRADE in kinds)
+
+        // Verify Moshi serialization preserves transactions
+        val json = com.example.games.monopoly.model.MonopolyStateCodec.toJson(state)
+        val decoded = com.example.games.monopoly.model.MonopolyStateCodec.fromJson(json)
+        org.junit.Assert.assertEquals(state.transactions.size, decoded!!.transactions.size)
+
+        // Verify Live Ticker Bar expands into filterable history panel and taps inspect deed
+        var inspectedSpace: Int? = null
+        val expandedState = androidx.compose.runtime.mutableStateOf(false)
+        composeRule.setContent {
+            GuildHallTheme {
+                com.example.games.monopoly.ui.components.MonopolyTransactionTicker(
+                    state = state,
+                    expanded = expandedState.value,
+                    isPersian = false,
+                    onExpandedChange = { expandedState.value = it },
+                    onInspectSpace = { inspectedSpace = it },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("monopoly_tx_ticker_bar").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertTrue(expandedState.value)
+        composeRule.onNodeWithTag("monopoly_tx_ticker_panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("monopoly_tx_filter_trade").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        val tradeSeq = state.transactions.last {
+            it.kindEnum() == com.example.games.monopoly.model.MonopolyTransactionKind.TRADE
+        }.seq
+        composeRule.onNodeWithTag("monopoly_tx_item_$tradeSeq").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        org.junit.Assert.assertEquals(3, inspectedSpace)
+    }
 }
+

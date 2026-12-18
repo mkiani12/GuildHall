@@ -52,6 +52,16 @@ enum class BoardSfx(val fileName: String, val defaultVolume: Float) {
     DOW_FROSTBITE("sfx_dow_frostbite_crack.wav", 0.68f),
     DOW_ZOMBIE_ADDED("sfx_dow_zombie_groan.wav", 0.70f),
     DOW_CROSSROADS("sfx_dow_parchment_chime.wav", 0.74f),
+    MONOPOLY_DICE_ROLL("sfx_monopoly_dice_roll.wav", 0.90f),
+    MONOPOLY_BUY_PROPERTY("sfx_monopoly_buy_property.wav", 0.90f),
+    MONOPOLY_PAY_RENT("sfx_monopoly_pay_rent.wav", 0.88f),
+    MONOPOLY_PASS_GO("sfx_monopoly_pass_go.wav", 0.92f),
+    MONOPOLY_CARD_DRAW("sfx_monopoly_card_draw.wav", 0.82f),
+    CATAN_DICE_ROLL("sfx_catan_dice_roll.wav", 0.88f),
+    CATAN_BUILD("sfx_catan_build.wav", 0.86f),
+    CATAN_HARVEST("sfx_catan_harvest.wav", 0.78f),
+    CATAN_HARBOR_TRADE("sfx_catan_harbor_trade.wav", 0.86f),
+    CATAN_ROBBER_AMBUSH("sfx_catan_robber_ambush.wav", 0.90f),
 }
 
 /**
@@ -191,7 +201,7 @@ class GuildSoundManager(context: Context) {
             runCatching {
                 // Bump the folder version whenever a synthesized cue changes so the
                 // cached WAVs are regenerated instead of reusing the old sound.
-                val cacheDir = File(appContext.cacheDir, "chinatown_sfx_v3").apply { mkdirs() }
+                val cacheDir = File(appContext.cacheDir, "chinatown_sfx_v5").apply { mkdirs() }
                 BoardSfx.entries.forEach { sfx ->
                     if (released) return@forEach
                     val wavFile = File(cacheDir, sfx.fileName)
@@ -742,6 +752,16 @@ private object ChinatownSfxSynthesizer {
         BoardSfx.DOW_FROSTBITE -> synthDowFrostbite()
         BoardSfx.DOW_ZOMBIE_ADDED -> synthDowZombieAdded()
         BoardSfx.DOW_CROSSROADS -> synthDowCrossroads()
+        BoardSfx.MONOPOLY_DICE_ROLL -> synthMonopolyDiceRoll()
+        BoardSfx.MONOPOLY_BUY_PROPERTY -> synthMonopolyBuyProperty()
+        BoardSfx.MONOPOLY_PAY_RENT -> synthMonopolyPayRent()
+        BoardSfx.MONOPOLY_PASS_GO -> synthMonopolyPassGo()
+        BoardSfx.MONOPOLY_CARD_DRAW -> synthMonopolyCardDraw()
+        BoardSfx.CATAN_DICE_ROLL -> synthCatanDiceRoll()
+        BoardSfx.CATAN_BUILD -> synthCatanBuild()
+        BoardSfx.CATAN_HARVEST -> synthCatanHarvest()
+        BoardSfx.CATAN_HARBOR_TRADE -> synthCatanHarborTrade()
+        BoardSfx.CATAN_ROBBER_AMBUSH -> synthCatanRobberAmbush()
     }
 
     private fun synthDowMove(): ShortArray {
@@ -1282,6 +1302,360 @@ private object ChinatownSfxSynthesizer {
                 }
             }
             buf[i] = s
+        }
+        return normalizeToPcm16(buf, peak = 0.88)
+    }
+
+    /**
+     * Vintage 1930s parlor dice cup shake followed by dual bone-ivory dice clattering and settling
+     * across a felt-lined walnut tabletop.
+     */
+    private fun synthMonopolyDiceRoll(): ShortArray {
+        val len = (SR * 0.56).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(1935)
+        // Phase 1: leather dice-cup tumbles (soft hollow woody rattles)
+        val cupShakes = listOf(
+            Triple(0.000, 620.0, 0.52),
+            Triple(0.055, 740.0, 0.60),
+            Triple(0.105, 580.0, 0.48),
+        )
+        // Phase 2: decelerating twin bone-ivory dice impacts on walnut/felt
+        val bounces = listOf(
+            Triple(0.155, 1680.0, 0.96),
+            Triple(0.192, 2040.0, 0.84),
+            Triple(0.242, 1460.0, 0.88),
+            Triple(0.285, 1920.0, 0.72),
+            Triple(0.342, 1590.0, 0.64),
+            Triple(0.405, 1820.0, 0.46),
+            Triple(0.470, 1510.0, 0.30),
+        )
+        var leatherLp = 0.0
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            var s = 0.0
+            val white = rng.nextDouble() * 2.0 - 1.0
+            leatherLp += 0.14 * (white - leatherLp)
+
+            for ((start, freq, amp) in cupShakes) {
+                val dt = t - start
+                if (dt >= 0.0 && dt < 0.055) {
+                    val att = min(1.0, dt / 0.002)
+                    val cup = sin(TWO_PI * freq * dt) * exp(-dt * 92.0) * 0.60 +
+                        sin(TWO_PI * (freq * 0.42) * dt) * exp(-dt * 55.0) * 0.45
+                    s += amp * att * (cup + leatherLp * exp(-dt * 70.0) * 0.42)
+                }
+            }
+            for ((start, freq, amp) in bounces) {
+                val dt = t - start
+                if (dt >= 0.0 && dt < 0.065) {
+                    val att = min(1.0, dt / 0.001)
+                    val ivory = sin(TWO_PI * freq * dt) * exp(-dt * 120.0) * 0.78 +
+                        sin(TWO_PI * (freq * 1.84) * dt) * exp(-dt * 190.0) * 0.42 +
+                        sin(TWO_PI * 265.0 * dt) * exp(-dt * 58.0) * 0.38 // warm walnut board thud
+                    val click = (rng.nextDouble() * 2.0 - 1.0) * exp(-dt * 360.0) * 0.28
+                    s += amp * att * (ivory + click)
+                }
+            }
+            buf[i] = s
+        }
+        return normalizeToPcm16(buf, peak = 0.90)
+    }
+
+    /**
+     * Vintage property deed purchase: crisp parchment flick + antique mechanical brass
+     * cash-register "cha-ching!" bell + warm notary stamp.
+     */
+    private fun synthMonopolyBuyProperty(): ShortArray {
+        val len = (SR * 0.60).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(1936)
+        var paperPrev = 0.0
+        // Antique brass bell harmonic partials (G6 fundamental + shimmering bronze overtones)
+        val bellStart = 0.115
+        val bellPartials = listOf(
+            Triple(1567.98, 1.00, 6.2),
+            Triple(3135.96, 0.52, 9.8),
+            Triple(4720.00, 0.28, 14.5),
+            Triple(2349.32, 0.34, 8.4), // D7 fifth warmth
+        )
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            var s = 0.0
+            // 1. Crisp deed/banknote paper flick (0.00 - 0.08s)
+            val white = rng.nextDouble() * 2.0 - 1.0
+            val hp = white - paperPrev
+            paperPrev = paperPrev * 0.65 + white * 0.35
+            if (t < 0.09) {
+                s += hp * sin(PI * (t / 0.09)) * 0.26
+            }
+            // 2. Mechanical cash-register drawer latch click (0.045s & 0.090s)
+            for ((clickT, f) in listOf(0.045 to 890.0, 0.090 to 1240.0)) {
+                val dt = t - clickT
+                if (dt >= 0.0 && dt < 0.04) {
+                    s += min(1.0, dt / 0.001) * (
+                        sin(TWO_PI * f * dt) * exp(-dt * 155.0) * 0.55 +
+                            sin(TWO_PI * 240.0 * dt) * exp(-dt * 68.0) * 0.40
+                        )
+                }
+            }
+            // 3. Bright brass cash-register bell ring + warm affirming bass chime
+            val bdt = t - bellStart
+            if (bdt >= 0.0) {
+                val att = min(1.0, bdt / 0.0018)
+                var bell = 0.0
+                for ((freq, amp, decay) in bellPartials) {
+                    bell += amp * sin(TWO_PI * freq * bdt) * exp(-bdt * decay)
+                }
+                val warmChord = sin(TWO_PI * 523.25 * bdt) * exp(-bdt * 6.5) * 0.22 +
+                    sin(TWO_PI * 783.99 * bdt) * exp(-bdt * 7.2) * 0.25
+                s += att * (bell * 0.72 + warmChord)
+            }
+            buf[i] = s
+        }
+        return normalizeToPcm16(buf, peak = 0.90)
+    }
+
+    /**
+     * Vintage rent payment: crisp stack of heavy brass coins clinking into a landlord's tray
+     * paired with a brief, unmistakable descending parlor cadence (F4 -> D4).
+     */
+    private fun synthMonopolyPayRent(): ShortArray {
+        val len = (SR * 0.48).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(1937)
+        val coinClinks = listOf(
+            Triple(0.000, 2860.0, 0.76),
+            Triple(0.052, 3390.0, 0.88),
+            Triple(0.112, 2610.0, 0.72),
+            Triple(0.175, 3740.0, 0.62),
+        )
+        val cadence = listOf(
+            Triple(0.040, 349.23, 0.52), // F4
+            Triple(0.185, 293.66, 0.62), // D4
+        )
+        var paperLp = 0.0
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            var s = 0.0
+            val white = rng.nextDouble() * 2.0 - 1.0
+            val hp = white - paperLp
+            paperLp = paperLp * 0.72 + white * 0.28
+            if (t < 0.14) {
+                s += hp * sin(PI * (t / 0.14)) * 0.18
+            }
+            for ((start, freq, amp) in coinClinks) {
+                val dt = t - start
+                if (dt >= 0.0 && dt < 0.18) {
+                    val att = min(1.0, dt / 0.001)
+                    s += amp * att * (
+                        sin(TWO_PI * freq * dt) * exp(-dt * 28.0) * 0.62 +
+                            sin(TWO_PI * (freq * 1.49) * dt) * exp(-dt * 42.0) * 0.34 +
+                            sin(TWO_PI * (freq * 2.13) * dt) * exp(-dt * 65.0) * 0.18
+                        )
+                }
+            }
+            for ((start, freq, amp) in cadence) {
+                val dt = t - start
+                if (dt >= 0.0) {
+                    val att = min(1.0, dt / 0.008)
+                    val env = att * exp(-dt * 8.2)
+                    s += amp * env * (
+                        sin(TWO_PI * freq * dt) * 0.72 +
+                            sin(TWO_PI * (freq * 2.0) * dt) * 0.22 * exp(-dt * 12.0)
+                        )
+                }
+            }
+            buf[i] = s
+        }
+        return normalizeToPcm16(buf, peak = 0.88)
+    }
+
+    /**
+     * Joyful vintage Atlantic City boardwalk payday chime when passing or landing on GO:
+     * bright ascending brass-and-glockenspiel arpeggio (C5 -> E5 -> G5 -> C6) + celebratory coin shimmer.
+     */
+    private fun synthMonopolyPassGo(): ShortArray {
+        val len = (SR * 0.72).toInt()
+        val buf = DoubleArray(len)
+        val notes = listOf(
+            Triple(0.000, 523.25, 0.76), // C5
+            Triple(0.080, 659.25, 0.82), // E5
+            Triple(0.160, 783.99, 0.88), // G5
+            Triple(0.255, 1046.50, 1.00), // C6 peak
+        )
+        val sparkles = listOf(0.285 to 2093.0, 0.345 to 2637.0, 0.405 to 3135.96)
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            var s = 0.0
+            for ((idx, triple) in notes.withIndex()) {
+                val (start, freq, amp) = triple
+                val dt = t - start
+                if (dt >= 0.0) {
+                    val att = min(1.0, dt / 0.005)
+                    val decay = if (idx == notes.lastIndex) 4.4 else 8.8
+                    val brassAndBell = sin(TWO_PI * freq * dt) * 0.65 +
+                        sin(TWO_PI * (freq * 2.0) * dt) * 0.25 * exp(-dt * 7.5) +
+                        sin(TWO_PI * (freq * 3.0) * dt) * 0.10 * exp(-dt * 13.0)
+                    s += amp * att * exp(-dt * decay) * brassAndBell
+                }
+            }
+            for ((start, freq) in sparkles) {
+                val dt = t - start
+                if (dt >= 0.0) {
+                    s += 0.26 * min(1.0, dt / 0.002) * sin(TWO_PI * freq * dt) * exp(-dt * 15.0)
+                }
+            }
+            buf[i] = s
+        }
+        return normalizeToPcm16(buf, peak = 0.92)
+    }
+
+    /**
+     * Crisp linen card snap & flip followed by a warm parlor celesta flourish for Chance / Community Chest reveals.
+     */
+    private fun synthMonopolyCardDraw(): ShortArray {
+        val len = (SR * 0.42).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(1938)
+        var lp = 0.0
+        val notes = listOf(0.095 to 698.46, 0.155 to 880.00, 0.215 to 1046.50) // F5 -> A5 -> C6
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            val white = rng.nextDouble() * 2.0 - 1.0
+            val hp = white - lp
+            lp = lp * 0.78 + white * 0.22
+            var s = 0.0
+            // Crisp cardstock flip snap
+            if (t < 0.12) {
+                s += hp * sin(PI * (t / 0.12)) * 0.34
+            }
+            for ((start, freq) in notes) {
+                val dt = t - start
+                if (dt >= 0.0) {
+                    val att = min(1.0, dt / 0.004)
+                    s += 0.56 * att * exp(-dt * 8.5) * (
+                        sin(TWO_PI * freq * dt) * 0.78 +
+                            sin(TWO_PI * (freq * 2.0) * dt) * 0.22 * exp(-dt * 14.0)
+                        )
+                }
+            }
+            buf[i] = s
+        }
+        return normalizeToPcm16(buf, peak = 0.80)
+    }
+
+    /** Wooden Catan dice tumbling across a carved oak tabletop. */
+    private fun synthCatanDiceRoll(): ShortArray {
+        val len = (SR * 0.44).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(1995)
+        val hits = listOf(0.02 to 0.78, 0.085 to 0.92, 0.145 to 0.72, 0.21 to 0.86, 0.28 to 0.62, 0.345 to 0.48)
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            var s = 0.0
+            for ((idx, pair) in hits.withIndex()) {
+                val (start, amp) = pair
+                val dt = t - start
+                if (dt in 0.0..0.065) {
+                    val f1 = 420.0 + idx * 58.0
+                    val f2 = 980.0 + idx * 85.0
+                    val knock = sin(TWO_PI * f1 * dt) * exp(-dt * 85.0) * 0.65 +
+                        sin(TWO_PI * f2 * dt) * exp(-dt * 120.0) * 0.35 +
+                        (rng.nextDouble() * 2.0 - 1.0) * exp(-dt * 190.0) * 0.25
+                    s += amp * knock
+                }
+            }
+            buf[i] = s
+        }
+        return normalizeToPcm16(buf, peak = 0.86)
+    }
+
+    /** Warm timber thud & masonry click when placing a Catan road, settlement, or city. */
+    private fun synthCatanBuild(): ShortArray {
+        val len = (SR * 0.26).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(1996)
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            val body = sin(TWO_PI * (165.0 - 45.0 * t) * t) * exp(-t * 28.0) * 0.72
+            val wood = sin(TWO_PI * 520.0 * t) * exp(-t * 58.0) * 0.44
+            val mallet = (rng.nextDouble() * 2.0 - 1.0) * exp(-t * 140.0) * 0.22
+            val chime = if (t >= 0.055) {
+                val dt = t - 0.055
+                sin(TWO_PI * 784.0 * dt) * exp(-dt * 24.0) * 0.28
+            } else 0.0
+            buf[i] = body + wood + mallet + chime
+        }
+        return normalizeToPcm16(buf, peak = 0.84)
+    }
+
+    /** Bright acoustic harp-like resource harvest arpeggio when hexes produce. */
+    private fun synthCatanHarvest(): ShortArray {
+        val len = (SR * 0.42).toInt()
+        val buf = DoubleArray(len)
+        val notes = listOf(0.00 to 523.25, 0.065 to 659.25, 0.13 to 783.99, 0.195 to 1046.50)
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            var s = 0.0
+            for ((start, freq) in notes) {
+                val dt = t - start
+                if (dt >= 0.0) {
+                    val att = min(1.0, dt / 0.005)
+                    s += 0.48 * att * exp(-dt * 11.0) * (
+                        sin(TWO_PI * freq * dt) * 0.80 +
+                            sin(TWO_PI * (freq * 2.0) * dt) * 0.20 * exp(-dt * 16.0)
+                        )
+                }
+            }
+            buf[i] = s
+        }
+        return normalizeToPcm16(buf, peak = 0.76)
+    }
+
+    /** Brass ship-bell double chime for completed Catan player or harbor trades. */
+    private fun synthCatanHarborTrade(): ShortArray {
+        val len = (SR * 0.56).toInt()
+        val buf = DoubleArray(len)
+        val strikes = listOf(0.00 to 880.0, 0.14 to 1174.66)
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            var s = 0.0
+            for ((start, freq) in strikes) {
+                val dt = t - start
+                if (dt >= 0.0) {
+                    val att = min(1.0, dt / 0.003)
+                    s += 0.56 * att * exp(-dt * 6.8) * (
+                        sin(TWO_PI * freq * dt) * 0.65 +
+                            sin(TWO_PI * (freq * 2.02) * dt) * 0.24 * exp(-dt * 9.0) +
+                            sin(TWO_PI * (freq * 3.04) * dt) * 0.11 * exp(-dt * 14.0)
+                        )
+                }
+            }
+            buf[i] = s
+        }
+        return normalizeToPcm16(buf, peak = 0.84)
+    }
+
+    /** Low resonant brigand drum & descending horn interval when 7 is rolled or Robber raids. */
+    private fun synthCatanRobberAmbush(): ShortArray {
+        val len = (SR * 0.52).toInt()
+        val buf = DoubleArray(len)
+        val rng = Random(1997)
+        for (i in 0 until len) {
+            val t = i.toDouble() / SR
+            val drum1 = sin(TWO_PI * (96.0 - 22.0 * t) * t) * exp(-t * 9.5) * 0.72
+            val drum2 = if (t >= 0.16) {
+                val dt = t - 0.16
+                sin(TWO_PI * (78.0 - 18.0 * dt) * dt) * exp(-dt * 8.5) * 0.78
+            } else 0.0
+            val horn = if (t >= 0.04) {
+                val dt = t - 0.04
+                val f = if (dt < 0.18) 233.08 else 207.65 // Bb3 -> Ab3 ominous step
+                sin(TWO_PI * f * dt) * exp(-dt * 6.0) * 0.34
+            } else 0.0
+            val skin = (rng.nextDouble() * 2.0 - 1.0) * exp(-t * 55.0) * 0.18
+            buf[i] = drum1 + drum2 + horn + skin
         }
         return normalizeToPcm16(buf, peak = 0.88)
     }

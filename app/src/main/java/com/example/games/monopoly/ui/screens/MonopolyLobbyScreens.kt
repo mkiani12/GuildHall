@@ -2,6 +2,7 @@ package com.example.games.monopoly.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.multiplayer.nearby.NearbyConnectionUiState
 import com.example.core.multiplayer.nearby.NearbyRole
@@ -50,6 +51,7 @@ import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.MonopolyPalette
+import com.example.core.ui.GildedCornerOrnamentCanvas
 import com.example.core.ui.GuildLobbyBottomBar
 import com.example.core.ui.GuildLobbyScaffold
 import com.example.core.ui.GuildLobbySettingsSummaryCard
@@ -82,6 +84,7 @@ fun MonopolyPassAndPlayLobbyScreen(
 ) {
     val appStrings = LocalAppStrings.current
     val isPersian = appStrings.isPersian
+    val haptics = rememberBoardHaptics()
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showRulesDialog by remember { mutableStateOf(false) }
 
@@ -97,9 +100,15 @@ fun MonopolyPassAndPlayLobbyScreen(
         backTestTag = "monopoly_pass_lobby_back_btn",
         onBack = onBack,
         badgeText = if (isPersian) "$seatCount نفره" else "${seatCount}P",
-        onOpenSettings = { showSettingsSheet = true },
+        onOpenSettings = {
+            haptics.cardTap()
+            showSettingsSheet = true
+        },
         settingsTestTag = "monopoly_lobby_settings_btn",
-        onOpenRules = { showRulesDialog = true },
+        onOpenRules = {
+            haptics.cardTap()
+            showRulesDialog = true
+        },
         rulesTestTag = "monopoly_lobby_rules_btn",
         rootTestTag = "monopoly_pass_lobby_screen",
         bottomBar = {
@@ -114,7 +123,10 @@ fun MonopolyPassAndPlayLobbyScreen(
                 ctaIcon = Icons.Default.PlayArrow,
                 ctaEnabled = uiState.passAndPlaySeats.size in 2..6,
                 ctaTestTag = "monopoly_pass_start_btn",
-                onCtaClick = onStartMatch,
+                onCtaClick = {
+                    haptics.milestoneConfirm()
+                    onStartMatch()
+                },
             )
         },
     ) {
@@ -129,34 +141,50 @@ fun MonopolyPassAndPlayLobbyScreen(
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = ImperialJade.copy(alpha = 0.14f),
-                    border = BorderStroke(1.2.dp, ImperialJade.copy(alpha = 0.7f)),
+                    border = BorderStroke(1.3.dp, ImperialJade.copy(alpha = 0.78f)),
                     modifier = Modifier.fillMaxWidth().testTag("monopoly_resume_saved_banner"),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(Icons.Default.Restore, contentDescription = null, tint = ImperialJade)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (isPersian) "ادامه بازی ذخیره‌شده" else "Resume Saved Match",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
-                            )
-                            Text(
-                                text = if (isPersian) saved.progressFa else saved.progressEn,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Button(
-                            onClick = onResumeSavedMatch,
-                            modifier = Modifier.testTag("monopoly_resume_saved_btn"),
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        GildedCornerOrnamentCanvas(
+                            color = BurnishedGold.copy(alpha = 0.45f),
+                            inset = 6.dp,
+                            armLength = 10.dp,
+                            modifier = Modifier.matchParentSize(),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Text(if (isPersian) "ادامه" else "Resume", fontWeight = FontWeight.Bold)
-                        }
-                        IconButton(onClick = onDiscardSavedMatch) {
-                            Icon(Icons.Default.DeleteOutline, contentDescription = "Discard saved match")
+                            Icon(Icons.Default.Restore, contentDescription = null, tint = ImperialJade)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isPersian) "ادامه بازی ذخیره‌شده" else "Resume Saved Match",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                                )
+                                Text(
+                                    text = if (isPersian) saved.progressFa else saved.progressEn,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    haptics.milestoneConfirm()
+                                    onResumeSavedMatch()
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("monopoly_resume_saved_btn"),
+                            ) {
+                                Text(if (isPersian) "ادامه" else "Resume", fontWeight = FontWeight.Bold)
+                            }
+                            IconButton(
+                                onClick = {
+                                    haptics.tradeRejected()
+                                    onDiscardSavedMatch()
+                                },
+                            ) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = "Discard saved match")
+                            }
                         }
                     }
                 }
@@ -166,7 +194,10 @@ fun MonopolyPassAndPlayLobbyScreen(
                 title = if (isPersian) "تنظیمات و قوانین آتلانتیک سیتی" else "Atlantic City Match Settings",
                 summaryPills = summaryPills,
                 customizeLabel = if (isPersian) "ویرایش" else "Customize",
-                onClick = { showSettingsSheet = true },
+                onClick = {
+                    haptics.cardTap()
+                    showSettingsSheet = true
+                },
                 summaryTestTag = "monopoly_lobby_settings_summary",
             )
 
@@ -178,9 +209,12 @@ fun MonopolyPassAndPlayLobbyScreen(
                 for (count in 2..6) {
                     FilterChip(
                         selected = seatCount == count,
-                        onClick = { onSelectPlayerCount(count) },
+                        onClick = {
+                            haptics.cardTap()
+                            onSelectPlayerCount(count)
+                        },
                         label = { Text(if (isPersian) "$count نفر" else "${count}P", fontWeight = FontWeight.Bold) },
-                        modifier = Modifier.weight(1f).testTag("monopoly_seat_count_$count"),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("monopoly_seat_count_$count"),
                     )
                 }
             }
@@ -194,14 +228,19 @@ fun MonopolyPassAndPlayLobbyScreen(
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, seatColor.copy(alpha = 0.65f)),
+                    border = BorderStroke(1.2.dp, seatColor.copy(alpha = 0.72f)),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        PixelAvatarMedallion(avatarId = seat.avatarId, ringColor = seatColor, size = 36.dp)
+                        PixelAvatarMedallion(
+                            avatarId = seat.avatarId,
+                            ringColor = seatColor,
+                            size = 38.dp,
+                            isBot = seat.isBot,
+                        )
                         OutlinedTextField(
                             value = seat.name,
                             onValueChange = { onUpdateSeatName(idx, it) },
@@ -215,13 +254,21 @@ fun MonopolyPassAndPlayLobbyScreen(
                             modifier = Modifier.weight(1f),
                         )
                         OutlinedButton(
-                            onClick = { onCycleSeatToken(idx) },
+                            onClick = {
+                                haptics.cardTap()
+                                onCycleSeatToken(idx)
+                            },
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             Text(seat.token.symbol, fontSize = 18.sp)
                         }
                         if (idx > 0) {
-                            IconButton(onClick = { onToggleSeatBot(idx) }) {
+                            IconButton(
+                                onClick = {
+                                    haptics.cardTap()
+                                    onToggleSeatBot(idx)
+                                },
+                            ) {
                                 Icon(
                                     imageVector = if (seat.isBot) Icons.Default.SmartToy else Icons.Default.Person,
                                     contentDescription = if (seat.isBot) "Bot" else "Human",
@@ -423,6 +470,7 @@ private fun MonopolyMatchSettingsModal(
     onSetBotDifficulty: (MonopolyBotDifficulty) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val haptics = rememberBoardHaptics()
     GuildMatchSettingsSheet(
         title = if (isPersian) "تنظیمات مونوپولی کلاسیک" else "Monopoly Classic Settings",
         subtitle = if (isPersian) "قوانین رسمی و اختیاری تخته آتلانتیک سیتی" else "Official & house rules for Atlantic City",
@@ -433,21 +481,30 @@ private fun MonopolyMatchSettingsModal(
             title = MonopolyStrings.settingAuctionsTitle(isPersian),
             subtitle = MonopolyStrings.settingAuctionsDesc(isPersian),
             checked = config.auctionsEnabled,
-            onCheckedChange = onSetAuctionsEnabled,
+            onCheckedChange = {
+                haptics.cardTap()
+                onSetAuctionsEnabled(it)
+            },
             testTag = "monopoly_toggle_auctions",
         )
         SettingsToggleRow(
             title = MonopolyStrings.settingFreeParkingTitle(isPersian),
             subtitle = MonopolyStrings.settingFreeParkingDesc(isPersian),
             checked = config.freeParkingJackpotEnabled,
-            onCheckedChange = onSetFreeParkingJackpotEnabled,
+            onCheckedChange = {
+                haptics.cardTap()
+                onSetFreeParkingJackpotEnabled(it)
+            },
             testTag = "monopoly_toggle_free_parking",
         )
         SettingsToggleRow(
             title = MonopolyStrings.settingDoubleGoTitle(isPersian),
             subtitle = MonopolyStrings.settingDoubleGoDesc(isPersian),
             checked = config.doubleGoBonusEnabled,
-            onCheckedChange = onSetDoubleGoBonusEnabled,
+            onCheckedChange = {
+                haptics.cardTap()
+                onSetDoubleGoBonusEnabled(it)
+            },
             testTag = "monopoly_toggle_double_go",
         )
 
@@ -466,9 +523,12 @@ private fun MonopolyMatchSettingsModal(
                 }
                 FilterChip(
                     selected = activeDiff == diff,
-                    onClick = { onSetBotDifficulty(diff) },
+                    onClick = {
+                        haptics.cardTap()
+                        onSetBotDifficulty(diff)
+                    },
                     label = { Text(label, fontWeight = FontWeight.Bold) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 )
             }
         }

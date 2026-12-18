@@ -49,7 +49,7 @@ import kotlin.random.Random
 class ContributingGuideComplianceTest {
 
     @Test
-    fun `GameCatalog registers all nine games with EN and FA metadata and 3 modes`() {
+    fun `GameCatalog registers all ten games with EN and FA metadata and 3 modes`() {
         val ids = GameCatalog.allGames.map { it.gameId }.toSet()
         assertEquals(
             setOf(
@@ -62,6 +62,7 @@ class ContributingGuideComplianceTest {
                 GameCatalog.HEARTS_ID,
                 GameCatalog.HAFT_KHABIS_ID,
                 GameCatalog.MONOPOLY_ID,
+                GameCatalog.CATAN_ID,
             ),
             ids,
         )
@@ -543,6 +544,7 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/hearts/ui/screens/HeartsLobbyScreens.kt",
             "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisLobbyScreens.kt",
             "app/src/main/java/com/example/games/monopoly/ui/screens/MonopolyLobbyScreens.kt",
+            "app/src/main/java/com/example/games/catan/ui/screens/CatanLobbyScreens.kt",
         )
         lobbyFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
@@ -560,6 +562,7 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/hearts/ui/screens/HeartsMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/monopoly/ui/screens/MonopolyMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/catan/ui/screens/CatanMatchWorkspaceScreen.kt",
         )
         workspaceFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
@@ -575,6 +578,7 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/hearts/ui/screens/HeartsMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyLandscapeTopHud.kt",
+            "app/src/main/java/com/example/games/catan/ui/components/CatanLandscapeTopHud.kt",
         )
         hudFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
@@ -607,10 +611,23 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyLandscapeTopHud.kt",
             "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyCommandDock.kt",
             "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyTradeDrawer.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyTradeEquityDrawer.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyTransactionTicker.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyCardRevealDialog.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyDeedCardDialog.kt",
             "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyOverlays.kt",
             "app/src/main/java/com/example/games/monopoly/ui/screens/MonopolyMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/monopoly/ui/screens/MonopolyLobbyScreens.kt",
             "app/src/main/java/com/example/games/monopoly/ui/screens/MonopolyTutorialScreen.kt",
+            "app/src/main/java/com/example/games/catan/ui/components/CatanIslandCanvas.kt",
+            "app/src/main/java/com/example/games/catan/ui/components/CatanLandscapeTopHud.kt",
+            "app/src/main/java/com/example/games/catan/ui/components/CatanCommandDock.kt",
+            "app/src/main/java/com/example/games/catan/ui/components/CatanTradeDrawer.kt",
+            "app/src/main/java/com/example/games/catan/ui/components/CatanOverlays.kt",
+            "app/src/main/java/com/example/games/catan/ui/components/CatanVictoryParchmentDialog.kt",
+            "app/src/main/java/com/example/games/catan/ui/screens/CatanMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/catan/ui/screens/CatanLobbyScreens.kt",
+            "app/src/main/java/com/example/games/catan/ui/screens/CatanTutorialScreen.kt",
         ).forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
             assertFalse(
@@ -678,6 +695,115 @@ class ContributingGuideComplianceTest {
             ),
             ach.newlyUnlocked.map { it.spec.id }.toSet(),
         )
+    }
+
+    @Test
+    fun `Catan Classic unlocks all 5 Trophy Hall badges and handles 90s disconnect reclaim`() {
+        val state = com.example.games.catan.engine.CatanEngine.createMatch(
+            seats = listOf(
+                com.example.games.catan.engine.CatanSeatSpec("c1", "Dara", 0, 0, false),
+                com.example.games.catan.engine.CatanSeatSpec("c2", "dara", 1, 1, false),
+                com.example.games.catan.engine.CatanSeatSpec("c3", "Laleh", 2, 2, false),
+            ),
+            matchId = "catan_compliance",
+            seed = 99L,
+        )
+        assertEquals(listOf("Dara 1", "dara 2", "Laleh"), state.players.map { it.name })
+
+        val records = com.example.games.catan.engine.CatanDisconnectSupport.markDisconnected(
+            emptyMap(),
+            "c2",
+            nowMs = 20_000L,
+        )
+        val beforeExpiry = com.example.games.catan.engine.CatanDisconnectSupport.evaluateTimeouts(
+            state = state,
+            records = records,
+            nowMs = 20_000L + com.example.games.catan.engine.CatanDisconnectSupport.RECONNECT_GRACE_MS - 1L,
+        )
+        assertFalse(beforeExpiry.first.playerById("c2")!!.disconnectedBotTakeover)
+
+        val afterExpiry = com.example.games.catan.engine.CatanDisconnectSupport.evaluateTimeouts(
+            state = state,
+            records = records,
+            nowMs = 20_000L + com.example.games.catan.engine.CatanDisconnectSupport.RECONNECT_GRACE_MS,
+        )
+        assertTrue(afterExpiry.first.playerById("c2")!!.disconnectedBotTakeover)
+
+        val reconnected = com.example.games.catan.engine.CatanDisconnectSupport.markReconnected(
+            state = afterExpiry.first,
+            records = afterExpiry.second,
+            playerId = "c2",
+        )
+        assertFalse(reconnected.first.playerById("c2")!!.disconnectedBotTakeover)
+        assertNull(reconnected.second["c2"])
+
+        val ach = AchievementEvaluator.evaluateCatanMatchEnd(
+            playerName = "Dara 1",
+            avatarId = 0,
+            won = true,
+            hadLongestRoad = true,
+            hadLargestArmy = true,
+            citiesBuilt = 3,
+            tradesCompleted = 4,
+            existingState = LocalAchievementState(),
+        )
+        assertEquals(
+            setOf(
+                AchievementId.CATAN_FIRST_VICTORY,
+                AchievementId.CATAN_LONGEST_ROAD,
+                AchievementId.CATAN_LARGEST_ARMY,
+                AchievementId.CATAN_METROPOLIS_BUILDER,
+                AchievementId.CATAN_HARBOR_MERCHANT,
+            ),
+            ach.newlyUnlocked.map { it.spec.id }.toSet(),
+        )
+    }
+
+    @Test
+    fun `Monopoly and Catan adopt canonical GuildHall fullscreen, haptics, HUD menu, edge-to-edge dialogs, and exit flows`() {
+        val repoRoot = resolveRepoRoot()
+
+        val workspaces = listOf(
+            "app/src/main/java/com/example/games/monopoly/ui/screens/MonopolyMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/catan/ui/screens/CatanMatchWorkspaceScreen.kt",
+        )
+        workspaces.forEach { relPath ->
+            val src = File(repoRoot, relPath).readText()
+            assertTrue("$relPath must invoke GameImmersiveFullscreenEffect", src.contains("GameImmersiveFullscreenEffect"))
+            assertTrue("$relPath must invoke rememberBoardHaptics", src.contains("rememberBoardHaptics"))
+            assertTrue("$relPath must support HostLeaveOrTerminateDialog", src.contains("HostLeaveOrTerminateDialog"))
+            assertTrue("$relPath must support LeaveTableConfirmDialog", src.contains("LeaveTableConfirmDialog"))
+            assertFalse("$relPath must not use raw AlertDialog for leave confirmations", src.contains("AlertDialog("))
+        }
+
+        val huds = listOf(
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyLandscapeTopHud.kt",
+            "app/src/main/java/com/example/games/catan/ui/components/CatanLandscapeTopHud.kt",
+        )
+        huds.forEach { relPath ->
+            val src = File(repoRoot, relPath).readText()
+            assertTrue("$relPath must mount GuildTopHudMenuButton", src.contains("GuildTopHudMenuButton"))
+            assertFalse("$relPath must not override canonical guild_match_menu_btn testTag", src.contains("monopoly_hud_menu_btn") || src.contains("catan_hud_menu_btn"))
+            assertTrue("$relPath must use LiveBeaconDot", src.contains("LiveBeaconDot"))
+            assertTrue("$relPath must use rememberBoardHaptics", src.contains("rememberBoardHaptics"))
+        }
+
+        val overlays = listOf(
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyOverlays.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyDeedCardDialog.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyCardRevealDialog.kt",
+            "app/src/main/java/com/example/games/catan/ui/components/CatanOverlays.kt",
+            "app/src/main/java/com/example/games/catan/ui/components/CatanVictoryParchmentDialog.kt",
+        )
+        overlays.forEach { relPath ->
+            val src = File(repoRoot, relPath).readText()
+            assertTrue("$relPath must use GuildEdgeToEdgeDialog", src.contains("GuildEdgeToEdgeDialog"))
+            assertTrue("$relPath must use BeveledLacquerCtaButton", src.contains("BeveledLacquerCtaButton"))
+        }
+
+        val catanLobby = File(repoRoot, "app/src/main/java/com/example/games/catan/ui/screens/CatanLobbyScreens.kt").readText()
+        assertTrue("CatanLobbyScreens must support saved local match resume banner", catanLobby.contains("catan_resume_saved_banner"))
+        assertTrue("CatanLobbyScreens must invoke rememberBoardHaptics", catanLobby.contains("rememberBoardHaptics"))
     }
 
     private fun resolveRepoRoot(): File {

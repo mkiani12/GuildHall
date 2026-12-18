@@ -82,6 +82,29 @@ object MonopolyStrings {
     fun unmortgage(fa: Boolean) = if (fa) "خروج از رهن" else "Unmortgage"
     fun ownerBank(fa: Boolean) = if (fa) "بانک (آزاد)" else "Unowned (Bank)"
     fun close(fa: Boolean) = if (fa) "بستن" else "Close"
+    fun deedSubtitleAtlanticCity(fa: Boolean) = if (fa) "سند رسمی · آتلانتیک سیتی" else "TITLE DEED · ATLANTIC CITY"
+    fun deedCurrentRent(fa: Boolean) = if (fa) "اجاره فعلی" else "Active Rent"
+    fun deedRentScheduleTitle(fa: Boolean) = if (fa) "جدول تعرفه اجاره" else "Rent Schedule"
+    fun deedBuildingCostsTitle(fa: Boolean) = if (fa) "جزئیات هزینه ساخت‌وساز" else "Building Cost Breakdown"
+    fun deedHotelCostLabel(fa: Boolean) = if (fa) "هزینه هتل (+۴ خانه)" else "Hotel Cost (+4 Houses)"
+    fun deedFullHotelTotal(fa: Boolean) = if (fa) "جمع کل از زمین خالی" else "Total Bare → Hotel"
+    fun deedSellRefundLabel(fa: Boolean) = if (fa) "بازپرداخت فروش (۵۰٪)" else "Sellback Refund (50%)"
+    fun deedMortgageBreakdownTitle(fa: Boolean) = if (fa) "جزئیات رهن و فک رهن" else "Mortgage & Lien Breakdown"
+    fun deedMortgageProceeds(fa: Boolean) = if (fa) "وام رهن (۵۰٪ قیمت)" else "Mortgage Loan (50%)"
+    fun deedInterestFee(fa: Boolean) = if (fa) "سود بانک (۱۰٪)" else "Bank Interest (10%)"
+    fun deedTotalUnmortgage(fa: Boolean) = if (fa) "مبلغ کل فک رهن" else "Total Unmortgage Payoff"
+    fun deedTransferFee(fa: Boolean) = if (fa) "کارمزد انتقال در رهن" else "Mortgaged Trade Fee"
+    fun deedColorSetLabel(fa: Boolean, owned: Int, total: Int) = if (fa) "مجموعه رنگ: $owned از $total" else "Color Set: $owned/$total"
+    fun deedMortgagedStamp(fa: Boolean) = if (fa) "در رهن بانک" else "MORTGAGED"
+    fun deedEvenBuildRuleHint(fa: Boolean) = if (fa) "ساخت‌وساز باید در تمام خیابان‌های این رنگ یکنواخت باشد." else "Houses must be built & sold evenly across this color group."
+    fun deedNeedMonopolyHint(fa: Boolean) = if (fa) "برای ساخت خانه باید همه خیابان‌های این رنگ را داشته باشید." else "Own every street in this color set to unlock building."
+    fun deedMortgagedRentZero(fa: Boolean) = if (fa) "۰ دلار (در رهن)" else "$0 (Mortgaged)"
+    fun deedRailroadTier(fa: Boolean, count: Int) = if (fa) "$count ایستگاه راه‌آهن" else "$count Railroad${if (count > 1) "s" else ""} Owned"
+    fun deedUtilityTier(fa: Boolean, count: Int) = if (fa) "$count شرکت تأسیسات" else "$count Utilit${if (count > 1) "ies" else "y"} Owned"
+    fun deedUtilityMultiplier(fa: Boolean, mult: Int) = if (fa) "${mult}× عدد تاس" else "${mult}× Dice Roll"
+    fun deedBuildingStatusNone(fa: Boolean) = if (fa) "بدون ساختمان" else "Unimproved Lot"
+    fun deedBuildingStatusHouses(fa: Boolean, count: Int) = if (fa) "$count خانه ساخته‌شده" else "$count House${if (count > 1) "s" else ""} Built"
+    fun deedBuildingStatusHotel(fa: Boolean) = if (fa) "هتل فعال" else "Grand Hotel Built"
 
     // Trade Drawer
     fun tradeDeskTitle(fa: Boolean) = if (fa) "میز معامله روی نقشه" else "Tap-on-Board Trade Desk"
@@ -100,6 +123,39 @@ object MonopolyStrings {
     fun incomingTradeTitle(fa: Boolean) = if (fa) "پیشنهاد معامله جدید" else "Incoming Trade Offer"
     fun jailCardShort(fa: Boolean) = if (fa) "کارت آزادی" else "Jail Card"
 
+    // Trade Equity Calculator Helper
+    fun equityCalcTitle(fa: Boolean) = if (fa) "محاسبه‌گر عدالت معامله" else "Trade Equity Calculator"
+    fun equityCalcButton(fa: Boolean) = if (fa) "ترازوی معامله" else "Equity Helper"
+    fun equityDeedValue(fa: Boolean) = if (fa) "ارزش اسناد" else "Deeds Base Value"
+    fun equitySynergyBonus(fa: Boolean) = if (fa) "پاداش هم‌افزایی و انحصار" else "Set / Monopoly Synergy"
+    fun equityMortgageDrag(fa: Boolean) = if (fa) "هزینه انتقال رهن (۱۰٪)" else "Mortgaged Transfer Cost"
+    fun equityCompletesMonopoly(fa: Boolean) = if (fa) "انحصار کامل می‌سازد!" else "Completes Monopoly!"
+    fun equityAutoBalanceBtn(fa: Boolean) = if (fa) "تنظیم خودکار پول عادلانه" else "Auto-Balance Cash"
+    fun equityEmptyHint(fa: Boolean) = if (fa) "روی املاک تخته بزنید یا پول نقد را تنظیم کنید." else "Tap board deeds or adjust cash to compare."
+    fun equityAlreadyFair(fa: Boolean) = if (fa) "این معامله از نظر ارزش کاملاً متوازن است." else "Deal is already balanced within fair equity."
+    fun equitySuggestAddCash(fa: Boolean, cash: Int) = if (fa) {
+        "پیشنهاد تعادل: $cash دلار پول نقد اضافه کنید."
+    } else {
+        "Fair balance: offer $$cash cash with your deeds."
+    }
+    fun equitySuggestAskCash(fa: Boolean, cash: Int) = if (fa) {
+        "پیشنهاد تعادل: $cash دلار پول نقد درخواست کنید."
+    } else {
+        "Fair balance: request $$cash cash from partner."
+    }
+    fun equityCalcMethodologyNote(fa: Boolean) = if (fa) {
+        "ارزش‌گذاری شامل قیمت سند، کسر هزینه انتقال رهن و پاداش تکمیل رنگ‌های پرتردد است."
+    } else {
+        "Weights list price, mortgage transfer burden, and high-traffic color set synergies."
+    }
+
+    // Drawn Card Reveal Dialog
+    fun cardDeckChance(fa: Boolean) = if (fa) "کارت شانس" else "CHANCE"
+    fun cardDeckChest(fa: Boolean) = if (fa) "صندوق همگانی" else "COMMUNITY CHEST"
+    fun cardDrawnBy(fa: Boolean, name: String) = if (fa) "کشیده شده توسط $name" else "Drawn by $name"
+    fun cardContinueBtn(fa: Boolean) = if (fa) "ادامه بازی" else "Continue"
+    fun lastCardChip(fa: Boolean) = if (fa) "آخرین کارت" else "Last Card"
+
     // Auction Overlay
     fun liveAuctionTitle(fa: Boolean) = if (fa) "مزایده زنده سند" else "Live Property Auction"
     fun highestBidLabel(fa: Boolean) = if (fa) "بالاترین پیشنهاد" else "Highest Bid"
@@ -107,6 +163,29 @@ object MonopolyStrings {
     fun bidderTurn(fa: Boolean, name: String) = if (fa) "نوبت پیشنهاد: $name" else "Bidding: $name"
     fun passAuction(fa: Boolean) = if (fa) "انصراف" else "Fold / Pass"
     fun bidButton(fa: Boolean, amount: Int) = if (fa) "پیشنهاد $$amount" else "Bid $$amount"
+
+    // Live Transaction History Ticker Panel
+    fun txTickerTitle(fa: Boolean) = if (fa) "نوار زنده معاملات" else "Live Transaction Ticker"
+    fun txTickerShort(fa: Boolean) = if (fa) "تراکنش‌ها" else "Ticker"
+    fun txEmptyTape(fa: Boolean) = if (fa) {
+        "در انتظار اولین معامله، رهن یا مزایده..."
+    } else {
+        "Awaiting first trade, mortgage, or auction..."
+    }
+    fun txEmptyFiltered(fa: Boolean) = if (fa) {
+        "هنوز تراکنشی در این دسته ثبت نشده است."
+    } else {
+        "No transactions recorded in this category yet."
+    }
+    fun txFilterAll(fa: Boolean) = if (fa) "همه" else "All"
+    fun txFilterTrades(fa: Boolean) = if (fa) "معاملات" else "Trades"
+    fun txFilterMortgages(fa: Boolean) = if (fa) "رهن‌ها" else "Mortgages"
+    fun txFilterAuctions(fa: Boolean) = if (fa) "مزایده‌ها" else "Auctions"
+    fun txBadgeTrade(fa: Boolean) = if (fa) "معامله" else "TRADE"
+    fun txBadgeMortgage(fa: Boolean) = if (fa) "رهن" else "MORTGAGE"
+    fun txBadgeUnmortgage(fa: Boolean) = if (fa) "فک رهن" else "UNMORTGAGE"
+    fun txBadgeBid(fa: Boolean) = if (fa) "پیشنهاد" else "BID"
+    fun txBadgeAuctionWin(fa: Boolean) = if (fa) "برنده مزایده" else "SOLD"
 
     // Match Settings Toggles
     fun settingAuctionsTitle(fa: Boolean) = if (fa) "مزایده رسمی املاک" else "Official Property Auctions"
