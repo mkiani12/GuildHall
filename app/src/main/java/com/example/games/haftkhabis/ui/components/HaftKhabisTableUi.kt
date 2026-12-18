@@ -54,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +63,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -69,6 +71,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -96,12 +100,16 @@ import com.example.games.haftkhabis.viewmodel.HaftKhabisDramaticCue
 import com.example.games.shelem.ui.components.CARD_THROW_DURATION_MS
 import com.example.games.shelem.ui.components.DECK_DRAW_DURATION_MS
 import com.example.games.shelem.ui.components.HumanCardThrowEasing
+import com.example.games.shelem.ui.components.LocalCardThrowCoordinator
+import com.example.games.shelem.ui.components.MutableCardFlightPose
+import com.example.games.shelem.ui.components.MutableOffsetHolder
+import com.example.games.shelem.ui.components.PhysicalCardThrowEasing
 import com.example.games.shelem.ui.components.PlacedOpponentEdgeFan
 import com.example.games.shelem.ui.components.ShelemCardBack
 import com.example.games.shelem.ui.components.ShelemPlayingCard
 import com.example.games.shelem.ui.components.computeCompactEdgeTableGeometry
-import com.example.games.shelem.ui.components.computeCurvedTossPose
 import com.example.games.shelem.ui.components.computeDeckDrawPose
+import com.example.games.shelem.ui.components.evaluatePhysicalCardThrowPose
 import com.example.games.shelem.ui.theme.ShelemDeckSkin
 import kotlinx.coroutines.delay
 import kotlin.math.PI
@@ -184,7 +192,7 @@ fun HaftKhabisStatusRibbon(
         animationSpec = tween(260),
         label = "hk_ribbon_border",
     )
-    val directionSpinDeg by animateFloatAsState(
+    val directionSpinDegState = animateFloatAsState(
         targetValue = if (state.isClockwise) 0f else 180f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -192,16 +200,20 @@ fun HaftKhabisStatusRibbon(
         ),
         label = "hk_direction_spin",
     )
-    val dangerPulse = rememberInfiniteTransition(label = "hk_seven_danger_pulse")
-    val penaltyScale by dangerPulse.animateFloat(
-        initialValue = 1f,
-        targetValue = if (penaltyActive) 1.07f else 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(520, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "hk_penalty_scale",
-    )
+    val penaltyScaleState = if (penaltyActive) {
+        val dangerPulse = rememberInfiniteTransition(label = "hk_seven_danger_pulse")
+        dangerPulse.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.07f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(520, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "hk_penalty_scale",
+        )
+    } else {
+        null
+    }
 
     Surface(
         onClick = onOpenScoreboard,
@@ -235,7 +247,7 @@ fun HaftKhabisStatusRibbon(
                         modifier = Modifier
                             .size(12.dp)
                             .graphicsLayer {
-                                rotationZ = directionSpinDeg
+                                rotationZ = directionSpinDegState.value
                                 scaleX = if (state.isClockwise) 1f else -1f
                             },
                     )
@@ -297,8 +309,9 @@ fun HaftKhabisStatusRibbon(
                         border = BorderStroke(1.5.dp, HaftKhabisPalette.SevenPenaltyAccent),
                         modifier = Modifier
                             .graphicsLayer {
-                                scaleX = penaltyScale
-                                scaleY = penaltyScale
+                                val s = penaltyScaleState?.value ?: 1f
+                                scaleX = s
+                                scaleY = s
                             }
                             .testTag("haft_khabis_seven_penalty_pill"),
                     ) {
@@ -379,10 +392,16 @@ fun HaftKhabisRoundTableStage(
 ) {
     val haptics = rememberBoardHaptics()
     val shakeOffset = rememberTableImpactShakeOffset(dramaticCue)
+    val stageRootOrigin = remember { MutableOffsetHolder() }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                val pos = coords.positionInRoot()
+                stageRootOrigin.x = pos.x
+                stageRootOrigin.y = pos.y
+            }
             .graphicsLayer {
                 translationX = shakeOffset.x
                 translationY = shakeOffset.y
@@ -511,18 +530,17 @@ fun HaftKhabisRoundTableStage(
         val previousDiscardCard = state.discardPile.getOrNull(state.discardPile.size - 2)
         val stackDepthLayers = (state.discardPile.size - 1).coerceIn(0, 2)
 
-        // 2a. Interactive Face-Down Draw Stock Pile
-        val stockScale = if (canDrawFromStock) {
+        // 2a. Interactive Face-Down Draw Stock Pile (read pulse strictly in graphicsLayer -> 0 table recompositions/sec!)
+        val stockScaleState = if (canDrawFromStock) {
             val stockPulse = rememberInfiniteTransition(label = "hk_stock_pulse")
-            val animated by stockPulse.animateFloat(
+            stockPulse.animateFloat(
                 initialValue = 1f,
                 targetValue = 1.04f,
                 animationSpec = infiniteRepeatable(tween(760), RepeatMode.Reverse),
                 label = "hk_stock_scale",
             )
-            animated
         } else {
-            1f
+            null
         }
         val penaltyActive = state.pendingDrawPenalty > 0
 
@@ -537,8 +555,9 @@ fun HaftKhabisRoundTableStage(
                 .size(width = fittedCardW, height = fittedCardH)
                 .zIndex(18f)
                 .graphicsLayer {
-                    scaleX = stockScale
-                    scaleY = stockScale
+                    val s = stockScaleState?.value ?: 1f
+                    scaleX = s
+                    scaleY = s
                 }
                 .clip(RoundedCornerShape(10.dp))
                 .background(if (penaltyActive) HaftKhabisPalette.SevenPenaltyBg else HaftKhabisPalette.HudPillChip)
@@ -636,19 +655,52 @@ fun HaftKhabisRoundTableStage(
             }
         }
 
-        // 2c. Top Discard Card: Snappy 3D-tilted curved Bézier toss from the exact throwing player's edge hand
+        // 2c. Top Discard Card: Seamless hand-to-discard overlay flight OR zero-allocation opponent toss
         if (topCard != null) {
             val throwerSeat = state.lastPlayedBySeat
             val throwStart = throwerSeat?.let { seatAnchors[it] } ?: Offset(discardCenter.x, discardCenter.y + 42f)
             val spinSign = if (throwStart.x >= discardCenter.x) -1f else 1f
+            val isHighlightedTop = state.pendingDrawPenalty > 0 || state.bonusPlayActive
+            val coordinator = LocalCardThrowCoordinator.current
 
             key("hk_top_${state.discardPile.size}_${topCard.id}") {
-                val anim = remember { Animatable(0f) }
-                LaunchedEffect(topCard.id, state.discardPile.size) {
-                    anim.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = CARD_THROW_DURATION_MS, easing = HumanCardThrowEasing),
+                val boundFlight = remember(topCard.id, state.discardPile.size) {
+                    coordinator?.bindTableTarget(
+                        cardId = topCard.id,
+                        landRootX = stageRootOrigin.x + discardCenter.x,
+                        landRootY = stageRootOrigin.y + discardCenter.y,
+                        finalAngleDeg = 0f,
+                        cardW = fittedCardW,
+                        cardH = fittedCardH,
+                        cardWPx = cardWPx,
+                        compact = isCompact,
+                        isWinner = isHighlightedTop,
                     )
+                }
+                SideEffect {
+                    if (boundFlight != null && boundFlight.isOverlayActive) {
+                        coordinator?.updateBoundTarget(
+                            flight = boundFlight,
+                            landRootX = stageRootOrigin.x + discardCenter.x,
+                            landRootY = stageRootOrigin.y + discardCenter.y,
+                            finalAngleDeg = 0f,
+                            isWinner = isHighlightedTop,
+                        )
+                    }
+                }
+
+                val anim = remember { Animatable(if (boundFlight != null) 1f else 0f) }
+                var isLocalThrowInFlight by remember { mutableStateOf(boundFlight == null) }
+                val poseScratch = remember { MutableCardFlightPose() }
+
+                LaunchedEffect(topCard.id, state.discardPile.size) {
+                    if (boundFlight == null) {
+                        anim.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(durationMillis = CARD_THROW_DURATION_MS, easing = PhysicalCardThrowEasing),
+                        )
+                        isLocalThrowInFlight = false
+                    }
                 }
                 val halfW = cardWPx / 2f
                 val halfH = cardHPx / 2f
@@ -656,7 +708,13 @@ fun HaftKhabisRoundTableStage(
                     modifier = Modifier
                         .zIndex(21f)
                         .graphicsLayer {
-                            val pose = computeCurvedTossPose(
+                            if (boundFlight != null && boundFlight.isOverlayActive) {
+                                translationX = discardCenter.x - halfW
+                                translationY = discardCenter.y - halfH
+                                alpha = 0f
+                                return@graphicsLayer
+                            }
+                            evaluatePhysicalCardThrowPose(
                                 startX = throwStart.x,
                                 startY = throwStart.y,
                                 landX = discardCenter.x,
@@ -665,15 +723,16 @@ fun HaftKhabisRoundTableStage(
                                 finalAngleDeg = 0f,
                                 spinSign = spinSign,
                                 isWinnerHighlight = false,
+                                out = poseScratch,
                             )
-                            translationX = pose.x - halfW
-                            translationY = pose.y - halfH
-                            scaleX = pose.scale
-                            scaleY = pose.scale
-                            rotationZ = pose.rotationDeg
-                            rotationX = pose.rotationXDeg
+                            translationX = poseScratch.x - halfW
+                            translationY = poseScratch.y - halfH
+                            scaleX = poseScratch.scale
+                            scaleY = poseScratch.scale
+                            rotationZ = poseScratch.rotationDeg
+                            rotationX = poseScratch.rotationXDeg
                             cameraDistance = 14f * this.density
-                            alpha = pose.alpha
+                            alpha = poseScratch.alpha
                         }
                         .testTag("haft_khabis_top_discard_card"),
                 ) {
@@ -683,8 +742,9 @@ fun HaftKhabisRoundTableStage(
                         isPersian = strings.isPersian,
                         width = fittedCardW,
                         height = fittedCardH,
-                        isHighlighted = state.pendingDrawPenalty > 0 || state.bonusPlayActive,
+                        isHighlighted = isHighlightedTop,
                         compact = isCompact,
+                        inFlight = isLocalThrowInFlight,
                     )
                 }
             }
@@ -739,23 +799,27 @@ private fun HaftKhabisSeatMedallion(
     verticalSideLayout: Boolean,
 ) {
     val shouldPulse = isActiveTurn || player.takKartVulnerable
-    val pulseAlpha = if (shouldPulse) {
+    val pulseAlphaState = if (shouldPulse) {
         val pulseTransition = rememberInfiniteTransition(label = "hk_seat_pulse_${player.seat}")
-        val animated by pulseTransition.animateFloat(
+        pulseTransition.animateFloat(
             initialValue = 0.55f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(760), RepeatMode.Reverse),
             label = "hk_seat_alpha_${player.seat}",
         )
-        animated
     } else {
-        1f
+        null
     }
 
+    val pulseAccentColor = if (player.takKartVulnerable) {
+        HaftKhabisPalette.TakKartCatchAccent
+    } else {
+        ShelemPalette.LegalGlowGold
+    }
     val borderColor = when {
-        player.takKartVulnerable -> HaftKhabisPalette.TakKartCatchAccent.copy(alpha = pulseAlpha)
+        player.takKartVulnerable -> HaftKhabisPalette.TakKartCatchAccent
         player.takKartDeclared -> HaftKhabisPalette.TakKartSafeAccent
-        isActiveTurn -> ShelemPalette.LegalGlowGold.copy(alpha = pulseAlpha)
+        isActiveTurn -> ShelemPalette.LegalGlowGold
         else -> HaftKhabisPalette.HudPillBorder.copy(alpha = 0.55f)
     }
 
@@ -783,10 +847,24 @@ private fun HaftKhabisSeatMedallion(
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = if (isActiveTurn) HaftKhabisPalette.SeatCardActive else HaftKhabisPalette.SeatCardIdle,
-        border = BorderStroke(if (isActiveTurn || player.takKartVulnerable) 1.6.dp else 1.dp, borderColor),
+        border = if (pulseAlphaState == null) {
+            BorderStroke(if (isActiveTurn || player.takKartVulnerable) 1.6.dp else 1.dp, borderColor)
+        } else {
+            null
+        },
         shadowElevation = if (isActiveTurn) 7.dp else 2.dp,
         modifier = Modifier
             .fillMaxWidth()
+            .drawWithContent {
+                drawContent()
+                if (pulseAlphaState != null) {
+                    drawRoundRect(
+                        color = pulseAccentColor.copy(alpha = pulseAlphaState.value),
+                        cornerRadius = CornerRadius(12.dp.toPx()),
+                        style = Stroke(width = 1.6.dp.toPx()),
+                    )
+                }
+            }
             .testTag("haft_khabis_seat_plaque_${player.seat}"),
     ) {
         if (verticalSideLayout) {

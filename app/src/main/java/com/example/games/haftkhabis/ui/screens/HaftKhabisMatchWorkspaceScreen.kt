@@ -43,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,7 +97,11 @@ import com.example.games.haftkhabis.ui.components.HaftKhabisScoreboardTab
 import com.example.games.haftkhabis.ui.components.HaftKhabisStatusRibbon
 import com.example.games.haftkhabis.ui.components.toRenderCard
 import com.example.games.haftkhabis.viewmodel.HaftKhabisUiState
+import com.example.games.shelem.ui.components.CardSwipePhysics
+import com.example.games.shelem.ui.components.CardThrowFlightOverlay
+import com.example.games.shelem.ui.components.LocalCardThrowCoordinator
 import com.example.games.shelem.ui.components.ShelemFannedHand
+import com.example.games.shelem.ui.components.rememberCardThrowFlightCoordinator
 import com.example.games.shelem.ui.theme.ShelemDeckSkin
 import com.example.hub.RoomChatModalSheet
 import kotlinx.coroutines.delay
@@ -388,6 +394,9 @@ fun HaftKhabisMatchWorkspaceScreen(
             }
 
             // 2. Full-Carpet Playfield: Static Non-Stretching Stage + Pinned Top & Bottom Consoles
+            val flightCoordinator = rememberCardThrowFlightCoordinator()
+            val playfieldDensity = LocalDensity.current.density
+            CompositionLocalProvider(LocalCardThrowCoordinator provides flightCoordinator) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -513,6 +522,10 @@ fun HaftKhabisMatchWorkspaceScreen(
                             onDispatchAction(HaftKhabisAction.EndBonusPlay(seat = viewerSeat))
                         },
                         onPlayCard = { cardId ->
+                            flightCoordinator.launchCardFromHand(
+                                cardId = cardId,
+                                velocityYPxPerSec = CardSwipePhysics.SYNTHETIC_BUTTON_VELOCITY_DP_PER_SEC * playfieldDensity,
+                            )
                             onDispatchAction(HaftKhabisAction.PlayCard(seat = viewerSeat, cardId = cardId))
                             raisedCardId = null
                         },
@@ -607,6 +620,17 @@ fun HaftKhabisMatchWorkspaceScreen(
                         )
                     }
                 }
+
+                // Non-clipping top-Z GPU card flight overlay bridging hand/dock to felt
+                CardThrowFlightOverlay(
+                    coordinator = flightCoordinator,
+                    deckSkin = uiState.deckSkin,
+                    isPersian = strings.isPersian,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(38f),
+                )
+            }
             }
         }
     }

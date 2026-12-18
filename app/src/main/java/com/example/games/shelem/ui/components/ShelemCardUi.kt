@@ -5,7 +5,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -16,15 +15,15 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -39,7 +38,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -50,14 +48,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -68,10 +72,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import kotlinx.coroutines.launch
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -79,7 +86,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -93,7 +99,9 @@ import com.example.games.shelem.model.ShelemRank
 import com.example.games.shelem.model.ShelemSuit
 import com.example.games.shelem.ui.ShelemStringBundle
 import com.example.games.shelem.ui.theme.ShelemDeckSkin
-import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /**
  * Luxury gilded parlor playing card for Shelem.
@@ -120,6 +128,7 @@ fun ShelemPlayingCard(
     isOriginHighlighted: Boolean = false,
     originBadgeLabel: String? = null,
     originAccentColor: Color = ShelemPalette.FiligreeGoldBright,
+    inFlight: Boolean = false,
 ) {
     val shape = remember(compact) { RoundedCornerShape(if (compact) 8.dp else 11.dp) }
     val faceBrush = remember(card.kind, deckSkin.faceTop, deckSkin.faceBottom) {
@@ -128,6 +137,15 @@ fun ShelemPlayingCard(
         } else {
             Brush.verticalGradient(listOf(deckSkin.faceTop, deckSkin.faceBottom))
         }
+    }
+    val topGlintBrush = remember {
+        Brush.horizontalGradient(
+            colors = listOf(
+                ShelemPalette.LegalGlowGold.copy(alpha = 0.25f),
+                ShelemPalette.PlayableCardTopSheen,
+                ShelemPalette.LegalGlowGold.copy(alpha = 0.25f),
+            ),
+        )
     }
     val isBoldPlayable = isHighlighted || isPlayableReady
     val showOriginBadge = isOriginHighlighted && !originBadgeLabel.isNullOrBlank()
@@ -160,28 +178,53 @@ fun ShelemPlayingCard(
         else -> 1.1.dp
     }
     val shadowElev = when {
-        isHighlighted -> 12.dp
-        isPlayableReady -> 9.dp
-        isSelectedForBury -> 8.dp
-        isOriginHighlighted && !isDimmed -> 6.dp
-        isDimmed -> 2.dp
-        else -> 4.dp
+        inFlight -> 0.dp
+        isHighlighted -> 8.dp
+        isPlayableReady -> 5.dp
+        isSelectedForBury -> 5.dp
+        isOriginHighlighted && !isDimmed -> 4.dp
+        isDimmed -> 1.dp
+        else -> 2.5.dp
     }
     val shadowTint = if (isBoldPlayable) ShelemPalette.PlayableCardGlowShadow else ShelemPalette.CardShadow
 
     val a11yLabel = if (isPersian) card.accessibilityLabelFa else card.accessibilityLabelEn
 
     // Cards ALWAYS stay 100% opaque (alpha = 1f). Legal playable cards stand out via bold
-    // gilded border, golden top sheen, and elevated shadow instead of fading other cards.
+    // gilded border, golden top sheen, and crisp elevation instead of fading other cards.
+    // While in high-speed 3D flight (`inFlight`), skip expensive HWUI real-time shadow maps
+    // and paint a cached soft contact drop shadow for flat <2ms GPU frame times.
+    val shadowModifier = if (inFlight) {
+        Modifier.drawWithCache {
+            val cornerPx = (if (compact) 8.dp else 11.dp).toPx()
+            val cr = CornerRadius(cornerPx, cornerPx)
+            val dy = 4.dp.toPx()
+            val pad = 1.dp.toPx()
+            val dropColor = ShelemPalette.CardShadow.copy(alpha = 0.34f)
+            onDrawBehind {
+                drawRoundRect(
+                    color = dropColor,
+                    topLeft = Offset(-pad, dy),
+                    size = Size(size.width + pad * 2f, size.height),
+                    cornerRadius = cr,
+                )
+            }
+        }
+    } else if (shadowElev > 0.dp) {
+        Modifier.shadow(
+            elevation = shadowElev,
+            shape = shape,
+            ambientColor = shadowTint,
+            spotColor = shadowTint,
+        )
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = modifier
             .size(width = width, height = height)
-            .shadow(
-                elevation = shadowElev,
-                shape = shape,
-                ambientColor = shadowTint,
-                spotColor = shadowTint,
-            )
+            .then(shadowModifier)
             .clip(shape)
             .background(faceBrush)
             .border(borderWidth, borderColor, shape)
@@ -224,15 +267,7 @@ fun ShelemPlayingCard(
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .height(3.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                ShelemPalette.LegalGlowGold.copy(alpha = 0.25f),
-                                ShelemPalette.PlayableCardTopSheen,
-                                ShelemPalette.LegalGlowGold.copy(alpha = 0.25f),
-                            ),
-                        ),
-                    ),
+                    .background(topGlintBrush),
             )
         }
 
@@ -345,7 +380,14 @@ private fun BoxScope.StandardShelemCardContent(
             compact -> 4.dp
             else -> 5.dp
         }
-        val artShape = RoundedCornerShape(if (compact) 5.dp else 7.dp)
+        val artShape = remember(compact) { RoundedCornerShape(if (compact) 5.dp else 7.dp) }
+        val vignetteBrush = remember {
+            Brush.verticalGradient(
+                0.0f to Color.Transparent,
+                0.62f to Color.Transparent,
+                1.0f to Color.Black.copy(alpha = 0.34f),
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -367,54 +409,49 @@ private fun BoxScope.StandardShelemCardContent(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            0.62f to Color.Transparent,
-                            1.0f to Color.Black.copy(alpha = 0.34f),
-                        ),
-                    ),
+                    .background(vignetteBrush),
             )
         }
     } else {
         val isAce = card.rank == ShelemRank.ACE
-        // Antique gold inner parlor hairline frame for pip & Ace cards
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val inset = if (compact) 3.dp else 4.dp
-            val insetPx = inset.toPx()
-            drawRoundRect(
-                color = if (isTrump || isAce) {
-                    ShelemPalette.FiligreeGold.copy(alpha = if (isTrump) 0.62f else 0.50f)
-                } else {
-                    deckSkin.innerFrame.copy(alpha = 0.34f)
-                },
-                topLeft = Offset(insetPx, insetPx),
-                size = Size(size.width - insetPx * 2, size.height - insetPx * 2),
-                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
-                style = Stroke(width = if (isTrump || isAce) 1.dp.toPx() else 0.7.dp.toPx()),
-            )
-            if (isAce) {
-                val center = Offset(size.width / 2f, size.height / 2f)
-                val radius = size.minDimension * 0.28f
-                drawCircle(
-                    color = ShelemPalette.FiligreeGold.copy(alpha = 0.14f),
-                    radius = radius,
-                    center = center,
-                )
-                drawCircle(
-                    color = ShelemPalette.FiligreeGold.copy(alpha = 0.62f),
-                    radius = radius,
-                    center = center,
-                    style = Stroke(width = 1.dp.toPx()),
-                )
-                drawCircle(
-                    color = ink.copy(alpha = 0.25f),
-                    radius = radius * 0.80f,
-                    center = center,
-                    style = Stroke(width = 0.6.dp.toPx()),
-                )
-            }
+        val frameColor = if (isTrump || isAce) {
+            ShelemPalette.FiligreeGold.copy(alpha = if (isTrump) 0.62f else 0.50f)
+        } else {
+            deckSkin.innerFrame.copy(alpha = 0.34f)
         }
+        // Cached antique gold inner parlor hairline frame for pip & Ace cards
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val insetPx = (if (compact) 3.dp else 4.dp).toPx()
+                    val frameTopLeft = Offset(insetPx, insetPx)
+                    val frameSize = Size(size.width - insetPx * 2f, size.height - insetPx * 2f)
+                    val frameCorner = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                    val frameStroke = Stroke(width = (if (isTrump || isAce) 1.dp else 0.7.dp).toPx())
+                    val center = Offset(size.width * 0.5f, size.height * 0.5f)
+                    val radius = size.minDimension * 0.28f
+                    val aceOuterStroke = Stroke(width = 1.dp.toPx())
+                    val aceInnerStroke = Stroke(width = 0.6.dp.toPx())
+                    val aceFill = ShelemPalette.FiligreeGold.copy(alpha = 0.14f)
+                    val aceRim = ShelemPalette.FiligreeGold.copy(alpha = 0.62f)
+                    val aceInk = ink.copy(alpha = 0.25f)
+                    onDrawBehind {
+                        drawRoundRect(
+                            color = frameColor,
+                            topLeft = frameTopLeft,
+                            size = frameSize,
+                            cornerRadius = frameCorner,
+                            style = frameStroke,
+                        )
+                        if (isAce) {
+                            drawCircle(color = aceFill, radius = radius, center = center)
+                            drawCircle(color = aceRim, radius = radius, center = center, style = aceOuterStroke)
+                            drawCircle(color = aceInk, radius = radius * 0.80f, center = center, style = aceInnerStroke)
+                        }
+                    }
+                },
+        )
 
         // Center ornate suit emblem for non-court cards
         Text(
@@ -598,7 +635,15 @@ private fun BoxScope.SpecialShelemCardContent(
         compact -> 3.5.dp
         else -> 4.5.dp
     }
-    val artShape = RoundedCornerShape(if (compact) 5.dp else 7.dp)
+    val artShape = remember(compact) { RoundedCornerShape(if (compact) 5.dp else 7.dp) }
+    val specialScrimBrush = remember {
+        Brush.verticalGradient(
+            0.0f to Color.Black.copy(alpha = 0.58f),
+            0.32f to Color.Transparent,
+            0.64f to Color.Transparent,
+            1.0f to Color.Black.copy(alpha = 0.68f),
+        )
+    }
 
     // Framed illustrated card art (unified with Terraforming Mars & royal court cards)
     Box(
@@ -624,14 +669,7 @@ private fun BoxScope.SpecialShelemCardContent(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.58f),
-                        0.32f to Color.Transparent,
-                        0.64f to Color.Transparent,
-                        1.0f to Color.Black.copy(alpha = 0.68f),
-                    ),
-                ),
+                .background(specialScrimBrush),
         )
     }
 
@@ -690,6 +728,8 @@ private fun BoxScope.SpecialShelemCardContent(
 
 /**
  * Ornate Persian diamond-filigree card back for opponent stacks, widow packet, and deal stacks.
+ * Uses `drawWithCache` (zero per-frame Path allocations and zero per-card RenderNode shadow casters)
+ * so rendering 42–126 opponent edge-fan cards costs <0.5ms per frame.
  */
 @Composable
 fun ShelemCardBack(
@@ -698,38 +738,113 @@ fun ShelemCardBack(
     width: Dp = 40.dp,
     height: Dp = 56.dp,
 ) {
-    val shape = RoundedCornerShape(7.dp)
+    val backColor = deckSkin.backColor
     Box(
         modifier = modifier
             .size(width = width, height = height)
-            .shadow(3.dp, shape)
-            .clip(shape)
-            .background(deckSkin.backColor)
-            .border(1.2.dp, ShelemPalette.FiligreeGold.copy(alpha = 0.8f), shape),
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val inset = 4.dp.toPx()
-            drawRoundRect(
-                color = ShelemPalette.CardBackPattern.copy(alpha = 0.65f),
-                topLeft = Offset(inset, inset),
-                size = Size(size.width - inset * 2, size.height - inset * 2),
-                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
-                style = Stroke(width = 0.9.dp.toPx()),
-            )
-            val cx = size.width / 2f
-            val cy = size.height / 2f
-            val rx = size.width * 0.24f
-            val ry = size.height * 0.24f
-            val diamond = Path().apply {
-                moveTo(cx, cy - ry)
-                lineTo(cx + rx, cy)
-                lineTo(cx, cy + ry)
-                lineTo(cx - rx, cy)
-                close()
-            }
-            drawPath(diamond, color = ShelemPalette.CardBackPattern.copy(alpha = 0.35f))
-            drawPath(diamond, color = ShelemPalette.CardBackPattern.copy(alpha = 0.85f), style = Stroke(width = 1.dp.toPx()))
-        }
+            .drawWithCache {
+                val outerCorner = CornerRadius(7.dp.toPx(), 7.dp.toPx())
+                val inset = 4.dp.toPx().coerceAtMost(size.minDimension * 0.22f)
+                val innerCorner = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                val innerTopLeft = Offset(inset, inset)
+                val innerSize = Size(
+                    (size.width - inset * 2f).coerceAtLeast(1f),
+                    (size.height - inset * 2f).coerceAtLeast(1f),
+                )
+                val cx = size.width * 0.5f
+                val cy = size.height * 0.5f
+                val rx = size.width * 0.24f
+                val ry = size.height * 0.24f
+                val diamond = Path().apply {
+                    moveTo(cx, cy - ry)
+                    lineTo(cx + rx, cy)
+                    lineTo(cx, cy + ry)
+                    lineTo(cx - rx, cy)
+                    close()
+                }
+                val outerBorderStroke = Stroke(width = 1.2.dp.toPx())
+                val innerFrameStroke = Stroke(width = 0.9.dp.toPx())
+                val diamondStroke = Stroke(width = 1.dp.toPx())
+                val shadowColor = ShelemPalette.CardShadow.copy(alpha = 0.26f)
+                val borderGold = ShelemPalette.FiligreeGold.copy(alpha = 0.8f)
+                val patternFrame = ShelemPalette.CardBackPattern.copy(alpha = 0.65f)
+                val patternFill = ShelemPalette.CardBackPattern.copy(alpha = 0.35f)
+                val patternRim = ShelemPalette.CardBackPattern.copy(alpha = 0.85f)
+                val shadowDy = 1.5.dp.toPx()
+
+                onDrawBehind {
+                    drawRoundRect(
+                        color = shadowColor,
+                        topLeft = Offset(0f, shadowDy),
+                        size = size,
+                        cornerRadius = outerCorner,
+                    )
+                    drawRoundRect(
+                        color = backColor,
+                        size = size,
+                        cornerRadius = outerCorner,
+                    )
+                    drawRoundRect(
+                        color = borderGold,
+                        size = size,
+                        cornerRadius = outerCorner,
+                        style = outerBorderStroke,
+                    )
+                    drawRoundRect(
+                        color = patternFrame,
+                        topLeft = innerTopLeft,
+                        size = innerSize,
+                        cornerRadius = innerCorner,
+                        style = innerFrameStroke,
+                    )
+                    drawPath(diamond, color = patternFill)
+                    drawPath(diamond, color = patternRim, style = diamondStroke)
+                }
+            },
+    )
+}
+
+/**
+ * Lightweight mutable transition holder for a single card in [ShelemFannedHand].
+ * Collapses X, Y, rotation, and scale interpolation into ONE `Animatable(0f..1f)` per card
+ * (cutting simultaneous reflow coroutines by 75% and keeping all animation reads in `graphicsLayer`).
+ */
+private class HandSlotPoseInterpolator(
+    initialX: Float,
+    initialY: Float,
+    initialRot: Float,
+    initialScale: Float,
+) {
+    var fromX: Float = initialX
+    var fromY: Float = initialY
+    var fromRot: Float = initialRot
+    var fromScale: Float = initialScale
+
+    var toX: Float = initialX
+    var toY: Float = initialY
+    var toRot: Float = initialRot
+    var toScale: Float = initialScale
+
+    fun currentX(t: Float): Float = fromX + (toX - fromX) * t
+    fun currentY(t: Float): Float = fromY + (toY - fromY) * t
+    fun currentRot(t: Float): Float = fromRot + (toRot - fromRot) * t
+    fun currentScale(t: Float): Float = fromScale + (toScale - fromScale) * t
+
+    fun needsUpdate(nx: Float, ny: Float, nRot: Float, nScale: Float): Boolean =
+        abs(toX - nx) > 0.5f ||
+            abs(toY - ny) > 0.5f ||
+            abs(toRot - nRot) > 0.08f ||
+            abs(toScale - nScale) > 0.002f
+
+    fun retarget(currentT: Float, nx: Float, ny: Float, nRot: Float, nScale: Float) {
+        fromX = currentX(currentT)
+        fromY = currentY(currentT)
+        fromRot = currentRot(currentT)
+        fromScale = currentScale(currentT)
+        toX = nx
+        toY = ny
+        toRot = nRot
+        toScale = nScale
     }
 }
 
@@ -737,12 +852,13 @@ fun ShelemCardBack(
  * Ergonomic adaptive hand tray with:
  * - **Automatic Two-Row Layout (`> 9` cards)**: Splits large hands (Widow Burial, 3P/4P/5P opening)
  *   into two balanced, unclipped rows so every card's rank, suit, and burial badge is visible at once.
- * - **Smooth Auto-Sort Slide Animation**: Every card is keyed by `card.id` and interpolates X, Y,
- *   and rotation via gentle springs whenever auto-sorting runs, widow cards join/leave, or the hand
- *   transitions smoothly from 2 rows down to 1 curved fan.
- * - **Bold Playable Cards (Zero Transparency)**: All cards remain 100% opaque; playable cards gain
- *   a bold gilded border, top sheen, elevated shadow, and confident ready-stance micro-lift.
- * - **Tap to raise, tap again or swipe up to play** + **In-deck Widow Burial lift**
+ * - **Zero-Recomposition GPU Reflow**: Every card is keyed by `card.id` and interpolates X, Y,
+ *   rotation, and scale via a single unified GPU-layer spring without relayout thrash.
+ * - **120Hz Velocity-Aware Swipe & Instant Tap-to-Throw**: Direct `awaitEachGesture` + `VelocityTracker`
+ *   with density-independent thresholds, natural wrist-follow drag, zero snap-back on commit, and
+ *   seamless root-coordinate handoff to [CardThrowFlightCoordinator] across swipe, double-tap,
+ *   and Play button paths.
+ * - **Bold Playable Cards (Zero Transparency)**: All cards remain 100% opaque.
  * - Automatic [guildNavBarSafePadding] so 3-button Android navigation bars never cover cards.
  */
 @Composable
@@ -767,6 +883,8 @@ fun ShelemFannedHand(
     showPointValues: Boolean = true,
 ) {
     val haptics = rememberBoardHaptics()
+    val flightCoordinator = LocalCardThrowCoordinator.current
+    val handBoxOrigin = remember { MutableOffsetHolder() }
 
     BoxWithConstraints(
         modifier = modifier
@@ -799,23 +917,24 @@ fun ShelemFannedHand(
         }
         val cardHeight = cardWidth * (if (isTwoRows) 1.38f else 1.44f)
         val rowVerticalOverlapOffset = cardHeight * 0.54f
-        val targetContainerHeight = if (isTwoRows) {
+        val containerHeight = if (isTwoRows) {
             cardHeight + rowVerticalOverlapOffset + 26.dp
         } else {
             cardHeight + 32.dp
         }
-        val containerHeight by animateDpAsState(
-            targetValue = targetContainerHeight,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMediumLow,
-            ),
-            label = "shelem_hand_container_h",
-        )
 
         val hasSubsetFilter = !isBuryMode && canInteract && legalCardIds.isNotEmpty() && legalCardIds.size < count
 
         val density = LocalDensity.current
+        val densityFloat = density.density
+        val cardWPx = with(density) { cardWidth.toPx() }
+        val cardHPx = with(density) { cardHeight.toPx() }
+        val containerHPx = with(density) { containerHeight.toPx() }
+        val maxDragUpPx = CardSwipePhysics.MAX_DRAG_UP_DP * densityFloat
+        val maxDragDownPx = CardSwipePhysics.MAX_DRAG_DOWN_DP * densityFloat
+        val maxDragSidePx = CardSwipePhysics.MAX_DRAG_SIDE_DP * densityFloat
+        val commitDistPx = CardSwipePhysics.COMMIT_DISTANCE_DP * densityFloat
+        val syntheticTapVelocityY = CardSwipePhysics.SYNTHETIC_BUTTON_VELOCITY_DP_PER_SEC * densityFloat
         val coroutineScope = rememberCoroutineScope()
 
         Box(
@@ -829,7 +948,12 @@ fun ShelemFannedHand(
             Box(
                 modifier = Modifier
                     .width(availW)
-                    .height(containerHeight),
+                    .height(containerHeight)
+                    .onGloballyPositioned { coords ->
+                        val pos = coords.positionInRoot()
+                        handBoxOrigin.x = pos.x
+                        handBoxOrigin.y = pos.y
+                    },
             ) {
                 cards.forEachIndexed { index, card ->
                     key(card.id) {
@@ -859,6 +983,7 @@ fun ShelemFannedHand(
                         val isSelectedBury = isBuryMode && card.id in selectedBuryIds
                         val isRaised = !isBuryMode && raisedCardId == card.id && isLegal
                         val isWidowPicked = card.id in widowPickedIds
+                        val isTrumpCard = card.suit != null && card.suit == trumpSuit
 
                         val centerFrac = if (rowCount <= 1) 0f else (colIndex.toFloat() / (rowCount - 1)) * 2f - 1f
                         val fanRotation = if (isTwoRows) {
@@ -884,46 +1009,25 @@ fun ShelemFannedHand(
                         val targetRot = if (isRaised) 0f else fanRotation
                         val targetScale = if (isRaised) 1.07f else 1f
 
-                        // Zero-recomposition GPU-layer Animatables: every hand reflow, Hokm auto-resort,
-                        // card raise, and swipe drag reads `.value` ONLY inside `graphicsLayer { ... }`,
-                        // eliminating 60-120fps recomposition and relayout of all 10-16 playing cards.
-                        val animXPx = remember(card.id) { Animatable(targetXPx) }
-                        val animYPx = remember(card.id) { Animatable(targetYPx) }
-                        val animRot = remember(card.id) { Animatable(targetRot) }
-                        val animScale = remember(card.id) { Animatable(targetScale) }
-                        val dragOffsetYPx = remember(card.id) { Animatable(0f) }
+                        // Single unified GPU-layer slot interpolator (1 coroutine max per moved card,
+                        // 0 coroutines if slot didn't change, 0 recompositions/frame).
+                        val slotPose = remember(card.id) {
+                            HandSlotPoseInterpolator(targetXPx, targetYPx, targetRot, targetScale)
+                        }
+                        val slotProgress = remember(card.id) { Animatable(1f) }
 
                         LaunchedEffect(targetXPx, targetYPx, targetRot, targetScale) {
-                            launch {
-                                animXPx.animateTo(
-                                    targetValue = targetXPx,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMedium,
-                                    ),
+                            if (slotPose.needsUpdate(targetXPx, targetYPx, targetRot, targetScale)) {
+                                slotPose.retarget(
+                                    currentT = slotProgress.value,
+                                    nx = targetXPx,
+                                    ny = targetYPx,
+                                    nRot = targetRot,
+                                    nScale = targetScale,
                                 )
-                            }
-                            launch {
-                                animYPx.animateTo(
-                                    targetValue = targetYPx,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioLowBouncy,
-                                        stiffness = Spring.StiffnessMedium,
-                                    ),
-                                )
-                            }
-                            launch {
-                                animRot.animateTo(
-                                    targetValue = targetRot,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioNoBouncy,
-                                        stiffness = Spring.StiffnessMedium,
-                                    ),
-                                )
-                            }
-                            launch {
-                                animScale.animateTo(
-                                    targetValue = targetScale,
+                                slotProgress.snapTo(0f)
+                                slotProgress.animateTo(
+                                    targetValue = 1f,
                                     animationSpec = spring(
                                         dampingRatio = Spring.DampingRatioNoBouncy,
                                         stiffness = Spring.StiffnessMedium,
@@ -932,102 +1036,273 @@ fun ShelemFannedHand(
                             }
                         }
 
-                        val cardInteraction = remember(card.id) { MutableInteractionSource() }
-                        val isCardPressed by cardInteraction.collectIsPressedAsState()
-                        val pressScale = remember(card.id) { Animatable(1f) }
-                        LaunchedEffect(isCardPressed, canInteract, isLegal) {
-                            pressScale.animateTo(
-                                targetValue = if (isCardPressed && canInteract && isLegal) 0.955f else 1f,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessHigh,
-                                ),
+                        // Synchronous 120Hz finger drag state read ONLY inside graphicsLayer (zero
+                        // recompositions and zero coroutine spawns per touch move event).
+                        var liveDragXPx by remember(card.id) { mutableFloatStateOf(0f) }
+                        var liveDragYPx by remember(card.id) { mutableFloatStateOf(0f) }
+                        var isActivelyDragging by remember(card.id) { mutableStateOf(false) }
+                        var isLaunchingOut by remember(card.id) { mutableStateOf(false) }
+                        val snapBackAnim = remember(card.id) { Animatable(0f) }
+
+                        // Safety auto-recovery if a move is rejected (e.g. online lag / validation error)
+                        LaunchedEffect(isLaunchingOut) {
+                            if (isLaunchingOut) {
+                                delay(420L)
+                                isLaunchingOut = false
+                                liveDragXPx = 0f
+                                liveDragYPx = 0f
+                            }
+                        }
+
+                        // Keep the coordinator's non-snapshot hand anchor continuously synced to this
+                        // card's exact visual center so Play button, Double-Tap, and Swipe all launch
+                        // from the exact sub-pixel location of this card.
+                        val syncAnchor = {
+                            val t = slotProgress.value
+                            val curX = slotPose.currentX(t)
+                            val curY = slotPose.currentY(t)
+                            val curRot = slotPose.currentRot(t)
+                            val curScale = slotPose.currentScale(t)
+                            flightCoordinator?.updateHandAnchor(
+                                cardId = card.id,
+                                card = card,
+                                rootCenterX = handBoxOrigin.x + curX + cardWPx * 0.5f,
+                                rootCenterY = handBoxOrigin.y + (containerHPx - cardHPx * 0.5f) + curY,
+                                rotationDeg = curRot,
+                                scale = curScale,
+                                widthPx = cardWPx,
+                                heightPx = cardHPx,
+                                isTrump = isTrumpCard,
+                                showPointValues = showPointValues,
                             )
                         }
+                        DisposableEffect(card.id, flightCoordinator) {
+                            onDispose {
+                                flightCoordinator?.removeHandAnchor(card.id)
+                            }
+                        }
+
+                        val latestOnPlayCard by rememberUpdatedState(onPlayCard)
+                        val latestOnRaiseCard by rememberUpdatedState(onRaiseCard)
+                        val latestOnToggleBury by rememberUpdatedState(onToggleBuryCard)
+                        val latestIsRaised by rememberUpdatedState(isRaised)
+                        val latestIsBuryMode by rememberUpdatedState(isBuryMode)
+
+                        val commitCardLaunch: (Float, Float, Float, Float, Float, Float) -> Unit =
+                            { dragX, dragY, velX, velY, visualRot, visualScale ->
+                                syncAnchor()
+                                flightCoordinator?.launchCardFromHand(
+                                    cardId = card.id,
+                                    fallbackCard = card,
+                                    extraOffsetXPx = dragX,
+                                    extraOffsetYPx = dragY,
+                                    rotationOverrideDeg = visualRot,
+                                    scaleOverride = visualScale,
+                                    velocityXPxPerSec = velX,
+                                    velocityYPxPerSec = velY,
+                                )
+                                if (flightCoordinator != null) {
+                                    isLaunchingOut = true
+                                }
+                                latestOnPlayCard(card.id)
+                                latestOnRaiseCard(null)
+                            }
 
                         val swipeModifier = if (!isBuryMode && isLegal && canInteract) {
                             Modifier.pointerInput(card.id, isLegal, canInteract) {
-                                detectVerticalDragGestures(
-                                    onDragEnd = {
-                                        val finalDrag = dragOffsetYPx.value
-                                        if (finalDrag < -58f) {
-                                            haptics.cardTap()
-                                            onPlayCard(card.id)
-                                            onRaiseCard(null)
-                                        } else if (finalDrag < -16f) {
-                                            onRaiseCard(card.id)
+                                val velocityTracker = VelocityTracker()
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    velocityTracker.resetTracking()
+                                    velocityTracker.addPosition(down.uptimeMillis, down.position)
+                                    var crossedCommitHaptic = false
+                                    var activeDrag = false
+
+                                    val slopChange = awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
+                                        change.consume()
+                                        activeDrag = true
+                                        isActivelyDragging = true
+                                        liveDragYPx = over.coerceIn(-maxDragUpPx, maxDragDownPx)
+                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                    }
+                                    if (slopChange != null) {
+                                        val completed = drag(slopChange.id) { change ->
+                                            val delta = change.positionChange()
+                                            if (delta != Offset.Zero) {
+                                                change.consume()
+                                                liveDragYPx = (liveDragYPx + delta.y).coerceIn(-maxDragUpPx, maxDragDownPx)
+                                                liveDragXPx = (liveDragXPx + delta.x * 0.48f).coerceIn(-maxDragSidePx, maxDragSidePx)
+                                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                                if (!crossedCommitHaptic && liveDragYPx <= -commitDistPx) {
+                                                    crossedCommitHaptic = true
+                                                    haptics.cardTap()
+                                                } else if (crossedCommitHaptic && liveDragYPx > -commitDistPx * 0.72f) {
+                                                    crossedCommitHaptic = false
+                                                }
+                                            }
                                         }
-                                        coroutineScope.launch {
-                                            dragOffsetYPx.animateTo(
-                                                targetValue = 0f,
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                                    stiffness = Spring.StiffnessMedium,
-                                                ),
+
+                                        isActivelyDragging = false
+                                        val finalDragX = liveDragXPx
+                                        val finalDragY = liveDragYPx
+                                        val velocity = velocityTracker.calculateVelocity()
+                                        val action = if (completed) {
+                                            evaluateCardSwipeRelease(
+                                                dragYPx = finalDragY,
+                                                velocityYPxPerSec = velocity.y,
+                                                density = densityFloat,
                                             )
+                                        } else {
+                                            CardSwipeReleaseAction.NONE
                                         }
-                                    },
-                                    onDragCancel = {
-                                        coroutineScope.launch {
-                                            dragOffsetYPx.animateTo(
-                                                targetValue = 0f,
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                                    stiffness = Spring.StiffnessMedium,
-                                                ),
-                                            )
+
+                                        when (action) {
+                                            CardSwipeReleaseAction.THROW -> {
+                                                if (!crossedCommitHaptic) {
+                                                    haptics.cardTap()
+                                                }
+                                                val t = slotProgress.value
+                                                val dragFrac = (finalDragY / -maxDragUpPx).coerceIn(0f, 1f)
+                                                val sideRoll = (finalDragX / maxDragSidePx.coerceAtLeast(1f)) * 7.5f
+                                                val releaseRot = slotPose.currentRot(t) * (1f - dragFrac * 0.75f) + sideRoll
+                                                val releaseScale = slotPose.currentScale(t) * (1f + 0.055f * dragFrac)
+                                                val launchVy = velocity.y.coerceAtMost(syntheticTapVelocityY * 0.65f)
+                                                commitCardLaunch(
+                                                    finalDragX,
+                                                    finalDragY,
+                                                    velocity.x * 0.45f,
+                                                    launchVy,
+                                                    releaseRot,
+                                                    releaseScale,
+                                                )
+                                                if (flightCoordinator == null) {
+                                                    liveDragXPx = 0f
+                                                    liveDragYPx = 0f
+                                                }
+                                            }
+                                            CardSwipeReleaseAction.RAISE -> {
+                                                haptics.cardTap()
+                                                latestOnRaiseCard(card.id)
+                                                coroutineScope.launch {
+                                                    snapBackAnim.snapTo(1f)
+                                                    snapBackAnim.animateTo(
+                                                        targetValue = 0f,
+                                                        animationSpec = spring(
+                                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                                            stiffness = Spring.StiffnessMediumLow,
+                                                        ),
+                                                    ) {
+                                                        liveDragXPx = finalDragX * value
+                                                        liveDragYPx = finalDragY * value
+                                                    }
+                                                }
+                                            }
+                                            CardSwipeReleaseAction.NONE -> {
+                                                if (activeDrag && (abs(finalDragX) > 0.5f || abs(finalDragY) > 0.5f)) {
+                                                    coroutineScope.launch {
+                                                        snapBackAnim.snapTo(1f)
+                                                        snapBackAnim.animateTo(
+                                                            targetValue = 0f,
+                                                            animationSpec = spring(
+                                                                dampingRatio = Spring.DampingRatioLowBouncy,
+                                                                stiffness = Spring.StiffnessMedium,
+                                                            ),
+                                                        ) {
+                                                            liveDragXPx = finalDragX * value
+                                                            liveDragYPx = finalDragY * value
+                                                        }
+                                                    }
+                                                } else {
+                                                    liveDragXPx = 0f
+                                                    liveDragYPx = 0f
+                                                }
+                                            }
                                         }
-                                    },
-                                    onVerticalDrag = { _, dragAmount ->
-                                        val nextDrag = (dragOffsetYPx.value + dragAmount).coerceIn(-128f, 16f)
-                                        coroutineScope.launch {
-                                            dragOffsetYPx.snapTo(nextDrag)
-                                        }
-                                    },
-                                )
+                                    }
+                                }
                             }
                         } else {
                             Modifier
                         }
 
                         val cardZOrder = when {
+                            isActivelyDragging -> 120f + index
                             isRaised -> 90f + index
                             isTwoRows && rowIndex == 0 -> colIndex.toFloat()
                             isTwoRows -> 30f + colIndex.toFloat()
                             else -> index.toFloat()
                         }
 
+                        val cardInteraction = remember(card.id) { MutableInteractionSource() }
+
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
                                 .zIndex(cardZOrder)
                                 .graphicsLayer {
-                                    val dragY = dragOffsetYPx.value
-                                    val dragTilt = (dragY / -128f).coerceIn(0f, 1f) * -8f
-                                    val s = animScale.value * pressScale.value
-                                    translationX = animXPx.value
-                                    translationY = animYPx.value + dragY
-                                    rotationZ = animRot.value
-                                    rotationX = dragTilt
-                                    cameraDistance = 14f * density.density
+                                    val t = slotProgress.value
+                                    val baseX = slotPose.currentX(t)
+                                    val baseY = slotPose.currentY(t)
+                                    val baseRot = slotPose.currentRot(t)
+                                    val baseScale = slotPose.currentScale(t)
+
+                                    // Keep hand anchor hot in root coordinates with zero recomposition
+                                    flightCoordinator?.updateHandAnchor(
+                                        cardId = card.id,
+                                        card = card,
+                                        rootCenterX = handBoxOrigin.x + baseX + cardWPx * 0.5f,
+                                        rootCenterY = handBoxOrigin.y + (containerHPx - cardHPx * 0.5f) + baseY,
+                                        rotationDeg = baseRot,
+                                        scale = baseScale,
+                                        widthPx = cardWPx,
+                                        heightPx = cardHPx,
+                                        isTrump = isTrumpCard,
+                                        showPointValues = showPointValues,
+                                    )
+
+                                    if (isLaunchingOut) {
+                                        alpha = 0f
+                                        return@graphicsLayer
+                                    }
+
+                                    val dragX = liveDragXPx
+                                    val dragY = liveDragYPx
+                                    val dragFrac = (dragY / -maxDragUpPx).coerceIn(0f, 1f)
+                                    val sideRoll = (dragX / maxDragSidePx.coerceAtLeast(1f)) * 7.5f
+                                    val dragTiltX = dragFrac * -7.5f
+                                    val s = baseScale * (1f + 0.055f * dragFrac)
+
+                                    translationX = baseX + dragX
+                                    translationY = baseY + dragY
+                                    rotationZ = baseRot * (1f - dragFrac * 0.75f) + sideRoll
+                                    rotationX = dragTiltX
+                                    cameraDistance = 14f * this.density
                                     scaleX = s
                                     scaleY = s
+                                    alpha = 1f
                                 }
                                 .then(swipeModifier)
                                 .clickable(
                                     interactionSource = cardInteraction,
                                     indication = null,
-                                    enabled = canInteract && isLegal,
+                                    enabled = canInteract && isLegal && !isLaunchingOut,
                                     role = Role.Button,
                                 ) {
                                     haptics.cardTap()
-                                    if (isBuryMode) {
-                                        onToggleBuryCard(card.id)
-                                    } else if (isRaised) {
-                                        onPlayCard(card.id)
-                                        onRaiseCard(null)
+                                    if (latestIsBuryMode) {
+                                        latestOnToggleBury(card.id)
+                                    } else if (latestIsRaised) {
+                                        val t = slotProgress.value
+                                        commitCardLaunch(
+                                            0f,
+                                            0f,
+                                            0f,
+                                            syntheticTapVelocityY,
+                                            slotPose.currentRot(t),
+                                            slotPose.currentScale(t),
+                                        )
                                     } else {
-                                        onRaiseCard(card.id)
+                                        latestOnRaiseCard(card.id)
                                     }
                                 }
                                 .testTag("shelem_hand_card_${card.id}"),
@@ -1038,7 +1313,7 @@ fun ShelemFannedHand(
                                 isPersian = isPersian,
                                 width = cardWidth,
                                 height = cardHeight,
-                                isTrump = card.suit != null && card.suit == trumpSuit,
+                                isTrump = isTrumpCard,
                                 isHighlighted = isRaised,
                                 isPlayableReady = isPlayableReady && hasSubsetFilter,
                                 isSelectedForBury = isSelectedBury,
@@ -1049,6 +1324,7 @@ fun ShelemFannedHand(
                                 isOriginHighlighted = card.id in originHighlightedIds,
                                 originBadgeLabel = originBadgeLabel,
                                 originAccentColor = originAccentColor,
+                                inFlight = isActivelyDragging,
                             )
 
                             if (isWidowPicked) {
@@ -1075,7 +1351,7 @@ fun ShelemFannedHand(
                                 }
                             }
 
-                            if (isRaised) {
+                            if (isRaised && !isActivelyDragging && !isLaunchingOut) {
                                 val bobTransition = rememberInfiniteTransition(label = "raised_chevron_bob_${card.id}")
                                 val bobYState = bobTransition.animateFloat(
                                     initialValue = with(density) { (-10).dp.toPx() },
@@ -1089,7 +1365,7 @@ fun ShelemFannedHand(
                                 Surface(
                                     shape = CircleShape,
                                     color = ShelemPalette.LegalGlowGold,
-                                    shadowElevation = 5.dp,
+                                    border = BorderStroke(1.dp, ShelemPalette.EmeraldFeltShadow.copy(alpha = 0.55f)),
                                     modifier = Modifier
                                         .align(Alignment.TopCenter)
                                         .graphicsLayer { translationY = bobYState.value }

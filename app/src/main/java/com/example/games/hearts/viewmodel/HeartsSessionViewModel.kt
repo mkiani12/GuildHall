@@ -979,37 +979,57 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { it.copy(savedLocalMatch = null) }
     }
 
+    private var localPersistJob: kotlinx.coroutines.Job? = null
+
     private fun syncLocalPersistence(state: HeartsMatchState, immediate: Boolean = false) {
         if (state.mode != HeartsPlayMode.PASS_AND_PLAY) return
         if (state.phase == HeartsPhase.MATCH_OVER) {
+            localPersistJob?.cancel()
+            localPersistJob = null
             matchStore.clearLocalMatch(GameCatalog.HEARTS_ID)
             _uiState.update { it.copy(savedLocalMatch = null) }
             return
         }
-        val leader = state.standingsOrder().firstOrNull()
-        val summary = SavedLocalMatchSummary(
-            gameId = GameCatalog.HEARTS_ID,
-            sessionId = state.sessionId,
-            playMode = state.mode.name,
-            viewingPlayerId = state.playerAt(_uiState.value.viewingSeat)?.id,
-            playerNames = state.players.map { it.name },
-            playerCount = state.seatCount,
-            progressEn = "Hand ${state.roundNumber} (${state.seatCount}P) · Lead: ${leader?.name ?: "-"} (${leader?.totalScore ?: 0}/${state.rules.targetScore})",
-            progressFa = "دست ${state.roundNumber} (${state.seatCount} نفر) · پیشتاز: ${leader?.name ?: "-"} (${leader?.totalScore ?: 0}/${state.rules.targetScore})",
-            savedAtEpochMs = System.currentTimeMillis(),
-        )
-        val record = SavedLocalMatchRecord(
-            summary = summary,
-            stateJson = HeartsStateCodec.encodeState(state),
-        )
-        if (immediate) {
-            runCatching { matchStore.saveLocalMatch(record) }
-        } else {
-            viewModelScope.launch(Dispatchers.IO) {
-                runCatching { matchStore.saveLocalMatch(record) }
-            }
+        val viewingPlayerId = state.playerAt(_uiState.value.viewingSeat)?.id
+        fun buildHeartsSummary(): SavedLocalMatchSummary {
+            val leader = state.standingsOrder().firstOrNull()
+            return SavedLocalMatchSummary(
+                gameId = GameCatalog.HEARTS_ID,
+                sessionId = state.sessionId,
+                playMode = state.mode.name,
+                viewingPlayerId = viewingPlayerId,
+                playerNames = state.players.map { it.name },
+                playerCount = state.seatCount,
+                progressEn = "Hand ${state.roundNumber} (${state.seatCount}P) · Lead: ${leader?.name ?: "-"} (${leader?.totalScore ?: 0}/${state.rules.targetScore})",
+                progressFa = "دست ${state.roundNumber} (${state.seatCount} نفر) · پیشتاز: ${leader?.name ?: "-"} (${leader?.totalScore ?: 0}/${state.rules.targetScore})",
+                savedAtEpochMs = System.currentTimeMillis(),
+            )
         }
-        _uiState.update { it.copy(savedLocalMatch = summary) }
+        if (immediate) {
+            localPersistJob?.cancel()
+            val summary = buildHeartsSummary()
+            val record = SavedLocalMatchRecord(
+                summary = summary,
+                stateJson = HeartsStateCodec.encodeState(state),
+            )
+            runCatching { matchStore.saveLocalMatch(record) }
+            _uiState.update { it.copy(savedLocalMatch = summary) }
+            return
+        }
+        val needsInitialSummary = _uiState.value.savedLocalMatch?.sessionId != state.sessionId
+        val initialSummary = if (needsInitialSummary) buildHeartsSummary() else null
+        if (initialSummary != null) {
+            _uiState.update { it.copy(savedLocalMatch = initialSummary) }
+        }
+        localPersistJob?.cancel()
+        localPersistJob = viewModelScope.launch(Dispatchers.IO) {
+            val summary = initialSummary ?: buildHeartsSummary()
+            val record = SavedLocalMatchRecord(
+                summary = summary,
+                stateJson = HeartsStateCodec.encodeState(state),
+            )
+            runCatching { matchStore.saveLocalMatch(record) }
+        }
     }
 
     // ------------------------------------------------------------------

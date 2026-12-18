@@ -53,12 +53,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -73,6 +77,8 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -105,7 +111,10 @@ import com.example.games.shelem.ui.components.CARD_THROW_DURATION_MS
 import com.example.games.shelem.ui.components.CompactEdgeSeatPoint
 import com.example.games.shelem.ui.components.CompactEdgeTableGeometry
 import com.example.games.shelem.ui.components.HumanCardSweepEasing
-import com.example.games.shelem.ui.components.HumanCardThrowEasing
+import com.example.games.shelem.ui.components.LocalCardThrowCoordinator
+import com.example.games.shelem.ui.components.MutableCardFlightPose
+import com.example.games.shelem.ui.components.MutableOffsetHolder
+import com.example.games.shelem.ui.components.PhysicalCardThrowEasing
 import com.example.games.shelem.ui.components.PlacedOpponentEdgeFan
 import com.example.games.shelem.ui.components.ShelemCardBack
 import com.example.games.shelem.ui.components.ShelemPlayingCard
@@ -113,7 +122,7 @@ import com.example.games.shelem.ui.components.TRICK_SWEEP_DURATION_MS
 import com.example.games.shelem.ui.components.TRICK_SWEEP_STAGGER_MS
 import com.example.games.shelem.ui.components.computeCompactEdgeTableGeometry
 import com.example.games.shelem.ui.components.computeCurvedSweepPose
-import com.example.games.shelem.ui.components.computeCurvedTossPose
+import com.example.games.shelem.ui.components.evaluatePhysicalCardThrowPose
 import com.example.games.shelem.ui.theme.ShelemDeckSkin
 import kotlinx.coroutines.delay
 import kotlin.math.PI
@@ -198,16 +207,20 @@ fun HeartsScoreRibbon(
         animationSpec = tween(280),
         label = "hearts_ribbon_border",
     )
-    val brokenPulse = rememberInfiniteTransition(label = "hearts_broken_heartbeat")
-    val brokenHeartScale by brokenPulse.animateFloat(
-        initialValue = 1f,
-        targetValue = if (broken) 1.14f else 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(720, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "hearts_broken_icon_scale",
-    )
+    val brokenHeartScaleState = if (broken) {
+        val brokenPulse = rememberInfiniteTransition(label = "hearts_broken_heartbeat")
+        brokenPulse.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.14f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(720, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "hearts_broken_icon_scale",
+        )
+    } else {
+        null
+    }
 
     Surface(
         onClick = onOpenScoreboard,
@@ -289,8 +302,9 @@ fun HeartsScoreRibbon(
                                 modifier = Modifier
                                     .size(14.dp)
                                     .graphicsLayer {
-                                        scaleX = brokenHeartScale
-                                        scaleY = brokenHeartScale
+                                        val s = brokenHeartScaleState?.value ?: 1f
+                                        scaleX = s
+                                        scaleY = s
                                     },
                             )
                             Text(
@@ -570,9 +584,16 @@ fun HeartsRoundTableStage(
     onDismissDramaticCue: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val stageRootOrigin = remember { MutableOffsetHolder() }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                val pos = coords.positionInRoot()
+                stageRootOrigin.x = pos.x
+                stageRootOrigin.y = pos.y
+            }
             .testTag("hearts_round_table_stage"),
     ) {
         val density = LocalDensity.current
@@ -827,6 +848,7 @@ fun HeartsRoundTableStage(
                         playOrder = playOrder,
                         seatPoint = seatPoint,
                         winnerPoint = winnerPoint,
+                        stageRootOrigin = stageRootOrigin,
                         centerX = geometry.cx,
                         centerY = geometry.cy,
                         sweepActive = trickSweepActive && heldCompletedTrick != null,
@@ -852,7 +874,7 @@ fun HeartsRoundTableStage(
             val requiredPass = state.passCardCount
             val submittedCount = state.players.count { it.hasSubmittedPassFor(requiredPass) }
             val readyPulse = rememberInfiniteTransition(label = "hearts_pass_badge_pulse")
-            val arrowScale by readyPulse.animateFloat(
+            val arrowScaleState = readyPulse.animateFloat(
                 initialValue = 0.94f,
                 targetValue = 1.08f,
                 animationSpec = infiniteRepeatable(
@@ -885,8 +907,9 @@ fun HeartsRoundTableStage(
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
                             color = HeartsPalette.PassSelectGold,
                             modifier = Modifier.graphicsLayer {
-                                scaleX = arrowScale
-                                scaleY = arrowScale
+                                val s = arrowScaleState.value
+                                scaleX = s
+                                scaleY = s
                             },
                         )
                         Text(
@@ -1371,6 +1394,7 @@ private fun HeartsThrownTrickCard(
     playOrder: Int,
     seatPoint: CompactEdgeSeatPoint,
     winnerPoint: CompactEdgeSeatPoint?,
+    stageRootOrigin: MutableOffsetHolder,
     centerX: Float,
     centerY: Float,
     sweepActive: Boolean,
@@ -1388,14 +1412,45 @@ private fun HeartsThrownTrickCard(
     compact: Boolean,
     voidPlaqueTag: String = "hearts_void_plaque",
 ) {
-    val throwProgress = remember { Animatable(0f) }
-    val sweepProgress = remember { Animatable(0f) }
+    val coordinator = LocalCardThrowCoordinator.current
+    val boundFlight = remember(play.card.id) {
+        coordinator?.bindTableTarget(
+            cardId = play.card.id,
+            landRootX = stageRootOrigin.x + seatPoint.cardLandingX,
+            landRootY = stageRootOrigin.y + seatPoint.cardLandingY,
+            finalAngleDeg = seatPoint.cardAngleDeg,
+            cardW = cardW,
+            cardH = cardH,
+            cardWPx = cardWPx,
+            compact = compact,
+            isWinner = isWinnerCard,
+        )
+    }
+    SideEffect {
+        if (boundFlight != null && boundFlight.isOverlayActive) {
+            coordinator?.updateBoundTarget(
+                flight = boundFlight,
+                landRootX = stageRootOrigin.x + seatPoint.cardLandingX,
+                landRootY = stageRootOrigin.y + seatPoint.cardLandingY,
+                finalAngleDeg = seatPoint.cardAngleDeg,
+                isWinner = isWinnerCard,
+            )
+        }
+    }
+
+    val throwProgress = remember(play.card.id) { Animatable(if (boundFlight != null) 1f else 0f) }
+    val sweepProgress = remember(play.card.id) { Animatable(0f) }
+    var isLocalThrowInFlight by remember(play.card.id) { mutableStateOf(boundFlight == null) }
+    val poseScratch = remember(play.card.id) { MutableCardFlightPose() }
 
     LaunchedEffect(play.card.id) {
-        throwProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = CARD_THROW_DURATION_MS, easing = HumanCardThrowEasing),
-        )
+        if (boundFlight == null) {
+            throwProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = CARD_THROW_DURATION_MS, easing = PhysicalCardThrowEasing),
+            )
+            isLocalThrowInFlight = false
+        }
     }
 
     LaunchedEffect(sweepActive) {
@@ -1419,7 +1474,13 @@ private fun HeartsThrownTrickCard(
         modifier = Modifier
             .zIndex(zOrder)
             .graphicsLayer {
-                val tossPose = computeCurvedTossPose(
+                if (boundFlight != null && boundFlight.isOverlayActive) {
+                    translationX = seatPoint.cardLandingX - halfW
+                    translationY = seatPoint.cardLandingY - halfH
+                    alpha = 0f
+                    return@graphicsLayer
+                }
+                evaluatePhysicalCardThrowPose(
                     startX = seatPoint.handAnchorX,
                     startY = seatPoint.handAnchorY,
                     landX = seatPoint.cardLandingX,
@@ -1428,31 +1489,38 @@ private fun HeartsThrownTrickCard(
                     finalAngleDeg = seatPoint.cardAngleDeg,
                     spinSign = spinSign,
                     isWinnerHighlight = winnerHighlight,
+                    out = poseScratch,
                 )
                 val sp = sweepProgress.value
-                val pose = if (sp > 0.001f) {
-                    computeCurvedSweepPose(
-                        fromX = tossPose.x,
-                        fromY = tossPose.y,
+                if (sp > 0.001f) {
+                    val swept = computeCurvedSweepPose(
+                        fromX = poseScratch.x,
+                        fromY = poseScratch.y,
                         targetX = if (sweepToCenter) centerX else (winnerPoint?.handAnchorX ?: seatPoint.cardLandingX),
                         targetY = if (sweepToCenter) centerY else (winnerPoint?.handAnchorY ?: seatPoint.cardLandingY),
                         centerX = centerX,
                         centerY = centerY,
                         sweepProgress = sp,
-                        baseAngleDeg = tossPose.rotationDeg,
-                        baseScale = tossPose.scale,
+                        baseAngleDeg = poseScratch.rotationDeg,
+                        baseScale = poseScratch.scale,
                     )
+                    translationX = swept.x - halfW
+                    translationY = swept.y - halfH
+                    rotationZ = swept.rotationDeg
+                    rotationX = swept.rotationXDeg
+                    scaleX = swept.scale
+                    scaleY = swept.scale
+                    alpha = swept.alpha
                 } else {
-                    tossPose
+                    translationX = poseScratch.x - halfW
+                    translationY = poseScratch.y - halfH
+                    rotationZ = poseScratch.rotationDeg
+                    rotationX = poseScratch.rotationXDeg
+                    scaleX = poseScratch.scale
+                    scaleY = poseScratch.scale
+                    alpha = poseScratch.alpha
                 }
-                translationX = pose.x - halfW
-                translationY = pose.y - halfH
-                rotationZ = pose.rotationDeg
-                rotationX = pose.rotationXDeg
                 cameraDistance = 14f * density
-                scaleX = pose.scale
-                scaleY = pose.scale
-                alpha = pose.alpha
             }
             .testTag("hearts_trick_card_${play.seat}"),
     ) {
@@ -1466,6 +1534,7 @@ private fun HeartsThrownTrickCard(
                 isHighlighted = isWinnerCard,
                 compact = compact,
                 showPointValues = false,
+                inFlight = isLocalThrowInFlight || sweepActive,
             )
             if (isCancelled) {
                 HeartsCancelledCardOverlay(
@@ -1565,9 +1634,9 @@ private fun HeartsSeatMedallion(
 ) {
     val isPassReady = isPassingPhase && player.hasSubmittedPassFor(requiredPassCount)
     val shouldPulse = isActiveTurn && !isTrickWinner && !isPassReady
-    val pulseAlpha = if (shouldPulse) {
+    val pulseAlphaState = if (shouldPulse) {
         val pulseTransition = rememberInfiniteTransition(label = "hearts_seat_pulse_${player.seat}")
-        val animated by pulseTransition.animateFloat(
+        pulseTransition.animateFloat(
             initialValue = 0.55f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -1576,17 +1645,17 @@ private fun HeartsSeatMedallion(
             ),
             label = "hearts_seat_border_alpha_${player.seat}",
         )
-        animated
     } else {
-        1f
+        null
     }
 
     val borderColor = when {
         isTrickWinner -> ShelemPalette.LegalGlowGold
         isPassReady -> HeartsPalette.CleanHandEmerald
-        isActiveTurn -> HeartsPalette.PassSelectGold.copy(alpha = pulseAlpha)
+        isActiveTurn -> HeartsPalette.PassSelectGold
         else -> HeartsPalette.HudPillBorder.copy(alpha = 0.55f)
     }
+    val medallionCornerDp = if (ultraCompact) 9.dp else 12.dp
 
     val queenCount = player.effectiveQueenCount
     val jackCount = player.effectiveJackCount
@@ -1623,12 +1692,26 @@ private fun HeartsSeatMedallion(
     }
 
     Surface(
-        shape = RoundedCornerShape(if (ultraCompact) 9.dp else 12.dp),
+        shape = RoundedCornerShape(medallionCornerDp),
         color = if (isActiveTurn || isTrickWinner) HeartsPalette.SeatCardActive else HeartsPalette.SeatCardIdle,
-        border = BorderStroke(if (isActiveTurn || isTrickWinner || isPassReady) 1.5.dp else 0.9.dp, borderColor),
+        border = if (pulseAlphaState == null) {
+            BorderStroke(if (isActiveTurn || isTrickWinner || isPassReady) 1.5.dp else 0.9.dp, borderColor)
+        } else {
+            null
+        },
         shadowElevation = if (isActiveTurn || isTrickWinner) 6.dp else 2.dp,
         modifier = Modifier
             .fillMaxWidth()
+            .drawWithContent {
+                drawContent()
+                if (pulseAlphaState != null) {
+                    drawRoundRect(
+                        color = HeartsPalette.PassSelectGold.copy(alpha = pulseAlphaState.value),
+                        cornerRadius = CornerRadius(medallionCornerDp.toPx()),
+                        style = Stroke(width = 1.5.dp.toPx()),
+                    )
+                }
+            }
             .testTag("hearts_seat_plaque_${player.seat}"),
     ) {
         if (verticalSideLayout) {

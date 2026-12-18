@@ -70,6 +70,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +80,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -94,6 +96,8 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -1972,10 +1976,16 @@ fun ShelemRoundTableStage(
     val displayedTrick = heldCompletedTrick ?: state.currentTrick
     val plays = displayedTrick?.plays.orEmpty()
     val density = LocalDensity.current
+    val stageRootOrigin = remember { MutableOffsetHolder() }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                val pos = coords.positionInRoot()
+                stageRootOrigin.x = pos.x
+                stageRootOrigin.y = pos.y
+            }
             .testTag("shelem_round_table_stage"),
     ) {
         val stageW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
@@ -2183,6 +2193,7 @@ fun ShelemRoundTableStage(
                             playOrder = playIndex,
                             seatPoint = seatPoint,
                             winnerPoint = winnerPoint,
+                            stageRootOrigin = stageRootOrigin,
                             centerX = geometry.cx,
                             centerY = geometry.cy,
                             sweepActive = trickSweepActive && heldCompletedTrick != null,
@@ -2419,6 +2430,7 @@ private fun ThrownTrickCard(
     playOrder: Int,
     seatPoint: OvalSeatPoint,
     winnerPoint: OvalSeatPoint?,
+    stageRootOrigin: MutableOffsetHolder,
     centerX: Float,
     centerY: Float,
     sweepActive: Boolean,
@@ -2433,14 +2445,45 @@ private fun ThrownTrickCard(
     isPersian: Boolean,
     compact: Boolean,
 ) {
-    val throwProgress = remember { Animatable(0f) }
-    val sweepProgress = remember { Animatable(0f) }
+    val coordinator = LocalCardThrowCoordinator.current
+    val boundFlight = remember(play.card.id) {
+        coordinator?.bindTableTarget(
+            cardId = play.card.id,
+            landRootX = stageRootOrigin.x + seatPoint.cardLandingX,
+            landRootY = stageRootOrigin.y + seatPoint.cardLandingY,
+            finalAngleDeg = seatPoint.cardAngleDeg,
+            cardW = cardW,
+            cardH = cardH,
+            cardWPx = cardWPx,
+            compact = compact,
+            isWinner = isWinner,
+        )
+    }
+    SideEffect {
+        if (boundFlight != null && boundFlight.isOverlayActive) {
+            coordinator?.updateBoundTarget(
+                flight = boundFlight,
+                landRootX = stageRootOrigin.x + seatPoint.cardLandingX,
+                landRootY = stageRootOrigin.y + seatPoint.cardLandingY,
+                finalAngleDeg = seatPoint.cardAngleDeg,
+                isWinner = isWinner,
+            )
+        }
+    }
+
+    val throwProgress = remember(play.card.id) { Animatable(if (boundFlight != null) 1f else 0f) }
+    val sweepProgress = remember(play.card.id) { Animatable(0f) }
+    var isLocalThrowInFlight by remember(play.card.id) { mutableStateOf(boundFlight == null) }
+    val poseScratch = remember(play.card.id) { MutableCardFlightPose() }
 
     LaunchedEffect(play.card.id) {
-        throwProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = CARD_THROW_DURATION_MS, easing = HumanCardThrowEasing),
-        )
+        if (boundFlight == null) {
+            throwProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = CARD_THROW_DURATION_MS, easing = PhysicalCardThrowEasing),
+            )
+            isLocalThrowInFlight = false
+        }
     }
 
     LaunchedEffect(sweepActive) {
@@ -2464,7 +2507,13 @@ private fun ThrownTrickCard(
         modifier = Modifier
             .zIndex(zOrder)
             .graphicsLayer {
-                val tossPose = computeCurvedTossPose(
+                if (boundFlight != null && boundFlight.isOverlayActive) {
+                    translationX = seatPoint.cardLandingX - halfW
+                    translationY = seatPoint.cardLandingY - halfH
+                    alpha = 0f
+                    return@graphicsLayer
+                }
+                evaluatePhysicalCardThrowPose(
                     startX = seatPoint.seatCenterX,
                     startY = seatPoint.seatCenterY,
                     landX = seatPoint.cardLandingX,
@@ -2473,31 +2522,38 @@ private fun ThrownTrickCard(
                     finalAngleDeg = seatPoint.cardAngleDeg,
                     spinSign = spinSign,
                     isWinnerHighlight = winnerHighlight,
+                    out = poseScratch,
                 )
                 val sp = sweepProgress.value
-                val pose = if (sp > 0.001f) {
-                    computeCurvedSweepPose(
-                        fromX = tossPose.x,
-                        fromY = tossPose.y,
+                if (sp > 0.001f) {
+                    val swept = computeCurvedSweepPose(
+                        fromX = poseScratch.x,
+                        fromY = poseScratch.y,
                         targetX = winnerPoint?.seatCenterX ?: seatPoint.cardLandingX,
                         targetY = winnerPoint?.seatCenterY ?: seatPoint.cardLandingY,
                         centerX = centerX,
                         centerY = centerY,
                         sweepProgress = sp,
-                        baseAngleDeg = tossPose.rotationDeg,
-                        baseScale = tossPose.scale,
+                        baseAngleDeg = poseScratch.rotationDeg,
+                        baseScale = poseScratch.scale,
                     )
+                    translationX = swept.x - halfW
+                    translationY = swept.y - halfH
+                    scaleX = swept.scale
+                    scaleY = swept.scale
+                    rotationZ = swept.rotationDeg
+                    rotationX = swept.rotationXDeg
+                    alpha = swept.alpha
                 } else {
-                    tossPose
+                    translationX = poseScratch.x - halfW
+                    translationY = poseScratch.y - halfH
+                    scaleX = poseScratch.scale
+                    scaleY = poseScratch.scale
+                    rotationZ = poseScratch.rotationDeg
+                    rotationX = poseScratch.rotationXDeg
+                    alpha = poseScratch.alpha
                 }
-                translationX = pose.x - halfW
-                translationY = pose.y - halfH
-                scaleX = pose.scale
-                scaleY = pose.scale
-                rotationZ = pose.rotationDeg
-                rotationX = pose.rotationXDeg
                 cameraDistance = 14f * density
-                alpha = pose.alpha
             }
             .testTag("shelem_trick_card_seat_${play.seat}"),
     ) {
@@ -2510,6 +2566,7 @@ private fun ThrownTrickCard(
             isTrump = isTrump,
             isHighlighted = isWinner,
             compact = compact,
+            inFlight = isLocalThrowInFlight || sweepActive,
         )
     }
 }
@@ -2546,12 +2603,14 @@ fun ShelemDramaticAlertBanner(
     }
 
     val pulseTransition = rememberInfiniteTransition(label = "shelem_dramatic_pulse_${cue.id}")
-    val pulseBorder by pulseTransition.animateFloat(
+    val pulseBorderState = pulseTransition.animateFloat(
         initialValue = 0.65f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(420), RepeatMode.Reverse),
         label = "shelem_dramatic_pulse_border",
     )
+    val bannerAccentColor = if (isDouble) ShelemPalette.LegalGlowGold else ShelemPalette.DoubleNegWarn
+    val bannerStrokeDp = if (isDouble) 2.2.dp else 1.6.dp
 
     Box(
         modifier = modifier
@@ -2585,12 +2644,17 @@ fun ShelemDramaticAlertBanner(
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = if (isDouble) ShelemPalette.AlertDoubleBg else ShelemPalette.AlertBrokenBg,
-            border = BorderStroke(
-                width = if (isDouble) 2.2.dp else 1.6.dp,
-                color = (if (isDouble) ShelemPalette.LegalGlowGold else ShelemPalette.DoubleNegWarn).copy(alpha = pulseBorder),
-            ),
             shadowElevation = 14.dp,
-            modifier = Modifier.widthIn(min = 210.dp, max = 310.dp),
+            modifier = Modifier
+                .widthIn(min = 210.dp, max = 310.dp)
+                .drawWithContent {
+                    drawContent()
+                    drawRoundRect(
+                        color = bannerAccentColor.copy(alpha = pulseBorderState.value),
+                        cornerRadius = CornerRadius(18.dp.toPx()),
+                        style = Stroke(width = bannerStrokeDp.toPx()),
+                    )
+                },
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -2667,16 +2731,17 @@ private fun ShelemTableSeatNode(
         state.declarerSeat != null &&
         (state.solo || state.partnerSeat != null)
 
-    val pulseAlpha = if (isActiveTurn) {
+    // Read pulse strictly in draw phase so active seat plaques trigger 0 recompositions/sec
+    val pulseAlphaState = if (isActiveTurn && !isHighestBidder) {
         val pulseTransition = rememberInfiniteTransition(label = "shelem_seat_pulse_${player.seat}")
         pulseTransition.animateFloat(
-            initialValue = 0.60f,
+            initialValue = 0.58f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(720), RepeatMode.Reverse),
             label = "shelem_seat_pulse_alpha",
-        ).value
+        )
     } else {
-        1f
+        null
     }
 
     val containerColor = when {
@@ -2687,7 +2752,7 @@ private fun ShelemTableSeatNode(
     }
     val borderColor = when {
         isHighestBidder -> ShelemPalette.BidLeaderBg
-        isActiveTurn -> ShelemPalette.LegalGlowGold.copy(alpha = pulseAlpha)
+        isActiveTurn -> ShelemPalette.LegalGlowGold.copy(alpha = 0.55f)
         isFrozen -> ShelemPalette.FrozenIceBorder
         isDeclarer -> ShelemPalette.DeclarerCrownGold
         isPartner || isTeammate -> ShelemPalette.PartnerEmerald.copy(alpha = 0.85f)
@@ -2727,9 +2792,24 @@ private fun ShelemTableSeatNode(
         Surface(
             shape = RoundedCornerShape(13.dp),
             color = containerColor,
-            border = BorderStroke(if (isActiveTurn || isHighestBidder) 1.8.dp else 1.dp, borderColor),
+            border = if (pulseAlphaState == null) {
+                BorderStroke(if (isActiveTurn || isHighestBidder) 1.8.dp else 1.dp, borderColor)
+            } else {
+                null
+            },
             shadowElevation = if (isActiveTurn || isHighestBidder) 6.dp else 2.dp,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawWithContent {
+                    drawContent()
+                    if (pulseAlphaState != null) {
+                        drawRoundRect(
+                            color = ShelemPalette.LegalGlowGold.copy(alpha = pulseAlphaState.value),
+                            cornerRadius = CornerRadius(13.dp.toPx()),
+                            style = Stroke(width = 1.8.dp.toPx()),
+                        )
+                    }
+                },
         ) {
             if (verticalSideLayout) {
                 Column(

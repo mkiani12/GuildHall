@@ -688,36 +688,54 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(savedLocalMatch = null) }
     }
 
+    private var localPersistJob: kotlinx.coroutines.Job? = null
+
     private fun syncLocalPersistence(state: HokmMatchState, immediate: Boolean = false) {
         if (state.mode != HokmPlayMode.PASS_AND_PLAY) return
         if (state.phase == HokmPhase.MATCH_OVER) {
+            localPersistJob?.cancel()
+            localPersistJob = null
             matchStore.clearLocalMatch(GameCatalog.HOKM_ID)
             _uiState.update { it.copy(savedLocalMatch = null) }
             return
         }
-        val summary = SavedLocalMatchSummary(
+        val viewingPlayerId = state.playerAt(_uiState.value.viewingSeat)?.id
+        fun buildHokmSummary(): SavedLocalMatchSummary = SavedLocalMatchSummary(
             gameId = GameCatalog.HOKM_ID,
             sessionId = state.sessionId,
             playMode = state.mode.name,
-            viewingPlayerId = state.playerAt(_uiState.value.viewingSeat)?.id,
+            viewingPlayerId = viewingPlayerId,
             playerNames = state.players.map { it.name },
             playerCount = 4,
             progressEn = "Hand ${state.roundNumber} · ${state.teamScore(0)}–${state.teamScore(1)} (Goal ${state.rules.targetScore})",
             progressFa = "دست ${state.roundNumber} · ${state.teamScore(0)}–${state.teamScore(1)} (هدف ${state.rules.targetScore})",
             savedAtEpochMs = System.currentTimeMillis(),
         )
-        val record = SavedLocalMatchRecord(
-            summary = summary,
-            stateJson = HokmStateCodec.encodeState(state),
-        )
         if (immediate) {
+            localPersistJob?.cancel()
+            val summary = buildHokmSummary()
+            val record = SavedLocalMatchRecord(
+                summary = summary,
+                stateJson = HokmStateCodec.encodeState(state),
+            )
             runCatching { matchStore.saveLocalMatch(record) }
-        } else {
-            viewModelScope.launch(Dispatchers.IO) {
-                runCatching { matchStore.saveLocalMatch(record) }
-            }
+            _uiState.update { it.copy(savedLocalMatch = summary) }
+            return
         }
-        _uiState.update { it.copy(savedLocalMatch = summary) }
+        val needsInitialSummary = _uiState.value.savedLocalMatch?.sessionId != state.sessionId
+        val initialSummary = if (needsInitialSummary) buildHokmSummary() else null
+        if (initialSummary != null) {
+            _uiState.update { it.copy(savedLocalMatch = initialSummary) }
+        }
+        localPersistJob?.cancel()
+        localPersistJob = viewModelScope.launch(Dispatchers.IO) {
+            val summary = initialSummary ?: buildHokmSummary()
+            val record = SavedLocalMatchRecord(
+                summary = summary,
+                stateJson = HokmStateCodec.encodeState(state),
+            )
+            runCatching { matchStore.saveLocalMatch(record) }
+        }
     }
 
     // ------------------------------------------------------------------

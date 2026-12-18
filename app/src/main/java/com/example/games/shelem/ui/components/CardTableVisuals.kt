@@ -1,9 +1,9 @@
 package com.example.games.shelem.ui.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
@@ -15,7 +15,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -1828,10 +1829,12 @@ fun OpponentEdgeCardFan(
     val spanPx = with(density) { (stepDp * (visibleCount - 1)).toPx() }
     val cardHPx = with(density) { dims.cardH.toPx() }
     val archDepthPx = with(density) { dims.archDepthDp.toPx() }
-    val fanSpring = spring<Float>(
-        dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = Spring.StiffnessMediumLow,
-    )
+    val fanSpring = remember {
+        spring<Float>(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        )
+    }
 
     Box(
         modifier = modifier
@@ -1845,56 +1848,65 @@ fun OpponentEdgeCardFan(
             val linearOffset = norm * (spanPx * 0.5f)
             val baseTuckPx = cardHPx * 0.22f
 
-            val (targetDx, targetDy, targetRotDeg) = when (edgeSide) {
-                OpponentEdgeSide.TOP -> Triple(
-                    linearOffset,
-                    archCurve * archDepthPx - baseTuckPx,
-                    -norm * 9.5f,
-                )
-                OpponentEdgeSide.TOP_LEFT -> Triple(
-                    linearOffset,
-                    archCurve * archDepthPx - baseTuckPx,
-                    -norm * 9f - 3f,
-                )
-                OpponentEdgeSide.TOP_RIGHT -> Triple(
-                    linearOffset,
-                    archCurve * archDepthPx - baseTuckPx,
-                    -norm * 9f + 3f,
-                )
-                OpponentEdgeSide.LEFT -> Triple(
-                    archCurve * archDepthPx - baseTuckPx,
-                    linearOffset,
-                    90f + norm * 9.5f,
-                )
-                OpponentEdgeSide.RIGHT -> Triple(
-                    -archCurve * archDepthPx + baseTuckPx,
-                    linearOffset,
-                    -90f - norm * 9.5f,
-                )
+            val targetDx: Float
+            val targetDy: Float
+            val targetRotDeg: Float
+            when (edgeSide) {
+                OpponentEdgeSide.TOP -> {
+                    targetDx = linearOffset
+                    targetDy = archCurve * archDepthPx - baseTuckPx
+                    targetRotDeg = -norm * 9.5f
+                }
+                OpponentEdgeSide.TOP_LEFT -> {
+                    targetDx = linearOffset
+                    targetDy = archCurve * archDepthPx - baseTuckPx
+                    targetRotDeg = -norm * 9f - 3f
+                }
+                OpponentEdgeSide.TOP_RIGHT -> {
+                    targetDx = linearOffset
+                    targetDy = archCurve * archDepthPx - baseTuckPx
+                    targetRotDeg = -norm * 9f + 3f
+                }
+                OpponentEdgeSide.LEFT -> {
+                    targetDx = archCurve * archDepthPx - baseTuckPx
+                    targetDy = linearOffset
+                    targetRotDeg = 90f + norm * 9.5f
+                }
+                OpponentEdgeSide.RIGHT -> {
+                    targetDx = -archCurve * archDepthPx + baseTuckPx
+                    targetDy = linearOffset
+                    targetRotDeg = -90f - norm * 9.5f
+                }
             }
 
-            val dx by animateFloatAsState(
-                targetValue = targetDx,
-                animationSpec = fanSpring,
-                label = "edge_fan_dx_${seatIndex}_$i",
-            )
-            val dy by animateFloatAsState(
-                targetValue = targetDy,
-                animationSpec = fanSpring,
-                label = "edge_fan_dy_${seatIndex}_$i",
-            )
-            val rotDeg by animateFloatAsState(
-                targetValue = targetRotDeg,
-                animationSpec = fanSpring,
-                label = "edge_fan_rot_${seatIndex}_$i",
-            )
+            // Zero-recomposition GPU-layer fan pose: 1 Animatable per card, read ONLY inside graphicsLayer.
+            val poseRef = remember(seatIndex, i) { floatArrayOf(targetDx, targetDy, targetRotDeg, targetDx, targetDy, targetRotDeg) }
+            val fanAnim = remember(seatIndex, i) { Animatable(1f) }
+            LaunchedEffect(targetDx, targetDy, targetRotDeg) {
+                val t = fanAnim.value
+                val curX = poseRef[0] + (poseRef[3] - poseRef[0]) * t
+                val curY = poseRef[1] + (poseRef[4] - poseRef[1]) * t
+                val curR = poseRef[2] + (poseRef[5] - poseRef[2]) * t
+                if (abs(curX - targetDx) > 0.5f || abs(curY - targetDy) > 0.5f || abs(curR - targetRotDeg) > 0.1f) {
+                    poseRef[0] = curX
+                    poseRef[1] = curY
+                    poseRef[2] = curR
+                    poseRef[3] = targetDx
+                    poseRef[4] = targetDy
+                    poseRef[5] = targetRotDeg
+                    fanAnim.snapTo(0f)
+                    fanAnim.animateTo(1f, animationSpec = fanSpring)
+                }
+            }
 
             Box(
                 modifier = Modifier
-                    .offset { IntOffset(dx.roundToInt(), dy.roundToInt()) }
                     .zIndex(i.toFloat())
                     .graphicsLayer {
-                        rotationZ = rotDeg
+                        val t = fanAnim.value
+                        translationX = poseRef[0] + (poseRef[3] - poseRef[0]) * t
+                        translationY = poseRef[1] + (poseRef[4] - poseRef[1]) * t
+                        rotationZ = poseRef[2] + (poseRef[5] - poseRef[2]) * t
                     },
             ) {
                 ShelemCardBack(

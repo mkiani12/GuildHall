@@ -1094,30 +1094,49 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { it.copy(savedLocalMatch = null) }
     }
 
+    private var localPersistJob: kotlinx.coroutines.Job? = null
+
     private fun syncLocalPersistence(state: ShelemMatchState, immediate: Boolean = false) {
         if (state.mode != ShelemPlayMode.PASS_AND_PLAY) return
         if (state.phase == ShelemPhase.MATCH_OVER) {
+            localPersistJob?.cancel()
+            localPersistJob = null
             matchStore.clearLocalMatch(GameCatalog.SHELEM_ID)
             _uiState.update { it.copy(savedLocalMatch = null) }
             return
         }
-        val summary = buildSummary(state)
-        val record = SavedLocalMatchRecord(
-            summary = summary,
-            stateJson = ShelemStateCodec.encodeJson(state),
-        )
+        val viewingSeat = _uiState.value.viewingSeat
         if (immediate) {
+            localPersistJob?.cancel()
+            val summary = buildSummary(state, viewingSeat)
+            val record = SavedLocalMatchRecord(
+                summary = summary,
+                stateJson = ShelemStateCodec.encodeJson(state),
+            )
             runCatching { matchStore.saveLocalMatch(record) }
-        } else {
-            viewModelScope.launch(Dispatchers.IO) {
-                runCatching { matchStore.saveLocalMatch(record) }
-            }
+            _uiState.update { it.copy(savedLocalMatch = summary) }
+            return
         }
-        _uiState.update { it.copy(savedLocalMatch = summary) }
+        val needsInitialSummary = _uiState.value.savedLocalMatch?.sessionId != state.sessionId
+        val initialSummary = if (needsInitialSummary) buildSummary(state, viewingSeat) else null
+        if (initialSummary != null) {
+            _uiState.update { it.copy(savedLocalMatch = initialSummary) }
+        }
+        localPersistJob?.cancel()
+        localPersistJob = viewModelScope.launch(Dispatchers.IO) {
+            val summary = initialSummary ?: buildSummary(state, viewingSeat)
+            val record = SavedLocalMatchRecord(
+                summary = summary,
+                stateJson = ShelemStateCodec.encodeJson(state),
+            )
+            runCatching { matchStore.saveLocalMatch(record) }
+        }
     }
 
-    private fun buildSummary(state: ShelemMatchState): SavedLocalMatchSummary {
-        val viewing = _uiState.value.viewingSeat
+    private fun buildSummary(
+        state: ShelemMatchState,
+        viewing: Int? = _uiState.value.viewingSeat,
+    ): SavedLocalMatchSummary {
         val phaseEn = state.phase.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }
         val phaseFa = ShelemStringBundle(true).phaseLabel(state.phase)
         val individual = state.usesIndividualScores()

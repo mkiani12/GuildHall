@@ -43,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,7 +100,11 @@ import com.example.games.hearts.ui.components.HeartsScoreboardTab
 import com.example.games.hearts.ui.components.toRenderCard
 import com.example.games.hearts.viewmodel.HeartsDramaticCueKind
 import com.example.games.hearts.viewmodel.HeartsUiState
+import com.example.games.shelem.ui.components.CardSwipePhysics
+import com.example.games.shelem.ui.components.CardThrowFlightOverlay
+import com.example.games.shelem.ui.components.LocalCardThrowCoordinator
 import com.example.games.shelem.ui.components.ShelemFannedHand
+import com.example.games.shelem.ui.components.rememberCardThrowFlightCoordinator
 import com.example.games.shelem.ui.theme.ShelemDeckSkin
 import com.example.hub.RoomChatModalSheet
 import kotlinx.coroutines.delay
@@ -403,6 +409,9 @@ fun HeartsMatchWorkspaceScreen(
             }
 
             // 2. Full-Carpet Playfield: Static Non-Stretching Table Stage + Layered Top & Bottom HUD
+            val flightCoordinator = rememberCardThrowFlightCoordinator()
+            val playfieldDensity = LocalDensity.current.density
+            CompositionLocalProvider(LocalCardThrowCoordinator provides flightCoordinator) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -525,6 +534,10 @@ fun HeartsMatchWorkspaceScreen(
                             onDispatchAction(HeartsAction.ResolveMoon(seat = viewerSeat, subtractFromSelf = subtractFromSelf))
                         },
                         onPlayRaisedCard = { cardId ->
+                            flightCoordinator.launchCardFromHand(
+                                cardId = cardId,
+                                velocityYPxPerSec = CardSwipePhysics.SYNTHETIC_BUTTON_VELOCITY_DP_PER_SEC * playfieldDensity,
+                            )
                             onDispatchAction(HeartsAction.PlayCard(seat = viewerSeat, cardId = cardId))
                             raisedCardId = null
                         },
@@ -633,6 +646,17 @@ fun HeartsMatchWorkspaceScreen(
                         )
                     }
                 }
+
+                // Non-clipping top-Z GPU card flight overlay bridging hand/dock to felt
+                CardThrowFlightOverlay(
+                    coordinator = flightCoordinator,
+                    deckSkin = uiState.deckSkin,
+                    isPersian = strings.isPersian,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(38f),
+                )
+            }
             }
         }
     }

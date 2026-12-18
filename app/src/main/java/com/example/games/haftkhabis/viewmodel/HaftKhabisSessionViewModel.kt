@@ -645,36 +645,54 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
         _uiState.update { it.copy(savedLocalMatch = null) }
     }
 
+    private var localPersistJob: kotlinx.coroutines.Job? = null
+
     private fun syncLocalPersistence(state: HaftKhabisMatchState, immediate: Boolean = false) {
         if (state.mode != HaftKhabisPlayMode.PASS_AND_PLAY) return
         if (state.phase == HaftKhabisPhase.MATCH_OVER) {
+            localPersistJob?.cancel()
+            localPersistJob = null
             matchStore.clearLocalMatch(GameCatalog.HAFT_KHABIS_ID)
             _uiState.update { it.copy(savedLocalMatch = null) }
             return
         }
-        val summary = SavedLocalMatchSummary(
+        val viewingPlayerId = state.playerAt(_uiState.value.viewingSeat)?.playerId
+        fun buildHaftKhabisSummary(): SavedLocalMatchSummary = SavedLocalMatchSummary(
             gameId = GameCatalog.HAFT_KHABIS_ID,
             sessionId = state.sessionId,
             playMode = state.mode.name,
-            viewingPlayerId = state.playerAt(_uiState.value.viewingSeat)?.playerId,
+            viewingPlayerId = viewingPlayerId,
             playerNames = state.players.map { it.name },
             playerCount = state.seatCount,
             progressEn = "Round ${state.roundNumber} · ${state.seatCount}P · Stock ${state.drawStock.size}",
             progressFa = "دور ${state.roundNumber} · ${state.seatCount} نفره · دسته ${state.drawStock.size}",
             savedAtEpochMs = System.currentTimeMillis(),
         )
-        val record = SavedLocalMatchRecord(
-            summary = summary,
-            stateJson = HaftKhabisStateCodec.encodeFullState(state),
-        )
         if (immediate) {
+            localPersistJob?.cancel()
+            val summary = buildHaftKhabisSummary()
+            val record = SavedLocalMatchRecord(
+                summary = summary,
+                stateJson = HaftKhabisStateCodec.encodeFullState(state),
+            )
             runCatching { matchStore.saveLocalMatch(record) }
-        } else {
-            viewModelScope.launch(Dispatchers.IO) {
-                runCatching { matchStore.saveLocalMatch(record) }
-            }
+            _uiState.update { it.copy(savedLocalMatch = summary) }
+            return
         }
-        _uiState.update { it.copy(savedLocalMatch = summary) }
+        val needsInitialSummary = _uiState.value.savedLocalMatch?.sessionId != state.sessionId
+        val initialSummary = if (needsInitialSummary) buildHaftKhabisSummary() else null
+        if (initialSummary != null) {
+            _uiState.update { it.copy(savedLocalMatch = initialSummary) }
+        }
+        localPersistJob?.cancel()
+        localPersistJob = viewModelScope.launch(Dispatchers.IO) {
+            val summary = initialSummary ?: buildHaftKhabisSummary()
+            val record = SavedLocalMatchRecord(
+                summary = summary,
+                stateJson = HaftKhabisStateCodec.encodeFullState(state),
+            )
+            runCatching { matchStore.saveLocalMatch(record) }
+        }
     }
 
     // ------------------------------------------------------------------
