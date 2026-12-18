@@ -198,4 +198,15 @@ object CatanStrings {
         com.example.games.catan.engine.CatanMvpAwardKind.ISLAND_WARLORD -> if (fa) "$value شوالیه" else "$value knights"
         com.example.games.catan.engine.CatanMvpAwardKind.METROPOLIS_BUILDER -> if (fa) "$value شهر" else "$value cities"
     }
+
+    // Robber Raid & Knight Charge Action Banners
+    fun robberRaidBannerTitle(fa: Boolean) = if (fa) "یورش راهزن!" else "ROBBER RAID!"
+    fun robberRaidSevenSub(fa: Boolean) = if (fa) "عدد ۷ آمد — کاروان‌ها هدف غارت قرار گرفتند" else "Seven Rolled — Brigands Sweep the Island"
+    fun robberRaidMovedSub(fa: Boolean, terrain: String) = if (fa) "راهزن به $terrain یورش برد" else "Robber occupies $terrain"
+    fun knightChargeBannerTitle(fa: Boolean) = if (fa) "یورش شوالیه!" else "KNIGHT CHARGE!"
+    fun knightChargeSub(fa: Boolean, playerName: String, knights: Int) = if (fa) {
+        "$playerName شوالیه #$knights را به میدان فرستاد!"
+    } else {
+        "$playerName leads Knight #$knights into battle!"
+    }
 }

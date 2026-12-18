@@ -82,6 +82,19 @@ object MonopolyPalette {
     val TokenSpecularWhite = Color(0xFFFFFFFF)
     val TokenShadowInk = Color(0xFF120B08)
 
+    // Rent Heatmap Danger Scale, Wealth Chart & Table Popups
+    val HeatmapLow = Color(0xFF1F9B65)
+    val HeatmapModerate = Color(0xFFDF9820)
+    val HeatmapHigh = Color(0xFFDC5A1E)
+    val HeatmapLethal = Color(0xFFC62424)
+    val WealthCashEmerald = Color(0xFF249464)
+    val WealthEquityGold = Color(0xFFD8A236)
+    val WealthBarTrack = Color(0xFF231915)
+    val PopupGainGreen = Color(0xFF1D8A58)
+    val PopupLossCrimson = Color(0xFFB82522)
+    val BanterParchment = Color(0xFFFAF0DA)
+    val BanterBorderBrass = Color(0xFFC89A3C)
+
     // 6 distinct gilded player colors (extends GuildHall's 5 ClanColors for 6P Monopoly)
     val PlayerSeatColors: List<Color> = listOf(
         Color(0xFFC42020), // 0: Crimson

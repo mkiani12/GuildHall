@@ -191,6 +191,8 @@ data class SessionUiState(
     val showUpdateDialog: Boolean = false,
     val localDisplayName: String = "Guild Player",
     val localAvatarId: Int = 0,
+    val localFrameId: String = com.example.core.profile.GuildProfileFrame.CLASSIC_BRASS.id,
+    val localTitleId: String = com.example.core.profile.GuildProfileTitle.GUILD_INITIATE.id,
     val localProfile: LocalProfileEntity? = null,
     val localMatchHistory: List<LocalMatchHistoryEntity> = emptyList(),
     val hokmMatchRecords: List<com.example.games.hokm.stats.HokmMatchRecord> = emptyList(),
@@ -417,6 +419,16 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     }
                     current.copy(localAvatarId = savedAvatar, passAndPlaySeats = updatedSeats)
                 }
+            }
+        }
+        viewModelScope.launch {
+            prefs.profileFrameId.collect { savedFrame ->
+                _uiState.update { it.copy(localFrameId = savedFrame) }
+            }
+        }
+        viewModelScope.launch {
+            prefs.profileTitleId.collect { savedTitle ->
+                _uiState.update { it.copy(localTitleId = savedTitle) }
             }
         }
         viewModelScope.launch {
@@ -1854,6 +1866,28 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             currentOnlineUser()?.uid?.let {
                 getLeaderboardRepo()?.syncProfileIdentity(trimmed, safeAvatar)
             }
+        }
+    }
+
+    fun selectProfileFrame(frameId: String) {
+        val frame = com.example.core.profile.GuildProfileFrame.fromId(frameId)
+        if (!com.example.core.profile.GuildProfileCosmetics.isFrameUnlocked(frame, _uiState.value.achievementState)) {
+            return
+        }
+        _uiState.update { it.copy(localFrameId = frame.id) }
+        viewModelScope.launch {
+            prefs.saveProfileFrameId(frame.id)
+        }
+    }
+
+    fun selectProfileTitle(titleId: String) {
+        val title = com.example.core.profile.GuildProfileTitle.fromId(titleId)
+        if (!com.example.core.profile.GuildProfileCosmetics.isTitleUnlocked(title, _uiState.value.achievementState)) {
+            return
+        }
+        _uiState.update { it.copy(localTitleId = title.id) }
+        viewModelScope.launch {
+            prefs.saveProfileTitleId(title.id)
         }
     }
 

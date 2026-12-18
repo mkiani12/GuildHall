@@ -234,4 +234,26 @@ object MonopolyStrings {
             "5. Mortgages, Debt & Bankruptcy" to "When cash falls short of rent or taxes, enter Raise Funds mode to sell buildings at 50% or mortgage deeds. Unpayable debts result in bankruptcy—the last solvent tycoon wins!",
         )
     }
+
+    // Board Zoom, Rent Heatmap & Wealth Analytics
+    fun zoomInDesc(fa: Boolean) = if (fa) "بزرگ‌نمایی تخته" else "Zoom in board"
+    fun zoomOutDesc(fa: Boolean) = if (fa) "کوچک‌نمایی تخته" else "Zoom out board"
+    fun zoomResetDesc(fa: Boolean) = if (fa) "بازنشانی بزرگ‌نمایی تخته" else "Reset board zoom"
+    fun heatmapToggleDesc(fa: Boolean) = if (fa) "نقشه حرارتی اجاره" else "Rent heatmap overlay"
+    fun heatmapLegendTitle(fa: Boolean) = if (fa) "حرارت اجاره" else "Rent Heat"
+    fun heatmapLowLabel(fa: Boolean) = if (fa) "کم" else "Low"
+    fun heatmapHighLabel(fa: Boolean) = if (fa) "خطرناک" else "Lethal"
+    fun wealthChartBtnDesc(fa: Boolean) = if (fa) "نمودار ثروت و اجاره" else "Wealth & rent chart"
+    fun wealthChartTitle(fa: Boolean) = if (fa) "نمودار ثروت و خطرات اجاره" else "Tycoon Wealth & Rent Ledger"
+    fun wealthChartSubtitle(fa: Boolean) = if (fa) "مقایسه نقدینگی، املاک و پرخطرترین تله‌های اجاره" else "Liquid Cash vs Deed Equity & Top Rent Traps"
+    fun wealthLegendCash(fa: Boolean) = if (fa) "نقدینگی" else "Liquid Cash"
+    fun wealthLegendEquity(fa: Boolean) = if (fa) "ارزش املاک و بناها" else "Deeds & Buildings"
+    fun wealthRentThreatsTitle(fa: Boolean) = if (fa) "پرخطرترین اجاره‌های فعال روی تخته" else "Top Live Rent Threats"
+    fun wealthNoOwnedDeeds(fa: Boolean) = if (fa) "هنوز ملکی خریداری نشده است." else "No properties are owned on the board yet."
+    fun wealthStatsMeta(fa: Boolean, deeds: Int, monopolies: Int, buildings: Int) = if (fa) {
+        "$deeds سند · $monopolies انحصار · $buildings بنا"
+    } else {
+        "$deeds deeds · $monopolies sets · $buildings bldgs"
+    }
+    fun wealthTapToInspectHint(fa: Boolean) = if (fa) "برای مشاهده سند ضربه بزنید" else "Tap any trap to inspect deed"
 }

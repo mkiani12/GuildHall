@@ -3,6 +3,7 @@ package com.example.games.catan.ui.components
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -38,11 +39,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.example.games.catan.model.CatanDevCardType
+import com.example.games.catan.model.CatanPhase
+import java.util.Locale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -135,6 +140,49 @@ fun CatanIslandCanvas(
         label = "robber_pos",
     )
 
+    // Animated crimson shockwave burst whenever the Robber moves or a 7 raid hits
+    val raidShockwave = remember { Animatable(1f) }
+    var lastRaidTriggerKey by remember { mutableStateOf(-1) }
+    val raidTriggerKey = state.robberHexId * 1000 + (if (state.lastHarvest?.diceTotal == 7) state.lastHarvest.seq else 0)
+    LaunchedEffect(raidTriggerKey) {
+        if (lastRaidTriggerKey == -1) {
+            lastRaidTriggerKey = raidTriggerKey
+            return@LaunchedEffect
+        }
+        if (raidTriggerKey != lastRaidTriggerKey) {
+            lastRaidTriggerKey = raidTriggerKey
+            raidShockwave.snapTo(0f)
+            raidShockwave.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 1050, easing = FastOutSlowInEasing),
+            )
+        }
+    }
+
+    // Animated gilded Knight Charge shockwave when a Knight dev card is played
+    val knightShockwave = remember { Animatable(1f) }
+    var lastKnightSeq by remember { mutableStateOf(-1) }
+    val knightRevealSeq = if (state.lastDevCardReveal?.cardType == CatanDevCardType.KNIGHT && !state.lastDevCardReveal.isPurchase) {
+        state.lastDevCardReveal.seq
+    } else {
+        -1
+    }
+    LaunchedEffect(knightRevealSeq) {
+        if (knightRevealSeq <= 0) return@LaunchedEffect
+        if (lastKnightSeq == -1) {
+            lastKnightSeq = knightRevealSeq
+            return@LaunchedEffect
+        }
+        if (knightRevealSeq != lastKnightSeq) {
+            lastKnightSeq = knightRevealSeq
+            knightShockwave.snapTo(0f)
+            knightShockwave.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 1150, easing = FastOutSlowInEasing),
+            )
+        }
+    }
+
     val producedHexIds = remember(state.lastHarvest) {
         state.lastHarvest?.producingHexIds?.toSet().orEmpty()
     }
@@ -180,10 +228,26 @@ fun CatanIslandCanvas(
                 }
                 .pointerInput(legalVertices, legalEdges, legalRobberHexes, state.harbors, zoom, pan, canvasSize) {
                     detectTapGestures(
-                        onDoubleTap = {
-                            haptics.blockZoomOut()
-                            zoom = 1f
-                            pan = Offset.Zero
+                        onDoubleTap = { tapPos ->
+                            if (zoom > 1.15f) {
+                                haptics.blockZoomOut()
+                                zoom = 1f
+                                pan = Offset.Zero
+                            } else {
+                                haptics.blockZoomIn()
+                                val targetZoom = 1.65f
+                                zoom = targetZoom
+                                if (canvasSize.width > 0 && canvasSize.height > 0) {
+                                    val dx = (canvasSize.width / 2f - tapPos.x) * (targetZoom - 1f)
+                                    val dy = (canvasSize.height / 2f - tapPos.y) * (targetZoom - 1f)
+                                    val maxOffsetX = canvasSize.width * 0.50f * (targetZoom - 0.85f)
+                                    val maxOffsetY = canvasSize.height * 0.50f * (targetZoom - 0.85f)
+                                    pan = Offset(
+                                        x = dx.coerceIn(-maxOffsetX, maxOffsetX),
+                                        y = dy.coerceIn(-maxOffsetY, maxOffsetY),
+                                    )
+                                }
+                            }
                         },
                         onTap = { tapPos ->
                             if (canvasSize.width <= 0 || canvasSize.height <= 0) return@detectTapGestures
@@ -438,8 +502,52 @@ fun CatanIslandCanvas(
                 }
             }
 
-            // 10. Animated Robber Obsidian Figurine
+            // 10. Animated Robber Obsidian Figurine + Robber Raid & Knight Charge Shockwaves
             val robberPos = toScreen(animatedRobberWorld.x, animatedRobberWorld.y)
+            val raidT = raidShockwave.value
+            if (raidT in 0.01f..0.99f) {
+                val fade = (1f - raidT).coerceIn(0f, 1f)
+                drawCircle(
+                    color = CatanPalette.RaidShockwaveCrimson.copy(alpha = 0.30f * fade),
+                    radius = scale * (0.45f + raidT * 2.15f),
+                    center = robberPos,
+                )
+                drawCircle(
+                    color = CatanPalette.RaidShockwaveCrimson.copy(alpha = 0.88f * fade),
+                    radius = scale * (0.55f + raidT * 2.60f),
+                    center = robberPos,
+                    style = Stroke(width = scale * (0.12f * fade).coerceAtLeast(1.5f)),
+                )
+                drawCircle(
+                    color = CatanPalette.CompassGold.copy(alpha = 0.55f * fade),
+                    radius = scale * (0.35f + raidT * 1.55f),
+                    center = robberPos,
+                    style = Stroke(width = scale * (0.07f * fade).coerceAtLeast(1f)),
+                )
+            }
+            val knightT = knightShockwave.value
+            if (knightT in 0.01f..0.99f) {
+                val fade = (1f - knightT).coerceIn(0f, 1f)
+                drawCircle(
+                    color = CatanPalette.KnightLanceGold.copy(alpha = 0.34f * fade),
+                    radius = scale * (0.50f + knightT * 2.80f),
+                    center = robberPos,
+                )
+                drawCircle(
+                    color = CatanPalette.KnightLanceGold.copy(alpha = 0.92f * fade),
+                    radius = scale * (0.60f + knightT * 3.20f),
+                    center = robberPos,
+                    style = Stroke(width = scale * (0.14f * fade).coerceAtLeast(1.8f)),
+                )
+            }
+            if (state.phase == CatanPhase.MOVE_ROBBER || state.phase == CatanPhase.DISCARD_SEVEN) {
+                drawCircle(
+                    color = CatanPalette.RaidShockwaveCrimson.copy(alpha = 0.22f * highlightPulse),
+                    radius = scale * (0.88f + 0.14f * highlightPulse),
+                    center = robberPos,
+                    style = Stroke(width = scale * 0.08f),
+                )
+            }
             drawRobberFigurine(
                 center = Offset(robberPos.x + scale * 0.34f, robberPos.y - scale * 0.24f),
                 scale = scale,
@@ -532,6 +640,15 @@ fun CatanIslandCanvas(
                         contentDescription = if (isPersian) "بزرگ‌نمایی" else "Zoom In",
                         tint = CatanPalette.CompassGold,
                         modifier = Modifier.size(18.dp),
+                    )
+                }
+                if (zoom != 1f) {
+                    Text(
+                        text = "${String.format(Locale.US, "%.1f", zoom)}×",
+                        color = CatanPalette.WarmIvory,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.testTag("catan_zoom_scale_label"),
                     )
                 }
                 IconButton(

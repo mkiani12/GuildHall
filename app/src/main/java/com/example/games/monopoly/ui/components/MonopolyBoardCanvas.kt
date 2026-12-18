@@ -32,8 +32,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.Leaderboard
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Whatshot
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -73,11 +79,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.audio.rememberBoardHaptics
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.EspressoText
 import com.example.core.theme.MonopolyPalette
 import com.example.core.theme.WarmIvoryText
+import com.example.games.monopoly.engine.MonopolyEngine
 import com.example.games.monopoly.model.MonopolyBoardData
 import com.example.games.monopoly.model.MonopolyColorGroup
 import com.example.games.monopoly.model.MonopolyGameState
@@ -174,8 +182,12 @@ fun MonopolyBoardCanvas(
     isPersian: Boolean,
     onSpaceTapped: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    showRentHeatmap: Boolean = false,
+    onToggleRentHeatmap: (() -> Unit)? = null,
+    onOpenWealthChart: (() -> Unit)? = null,
 ) {
     val density = LocalDensity.current
+    val haptics = rememberBoardHaptics()
 
     // Compute which color groups are complete monopolies (for gleaming gold crown pips)
     val completedMonopolies: Set<MonopolyColorGroup> = remember(state.properties) {
@@ -187,6 +199,23 @@ fun MonopolyBoardCanvas(
                 firstOwner != null && groupSpaces.all { state.properties[it.index]?.ownerId == firstOwner }
             }
             .toSet()
+    }
+
+    // Precompute live rent for owned unmortgaged deeds when Rent Heatmap is active
+    val liveRentBySpace: Map<Int, Int> = remember(state.properties, showRentHeatmap) {
+        if (!showRentHeatmap) {
+            emptyMap()
+        } else {
+            buildMap {
+                for (i in 0 until MonopolyBoardData.BOARD_SIZE) {
+                    val prop = state.properties[i] ?: continue
+                    if (prop.ownerId != null && !prop.mortgaged) {
+                        val rent = MonopolyEngine.calculateRent(state, i, diceTotal = 7)
+                        if (rent > 0) put(i, rent)
+                    }
+                }
+            }
+        }
     }
 
     // Subtle pulsing shimmer for active landing tile, trade rings & active player halo
@@ -429,6 +458,25 @@ fun MonopolyBoardCanvas(
                                     )
                                 }
 
+                                // Live Rent Heatmap Overlay glow on owned unmortgaged deeds
+                                if (showRentHeatmap) {
+                                    val heatRent = liveRentBySpace[r.spaceIndex]
+                                    if (heatRent != null && heatRent > 0) {
+                                        val heatColor = monopolyRentHeatColor(heatRent)
+                                        drawRect(
+                                            color = heatColor.copy(alpha = 0.34f + 0.12f * pulseAlpha),
+                                            topLeft = tileRect.topLeft,
+                                            size = tileRect.size,
+                                        )
+                                        drawRect(
+                                            color = heatColor.copy(alpha = 0.90f),
+                                            topLeft = Offset(x + 1.2f, y + 1.2f),
+                                            size = Size(tw - 2.4f, th - 2.4f),
+                                            style = Stroke(width = 2.0f),
+                                        )
+                                    }
+                                }
+
                                 // Subtle inner letterpress paper sheen
                                 drawLine(
                                     color = MonopolyPalette.TokenSpecularWhite.copy(alpha = 0.42f),
@@ -546,6 +594,34 @@ fun MonopolyBoardCanvas(
                                 .offset(x = xDp, y = yDp)
                                 .size(width = wDp, height = hDp),
                         )
+                        if (showRentHeatmap) {
+                            val heatRent = liveRentBySpace[r.spaceIndex]
+                            if (heatRent != null && heatRent > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = xDp, y = yDp)
+                                        .size(width = wDp, height = hDp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = MonopolyPalette.BoardWoodOuter.copy(alpha = 0.92f),
+                                        border = BorderStroke(1.dp, monopolyRentHeatColor(heatRent)),
+                                        shadowElevation = 2.dp,
+                                    ) {
+                                        Text(
+                                            text = "$$heatRent",
+                                            color = WarmIvoryText,
+                                            fontSize = 7.5.sp,
+                                            fontWeight = FontWeight.Black,
+                                            maxLines = 1,
+                                            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     // 3. Center Parlor Inlay (Diagonal Lacquer Banner, Jackpot Pill, Spring Dice, Glass Ledger)
@@ -609,52 +685,187 @@ fun MonopolyBoardCanvas(
                     }
                 }
 
-                // Floating Zoom Reset Pill (48dp touch target) when zoomed in
-                if (zoom > 1.05f) {
-                    val resetDesc = if (isPersian) "بازنشانی بزرگنمایی صفحه" else "Reset board zoom"
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(4.dp)
-                            .minimumInteractiveComponentSize()
-                            .semantics { contentDescription = resetDesc }
-                            .testTag("monopoly_zoom_reset_btn")
-                            .clickable {
-                                zoom = 1f
-                                pan = Offset.Zero
+                // Floating Interactive Board Zoom, Rent Heatmap & Wealth Chart Controls (48dp touch targets)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MonopolyPalette.BoardWoodOuter.copy(alpha = 0.92f),
+                    border = BorderStroke(1.dp, MonopolyPalette.BrassMid.copy(alpha = 0.78f)),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(
+                            onClick = {
+                                haptics.blockZoomIn()
+                                val next = (zoom + 0.35f).coerceAtMost(2.6f)
+                                val maxPanX = (innerWpx * (next - 1f)) / 2f
+                                val maxPanY = (innerHpx * (next - 1f)) / 2f
+                                zoom = next
+                                pan = Offset(
+                                    x = pan.x.coerceIn(-maxPanX, maxPanX),
+                                    y = pan.y.coerceIn(-maxPanY, maxPanY),
+                                )
                             },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MonopolyPalette.BoardWoodOuter.copy(alpha = 0.90f),
-                            border = BorderStroke(1.dp, MonopolyPalette.BrassMid),
-                            shadowElevation = 4.dp,
+                            modifier = Modifier.testTag("monopoly_zoom_in_btn"),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = MonopolyStrings.zoomInDesc(isPersian),
+                                tint = BurnishedGoldBright,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        if (zoom > 1.04f) {
+                            Text(
+                                text = "${String.format(Locale.US, "%.1f", zoom)}×",
+                                color = WarmIvoryText,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.testTag("monopoly_zoom_scale_label"),
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                haptics.blockZoomOut()
+                                val next = (zoom - 0.35f).coerceAtLeast(1f)
+                                zoom = next
+                                if (next <= 1.02f) {
+                                    pan = Offset.Zero
+                                } else {
+                                    val maxPanX = (innerWpx * (next - 1f)) / 2f
+                                    val maxPanY = (innerHpx * (next - 1f)) / 2f
+                                    pan = Offset(
+                                        x = pan.x.coerceIn(-maxPanX, maxPanX),
+                                        y = pan.y.coerceIn(-maxPanY, maxPanY),
+                                    )
+                                }
+                            },
+                            modifier = Modifier.testTag("monopoly_zoom_out_btn"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Remove,
+                                contentDescription = MonopolyStrings.zoomOutDesc(isPersian),
+                                tint = BurnishedGoldBright,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        if (zoom > 1.04f || pan != Offset.Zero) {
+                            IconButton(
+                                onClick = {
+                                    haptics.blockZoomOut()
+                                    zoom = 1f
+                                    pan = Offset.Zero
+                                },
+                                modifier = Modifier.testTag("monopoly_zoom_reset_btn"),
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.CenterFocusStrong,
-                                    contentDescription = null,
-                                    tint = BurnishedGoldBright,
-                                    modifier = Modifier.size(13.dp),
-                                )
-                                Text(
-                                    text = "${String.format(Locale.US, "%.1f", zoom)}x",
-                                    color = WarmIvoryText,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    contentDescription = MonopolyStrings.zoomResetDesc(isPersian),
+                                    tint = WarmIvoryText,
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
+                        }
+                        if (onToggleRentHeatmap != null) {
+                            HorizontalDivider(
+                                modifier = Modifier.widthIn(max = 28.dp),
+                                color = MonopolyPalette.BrassDark.copy(alpha = 0.55f),
+                            )
+                            IconButton(
+                                onClick = {
+                                    haptics.cardTap()
+                                    onToggleRentHeatmap()
+                                },
+                                modifier = Modifier.testTag("monopoly_heatmap_toggle_btn"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Whatshot,
+                                    contentDescription = MonopolyStrings.heatmapToggleDesc(isPersian),
+                                    tint = if (showRentHeatmap) MonopolyPalette.HeatmapLethal else BurnishedGold,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                        }
+                        if (onOpenWealthChart != null) {
+                            IconButton(
+                                onClick = {
+                                    haptics.cardTap()
+                                    onOpenWealthChart()
+                                },
+                                modifier = Modifier.testTag("monopoly_wealth_chart_btn"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Leaderboard,
+                                    contentDescription = MonopolyStrings.wealthChartBtnDesc(isPersian),
+                                    tint = BurnishedGoldBright,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Compact Rent Heatmap Legend Chip (bottom-end when heatmap is active)
+                if (showRentHeatmap) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MonopolyPalette.BoardWoodOuter.copy(alpha = 0.92f),
+                        border = BorderStroke(1.dp, MonopolyPalette.BrassMid.copy(alpha = 0.72f)),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(6.dp)
+                            .testTag("monopoly_heatmap_legend"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Text(
+                                text = MonopolyStrings.heatmapLegendTitle(isPersian),
+                                color = BurnishedGoldBright,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Black,
+                            )
+                            Text(
+                                text = MonopolyStrings.heatmapLowLabel(isPersian),
+                                color = WarmIvoryText,
+                                fontSize = 8.5.sp,
+                            )
+                            listOf(
+                                MonopolyPalette.HeatmapLow,
+                                MonopolyPalette.HeatmapModerate,
+                                MonopolyPalette.HeatmapHigh,
+                                MonopolyPalette.HeatmapLethal,
+                            ).forEach { dotColor ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(dotColor),
+                                )
+                            }
+                            Text(
+                                text = MonopolyStrings.heatmapHighLabel(isPersian),
+                                color = WarmIvoryText,
+                                fontSize = 8.5.sp,
+                            )
                         }
                     }
                 }
             }
         }
     }
+}
+
+fun monopolyRentHeatColor(rent: Int): Color = when {
+    rent >= 500 -> MonopolyPalette.HeatmapLethal
+    rent >= 200 -> MonopolyPalette.HeatmapHigh
+    rent >= 50 -> MonopolyPalette.HeatmapModerate
+    else -> MonopolyPalette.HeatmapLow
 }
 
 @Composable

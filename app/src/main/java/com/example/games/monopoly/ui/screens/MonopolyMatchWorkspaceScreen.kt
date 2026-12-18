@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
@@ -74,10 +75,12 @@ import com.example.games.monopoly.ui.components.MonopolyLastCardRecallChip
 import com.example.games.monopoly.ui.components.MonopolyLogsDialog
 import com.example.games.monopoly.ui.components.MonopolyPassDeviceCurtain
 import com.example.games.monopoly.ui.components.MonopolyRulesDialog
+import com.example.games.monopoly.ui.components.MonopolyTableEffectsOverlay
 import com.example.games.monopoly.ui.components.MonopolyTradeDrawer
 import com.example.games.monopoly.ui.components.MonopolyTradeEquityDrawer
 import com.example.games.monopoly.ui.components.MonopolyTransactionTicker
 import com.example.games.monopoly.ui.components.MonopolyVictoryOverlay
+import com.example.games.monopoly.ui.components.MonopolyWealthChartDialog
 import com.example.games.monopoly.viewmodel.MonopolyUiState
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -147,6 +150,8 @@ fun MonopolyMatchWorkspaceScreen(
 
     var dockExpanded by rememberSaveable { mutableStateOf(true) }
     var txTickerExpanded by rememberSaveable { mutableStateOf(false) }
+    var showRentHeatmap by rememberSaveable { mutableStateOf(false) }
+    var showWealthChart by rememberSaveable { mutableStateOf(false) }
     var showMatchMenu by remember { mutableStateOf(false) }
     var showLeaveConfirm by remember { mutableStateOf(false) }
 
@@ -171,6 +176,7 @@ fun MonopolyMatchWorkspaceScreen(
     BackHandler {
         when {
             showCardDialog -> onDismissDrawnCard()
+            showWealthChart -> showWealthChart = false
             uiState.inspectedSpaceIndex != null -> onDismissInspectedSpace()
             txTickerExpanded -> txTickerExpanded = false
             uiState.tradeDraft.showEquityCalculator -> onToggleTradeEquityCalculator()
@@ -236,8 +242,20 @@ fun MonopolyMatchWorkspaceScreen(
                         inspectedSpaceIndex = uiState.inspectedSpaceIndex,
                         isPersian = isPersian,
                         onSpaceTapped = onBoardSpaceTapped,
+                        showRentHeatmap = showRentHeatmap,
+                        onToggleRentHeatmap = { showRentHeatmap = !showRentHeatmap },
+                        onOpenWealthChart = { showWealthChart = true },
                         modifier = Modifier.fillMaxSize(),
                     )
+
+                    // Floating Cash Delta Popups & Vintage Parlor Bot Banter Overlay
+                    if (phase != MonopolyPhase.GAME_OVER) {
+                        MonopolyTableEffectsOverlay(
+                            state = state,
+                            isPersian = isPersian,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
 
                     // Compact recall chip after dismissing a Chance / Community Chest card
                     if (drawnCard != null && !showCardDialog && phase != MonopolyPhase.AUCTION) {
@@ -497,6 +515,17 @@ fun MonopolyMatchWorkspaceScreen(
             )
         }
 
+        if (showWealthChart) {
+            MonopolyWealthChartDialog(
+                state = state,
+                isPersian = isPersian,
+                showRentHeatmap = showRentHeatmap,
+                onToggleRentHeatmap = { showRentHeatmap = !showRentHeatmap },
+                onInspectSpace = onBoardSpaceTapped,
+                onDismiss = { showWealthChart = false },
+            )
+        }
+
         if (showMatchMenu) {
             GuildInGameMenuSheet(
                 gameTitle = MonopolyStrings.gameTitle(isPersian),
@@ -520,6 +549,15 @@ fun MonopolyMatchWorkspaceScreen(
                     onOpenChat()
                 },
                 gameActions = listOf(
+                    GuildMenuActionItem(
+                        id = "monopoly_wealth_chart",
+                        title = MonopolyStrings.wealthChartTitle(isPersian),
+                        icon = Icons.Default.Leaderboard,
+                        onClick = {
+                            showMatchMenu = false
+                            showWealthChart = true
+                        },
+                    ),
                     GuildMenuActionItem(
                         id = "monopoly_logs",
                         title = MonopolyStrings.logsTitle(isPersian),

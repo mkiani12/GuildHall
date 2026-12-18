@@ -103,9 +103,15 @@ fun PixelAvatarMedallion(
     isActive: Boolean = false,
     isBot: Boolean = false,
     isPhaseDone: Boolean = false,
+    frameId: String? = null,
     modifier: Modifier = Modifier,
 ) {
-    val borderColor = if (isActive) BurnishedGoldBright else ringColor
+    val equippedFrame = frameId?.let { GuildProfileFrame.fromId(it) }
+    val borderColor = when {
+        equippedFrame != null -> equippedFrame.primaryColor
+        isActive -> BurnishedGoldBright
+        else -> ringColor
+    }
     Box(
         modifier = modifier.size(size),
         contentAlignment = Alignment.Center,
@@ -126,8 +132,15 @@ fun PixelAvatarMedallion(
                 avatarId = avatarId,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(2.dp)
+                    .padding(if (equippedFrame != null) 4.dp else 2.dp)
                     .clip(CircleShape),
+            )
+        }
+
+        if (equippedFrame != null) {
+            GuildAvatarFrameRingCanvas(
+                frame = equippedFrame,
+                modifier = Modifier.fillMaxSize(),
             )
         }
 

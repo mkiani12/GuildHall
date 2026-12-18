@@ -73,6 +73,7 @@ import com.example.games.catan.ui.components.CatanResourceHandStrip
 import com.example.games.catan.ui.components.CatanRightCommandRail
 import com.example.games.catan.ui.components.CatanRulesDialog
 import com.example.games.catan.ui.components.CatanStealVictimDialog
+import com.example.games.catan.ui.components.CatanTableEffectsOverlay
 import com.example.games.catan.ui.components.CatanTradeDrawer
 import com.example.games.catan.ui.components.CatanVictoryOverlay
 import com.example.games.catan.viewmodel.CatanBuildTool
@@ -290,6 +291,15 @@ fun CatanMatchWorkspaceScreen(
                             isPersian = isPersian,
                             modifier = Modifier.fillMaxSize(),
                         )
+
+                        // Floating Resource Popups, Robber Raid & Knight Charge Banners, and Maritime Bot Banter
+                        if (state.phase != CatanPhase.GAME_OVER) {
+                            CatanTableEffectsOverlay(
+                                state = state,
+                                isPersian = isPersian,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
 
                         // Floating Active Trade Offer Banner
                         state.activeTrade?.let { trade ->

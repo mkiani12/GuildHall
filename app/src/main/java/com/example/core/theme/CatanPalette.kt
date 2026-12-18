@@ -103,6 +103,16 @@ object CatanPalette {
     val HexInnerShadow = Color(0xFF0E0A07)
     val HexTopSpecular = Color(0xFFFFF4D6)
 
+    // Robber Raid Shockwave, Knight Charge & Table Popups
+    val RaidShockwaveCrimson = Color(0xFFE53935)
+    val RaidShadowWash = Color(0xFF1A0A0D)
+    val KnightLanceGold = Color(0xFFFFE082)
+    val KnightCrestRoyal = Color(0xFF1F4E8C)
+    val KnightBannerDeep = Color(0xFF12253E)
+    val PopupGainEmerald = Color(0xFF258E62)
+    val PopupRaidCrimson = Color(0xFFC93434)
+    val BanterCardBg = Color(0xFF1E1612)
+
     // 4 Player Piece Colors (high contrast on terrain)
     val PlayerPieceColors = listOf(
         Color(0xFFD32F2F), // 0: Crimson

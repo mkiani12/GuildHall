@@ -1483,6 +1483,8 @@ fun GuildHallApp(
                                 launchSingleTop = true
                             }
                         },
+                        onSelectFrame = viewModel::selectProfileFrame,
+                        onSelectTitle = viewModel::selectProfileTitle,
                         onBack = {
                             viewModel.clearInspectedProfile()
                             navController.popBackStack()
@@ -1558,6 +1560,8 @@ fun GuildHallApp(
                         savedLocalMatch = savedForGame,
                         onResumeSavedMatch = { resumeSavedLocalMatchAndOpen(game.gameId) },
                         onRestartSavedMatch = { restartSavedLocalMatchSetup(game.gameId) },
+                        profileFrameId = uiState.localFrameId,
+                        profileTitleId = uiState.localTitleId,
                         onSaveProfile = viewModel::updateProfile,
                         onSelectPlayMode = { mode ->
                             when (game.gameId) {

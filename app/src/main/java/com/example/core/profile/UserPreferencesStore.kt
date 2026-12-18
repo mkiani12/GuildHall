@@ -28,6 +28,8 @@ class UserPreferencesStore(private val context: Context) {
     companion object {
         private val KEY_DISPLAY_NAME = stringPreferencesKey("display_name")
         private val KEY_AVATAR_ID = intPreferencesKey("avatar_id")
+        private val KEY_PROFILE_FRAME_ID = stringPreferencesKey("profile_frame_id")
+        private val KEY_PROFILE_TITLE_ID = stringPreferencesKey("profile_title_id")
         private val KEY_DEVICE_PLAYER_ID = stringPreferencesKey("nearby_device_player_id")
         private val KEY_LANGUAGE = stringPreferencesKey("app_language")
         private val KEY_TUTORIAL_COMPLETED = booleanPreferencesKey("tutorial_completed")
@@ -92,6 +94,14 @@ class UserPreferencesStore(private val context: Context) {
 
     val avatarId: Flow<Int> = context.dataStore.data.map { prefs ->
         (prefs[KEY_AVATAR_ID] ?: 0).coerceIn(0, 29)
+    }
+
+    val profileFrameId: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_PROFILE_FRAME_ID] ?: GuildProfileFrame.CLASSIC_BRASS.id
+    }
+
+    val profileTitleId: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_PROFILE_TITLE_ID] ?: GuildProfileTitle.GUILD_INITIATE.id
     }
 
     val appLanguage: Flow<AppLanguage> = context.dataStore.data.map { prefs ->
@@ -218,6 +228,18 @@ class UserPreferencesStore(private val context: Context) {
     suspend fun saveAvatarId(avatarId: Int) {
         context.dataStore.edit { prefs ->
             prefs[KEY_AVATAR_ID] = avatarId.coerceIn(0, 29)
+        }
+    }
+
+    suspend fun saveProfileFrameId(frameId: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_PROFILE_FRAME_ID] = GuildProfileFrame.fromId(frameId).id
+        }
+    }
+
+    suspend fun saveProfileTitleId(titleId: String) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_PROFILE_TITLE_ID] = GuildProfileTitle.fromId(titleId).id
         }
     }
 
