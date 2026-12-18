@@ -123,10 +123,17 @@ import com.example.games.haftkhabis.ui.screens.HaftKhabisNearbyLobbyScreen
 import com.example.games.haftkhabis.ui.screens.HaftKhabisPassAndPlayLobbyScreen
 import com.example.games.haftkhabis.ui.screens.HaftKhabisTutorialScreen
 import com.example.games.haftkhabis.viewmodel.HaftKhabisSessionViewModel
+import com.example.games.monopoly.model.MonopolyPhase
+import com.example.games.monopoly.ui.screens.MonopolyMatchWorkspaceScreen
+import com.example.games.monopoly.ui.screens.MonopolyNearbyLobbyScreen
+import com.example.games.monopoly.ui.screens.MonopolyPassAndPlayLobbyScreen
+import com.example.games.monopoly.ui.screens.MonopolyTutorialScreen
+import com.example.games.monopoly.viewmodel.MonopolySessionViewModel
 import com.example.hub.GameLauncherScreen
 import com.example.hub.GuildHallHomeScreen
 import com.example.hub.OnlineLoungeScreen
 import com.example.hub.PlayerProfileScreen
+import com.example.hub.RoomChatModalSheet
 import com.example.hub.RoomCreationRequest
 import com.example.hub.SettingsScreen
 import com.example.hub.UpdateAvailableDialog
@@ -176,6 +183,10 @@ object GuildHallRoutes {
     const val HAFT_KHABIS_PASS_AND_PLAY = "haft_khabis_pass_and_play"
     const val HAFT_KHABIS_NEARBY = "haft_khabis_nearby"
     const val HAFT_KHABIS_MATCH = "haft_khabis_match"
+    const val MONOPOLY_TUTORIAL = "monopoly_tutorial"
+    const val MONOPOLY_PASS_AND_PLAY = "monopoly_pass_and_play"
+    const val MONOPOLY_NEARBY = "monopoly_nearby"
+    const val MONOPOLY_MATCH = "monopoly_match"
 
     fun gameLauncher(gameId: String): String = "game_launcher/$gameId"
     fun playerProfile(uid: String? = null): String =
@@ -223,6 +234,7 @@ fun GuildHallApp(
     hokmViewModel: HokmSessionViewModel = viewModel(),
     heartsViewModel: HeartsSessionViewModel = viewModel(),
     haftKhabisViewModel: HaftKhabisSessionViewModel = viewModel(),
+    monopolyViewModel: MonopolySessionViewModel = viewModel(),
 ) {
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -241,6 +253,8 @@ fun GuildHallApp(
     val heartsNearbyState by heartsViewModel.nearbyState.collectAsStateWithLifecycle()
     val haftKhabisUiState by haftKhabisViewModel.uiState.collectAsStateWithLifecycle()
     val haftKhabisNearbyState by haftKhabisViewModel.nearbyState.collectAsStateWithLifecycle()
+    val monopolyUiState by monopolyViewModel.uiState.collectAsStateWithLifecycle()
+    val monopolyNearbyState by monopolyViewModel.nearbyState.collectAsStateWithLifecycle()
 
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
@@ -430,6 +444,27 @@ fun GuildHallApp(
         }
     }
 
+    // Sync shared GuildHall sound, profile, online room, Daily Missions & match statistics with MonopolySessionViewModel
+    LaunchedEffect(viewModel.soundManager) {
+        monopolyViewModel.attachSoundManager(viewModel.soundManager)
+    }
+    LaunchedEffect(uiState.localDisplayName, uiState.localAvatarId) {
+        monopolyViewModel.syncProfile(uiState.localDisplayName, uiState.localAvatarId)
+    }
+    LaunchedEffect(uiState.activeOnlineRoom) {
+        monopolyViewModel.syncOnlineRoom(uiState.activeOnlineRoom)
+    }
+    LaunchedEffect(monopolyViewModel) {
+        monopolyViewModel.missionEvents.collect { event ->
+            viewModel.recordExternalMissionEvent(event)
+        }
+    }
+    LaunchedEffect(monopolyViewModel) {
+        monopolyViewModel.matchCompletions.collect { summary ->
+            viewModel.recordMonopolyMatchCompletion(summary)
+        }
+    }
+
     // Automatically transition into the active Match Workspace whenever a Nearby or Online host starts a game
     LaunchedEffect(uiState.gameState?.sessionId) {
         if (uiState.gameState != null &&
@@ -503,6 +538,15 @@ fun GuildHallApp(
             }
         }
     }
+    LaunchedEffect(monopolyUiState.matchState?.matchId) {
+        if (monopolyUiState.matchState != null &&
+            navController.currentDestination?.route != GuildHallRoutes.MONOPOLY_MATCH
+        ) {
+            navController.navigate(GuildHallRoutes.MONOPOLY_MATCH) {
+                launchSingleTop = true
+            }
+        }
+    }
 
     val canReplaceWithBot = when (uiState.gameState?.modeEnum()) {
         GameMode.PASS_AND_PLAY -> true
@@ -568,6 +612,7 @@ fun GuildHallApp(
             GuildHallRoutes.HOKM_MATCH -> GameCatalog.HOKM_ID
             GuildHallRoutes.HEARTS_MATCH -> GameCatalog.HEARTS_ID
             GuildHallRoutes.HAFT_KHABIS_MATCH -> GameCatalog.HAFT_KHABIS_ID
+            GuildHallRoutes.MONOPOLY_MATCH -> GameCatalog.MONOPOLY_ID
             else -> ""
         }
         viewModel.setActiveMatchPresence(activeGame)
@@ -585,6 +630,7 @@ fun GuildHallApp(
         hokmUiState.matchState == null,
         heartsUiState.matchState == null,
         haftKhabisUiState.matchState == null,
+        monopolyUiState.matchState == null,
         uiState.activeOnlineRoom == null,
     ) {
         if (signedInUid == null || uiState.activeOnlineRoom != null) return@LaunchedEffect
@@ -597,6 +643,7 @@ fun GuildHallApp(
             currentRoute == GuildHallRoutes.HOKM_MATCH && hokmUiState.matchState == null -> GameCatalog.HOKM_ID
             currentRoute == GuildHallRoutes.HEARTS_MATCH && heartsUiState.matchState == null -> GameCatalog.HEARTS_ID
             currentRoute == GuildHallRoutes.HAFT_KHABIS_MATCH && haftKhabisUiState.matchState == null -> GameCatalog.HAFT_KHABIS_ID
+            currentRoute == GuildHallRoutes.MONOPOLY_MATCH && monopolyUiState.matchState == null -> GameCatalog.MONOPOLY_ID
             else -> null
         }
         if (recoveryGameId != null) {
@@ -619,6 +666,7 @@ fun GuildHallApp(
         hokmUiState.savedLocalMatch,
         heartsUiState.savedLocalMatch,
         haftKhabisUiState.savedLocalMatch,
+        monopolyUiState.savedLocalMatch,
         uiState.savedLocalMatch,
     ) {
         listOfNotNull(
@@ -629,6 +677,7 @@ fun GuildHallApp(
             hokmUiState.savedLocalMatch,
             heartsUiState.savedLocalMatch,
             haftKhabisUiState.savedLocalMatch,
+            monopolyUiState.savedLocalMatch,
             uiState.savedLocalMatch,
         ).sortedByDescending { it.savedAtEpochMs }
     }
@@ -684,6 +733,13 @@ fun GuildHallApp(
                     navController.navigate(GuildHallRoutes.HAFT_KHABIS_PASS_AND_PLAY) { launchSingleTop = true }
                 }
             }
+            GameCatalog.MONOPOLY_ID -> {
+                if (monopolyViewModel.resumeSavedLocalMatch()) {
+                    navController.navigate(GuildHallRoutes.MONOPOLY_MATCH) { launchSingleTop = true }
+                } else {
+                    navController.navigate(GuildHallRoutes.MONOPOLY_PASS_AND_PLAY) { launchSingleTop = true }
+                }
+            }
             else -> {
                 if (viewModel.resumeSavedLocalMatch()) {
                     navController.navigate(GuildHallRoutes.CHINATOWN_MATCH) { launchSingleTop = true }
@@ -723,6 +779,10 @@ fun GuildHallApp(
             GameCatalog.HAFT_KHABIS_ID -> {
                 haftKhabisViewModel.discardSavedLocalMatch()
                 navController.navigate(GuildHallRoutes.HAFT_KHABIS_PASS_AND_PLAY) { launchSingleTop = true }
+            }
+            GameCatalog.MONOPOLY_ID -> {
+                monopolyViewModel.discardSavedLocalMatch()
+                navController.navigate(GuildHallRoutes.MONOPOLY_PASS_AND_PLAY) { launchSingleTop = true }
             }
             else -> {
                 viewModel.discardSavedLocalMatch()
@@ -791,7 +851,8 @@ fun GuildHallApp(
             (currentRoute == GuildHallRoutes.SHELEM_MATCH && shelemUiState.matchState?.mode == ShelemPlayMode.ONLINE) ||
             (currentRoute == GuildHallRoutes.HOKM_MATCH && hokmUiState.matchState?.mode == HokmPlayMode.ONLINE) ||
             (currentRoute == GuildHallRoutes.HEARTS_MATCH && heartsUiState.matchState?.mode == HeartsPlayMode.ONLINE) ||
-            (currentRoute == GuildHallRoutes.HAFT_KHABIS_MATCH && haftKhabisUiState.matchState?.mode == HaftKhabisPlayMode.ONLINE)
+            (currentRoute == GuildHallRoutes.HAFT_KHABIS_MATCH && haftKhabisUiState.matchState?.mode == HaftKhabisPlayMode.ONLINE) ||
+            (currentRoute == GuildHallRoutes.MONOPOLY_MATCH && monopolyUiState.isOnline)
 
         val chinatownLocalConnected = nearbyState.connectedEndpoints.isNotEmpty() &&
             nearbyState.activeGameId == GameCatalog.CHINATOWN_ID
@@ -1132,6 +1193,7 @@ fun GuildHallApp(
         hokmViewModel,
         heartsViewModel,
         haftKhabisViewModel,
+        monopolyViewModel,
         walkieController,
     ) {
         val observer = LifecycleEventObserver { _, event ->
@@ -1145,6 +1207,7 @@ fun GuildHallApp(
                     hokmViewModel.persistActiveMatchOnBackground()
                     heartsViewModel.persistActiveMatchOnBackground()
                     haftKhabisViewModel.persistActiveMatchOnBackground()
+                    monopolyViewModel.persistActiveMatchOnBackground()
                     viewModel.soundManager.pauseMusic()
                     walkieController.pauseForLifecycleBackground()
                     viewModel.markActiveRoomPresenceForLifecycle(inForeground = false)
@@ -1166,6 +1229,7 @@ fun GuildHallApp(
                     hokmViewModel.onAppForegrounded()
                     heartsViewModel.onAppForegrounded()
                     haftKhabisViewModel.onAppForegrounded()
+                    monopolyViewModel.onAppForegrounded()
                 }
                 else -> Unit
             }
@@ -1422,6 +1486,7 @@ fun GuildHallApp(
                         GameCatalog.HOKM_ID -> hokmUiState.savedLocalMatch
                         GameCatalog.HEARTS_ID -> heartsUiState.savedLocalMatch
                         GameCatalog.HAFT_KHABIS_ID -> haftKhabisUiState.savedLocalMatch
+                        GameCatalog.MONOPOLY_ID -> monopolyUiState.savedLocalMatch
                         else -> uiState.savedLocalMatch
                     }
                     GameLauncherScreen(
@@ -1475,6 +1540,11 @@ fun GuildHallApp(
                                     GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.HAFT_KHABIS_PASS_AND_PLAY)
                                     GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                                 }
+                                GameCatalog.MONOPOLY_ID -> when (mode) {
+                                    GuildPlayMode.NEARBY_LOCAL -> navController.navigate(GuildHallRoutes.MONOPOLY_NEARBY)
+                                    GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.MONOPOLY_PASS_AND_PLAY)
+                                    GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
+                                }
                                 else -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                             }
                         },
@@ -1502,6 +1572,9 @@ fun GuildHallApp(
                                     launchSingleTop = true
                                 }
                                 GameCatalog.HAFT_KHABIS_ID -> navController.navigate(GuildHallRoutes.HAFT_KHABIS_TUTORIAL) {
+                                    launchSingleTop = true
+                                }
+                                GameCatalog.MONOPOLY_ID -> navController.navigate(GuildHallRoutes.MONOPOLY_TUTORIAL) {
                                     launchSingleTop = true
                                 }
                             }
@@ -1561,6 +1634,7 @@ fun GuildHallApp(
                                     GameCatalog.HOKM_ID -> hokmViewModel.startOnlineMatchAsHost(activeRoom)
                                     GameCatalog.HEARTS_ID -> heartsViewModel.startOnlineMatchAsHost(activeRoom)
                                     GameCatalog.HAFT_KHABIS_ID -> haftKhabisViewModel.startOnlineMatchAsHost(activeRoom)
+                                    GameCatalog.MONOPOLY_ID -> monopolyViewModel.startOnlineMatchAsHost(activeRoom)
                                     else -> viewModel.startOnlineMatchAsHost()
                                 }
                             }
@@ -1587,6 +1661,9 @@ fun GuildHallApp(
                                 }
                                 GameCatalog.HAFT_KHABIS_ID -> if (haftKhabisUiState.matchState != null) {
                                     navController.navigate(GuildHallRoutes.HAFT_KHABIS_MATCH) { launchSingleTop = true }
+                                }
+                                GameCatalog.MONOPOLY_ID -> if (monopolyUiState.matchState != null) {
+                                    navController.navigate(GuildHallRoutes.MONOPOLY_MATCH) { launchSingleTop = true }
                                 }
                                 else -> if (uiState.gameState != null) {
                                     navController.navigate(GuildHallRoutes.CHINATOWN_MATCH) { launchSingleTop = true }
@@ -1631,6 +1708,10 @@ fun GuildHallApp(
                                         overrideSeats = finalSeats,
                                     )
                                     GameCatalog.HAFT_KHABIS_ID -> haftKhabisViewModel.startOnlineMatchAsHost(
+                                        room = activeRoom,
+                                        overrideSeats = finalSeats,
+                                    )
+                                    GameCatalog.MONOPOLY_ID -> monopolyViewModel.startOnlineMatchAsHost(
                                         room = activeRoom,
                                         overrideSeats = finalSeats,
                                     )
@@ -2757,6 +2838,150 @@ fun GuildHallApp(
                         },
                     )
                     if (haftKhabisUiState.matchState?.phase == HaftKhabisPhase.MATCH_OVER && uiState.pendingEndGameAwards.isNotEmpty()) {
+                        EndGameAchievementPopupDialog(
+                            awards = uiState.pendingEndGameAwards,
+                            onDismiss = viewModel::dismissEndGameAwards,
+                        )
+                    }
+                }
+
+                composable(GuildHallRoutes.MONOPOLY_TUTORIAL) {
+                    MonopolyTutorialScreen(
+                        onFinish = {
+                            viewModel.recordExternalMissionEvent(MissionEvent.TutorialCompleted(GameCatalog.MONOPOLY_ID))
+                            monopolyViewModel.startPassAndPlayMatch()
+                            navController.navigate(GuildHallRoutes.MONOPOLY_MATCH) { launchSingleTop = true }
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(GuildHallRoutes.MONOPOLY_PASS_AND_PLAY) {
+                    MonopolyPassAndPlayLobbyScreen(
+                        uiState = monopolyUiState,
+                        onSelectPlayerCount = monopolyViewModel::setPlayerCount,
+                        onUpdateSeatName = monopolyViewModel::updateSeatName,
+                        onToggleSeatBot = monopolyViewModel::toggleSeatBot,
+                        onCycleSeatToken = monopolyViewModel::cycleSeatToken,
+                        onSetAuctionsEnabled = monopolyViewModel::setAuctionsEnabled,
+                        onSetFreeParkingJackpotEnabled = monopolyViewModel::setFreeParkingJackpotEnabled,
+                        onSetDoubleGoBonusEnabled = monopolyViewModel::setDoubleGoBonusEnabled,
+                        onSetBotDifficulty = monopolyViewModel::setBotDifficulty,
+                        onResumeSavedMatch = {
+                            if (monopolyViewModel.resumeSavedLocalMatch()) {
+                                navController.navigate(GuildHallRoutes.MONOPOLY_MATCH) { launchSingleTop = true }
+                            }
+                        },
+                        onDiscardSavedMatch = monopolyViewModel::discardSavedLocalMatch,
+                        onStartMatch = {
+                            monopolyViewModel.startPassAndPlayMatch()
+                            navController.navigate(GuildHallRoutes.MONOPOLY_MATCH) { launchSingleTop = true }
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(GuildHallRoutes.MONOPOLY_NEARBY) {
+                    MonopolyNearbyLobbyScreen(
+                        uiState = monopolyUiState,
+                        nearbyState = monopolyNearbyState,
+                        onHostTable = monopolyViewModel::hostNearbyTable,
+                        onScanTables = monopolyViewModel::scanNearbyTables,
+                        onConnectTable = monopolyViewModel::connectToNearbyTable,
+                        onStopNearby = monopolyViewModel::stopNearbySession,
+                        onStartNearbyMatch = {
+                            monopolyViewModel.startNearbyMatchAsHost()
+                            navController.navigate(GuildHallRoutes.MONOPOLY_MATCH) { launchSingleTop = true }
+                        },
+                        onSetAuctionsEnabled = monopolyViewModel::setAuctionsEnabled,
+                        onSetFreeParkingJackpotEnabled = monopolyViewModel::setFreeParkingJackpotEnabled,
+                        onSetDoubleGoBonusEnabled = monopolyViewModel::setDoubleGoBonusEnabled,
+                        onSetBotDifficulty = monopolyViewModel::setBotDifficulty,
+                        onBack = {
+                            monopolyViewModel.stopNearbySession()
+                            navController.popBackStack()
+                        },
+                    )
+                }
+
+                composable(GuildHallRoutes.MONOPOLY_MATCH) {
+                    val monopolyRoom = uiState.activeOnlineRoom?.takeIf { it.gameId == GameCatalog.MONOPOLY_ID }
+                    val currentUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull().orEmpty()
+                    val matchState = monopolyUiState.matchState
+                    var showMonopolyChat by remember { mutableStateOf(false) }
+
+                    MonopolyMatchWorkspaceScreen(
+                        uiState = monopolyUiState,
+                        canLocalControlTurn = matchState != null && monopolyViewModel.canLocalUserControlActiveTurn(monopolyUiState, matchState),
+                        canLocalBidAuction = matchState != null && monopolyViewModel.canLocalUserBidInAuction(monopolyUiState, matchState),
+                        soundEnabled = uiState.soundEnabled,
+                        showChatButton = monopolyRoom != null && monopolyUiState.isOnline,
+                        unreadChatCount = uiState.roomChatState.unreadCount,
+                        onToggleSound = viewModel::toggleSoundEnabled,
+                        onOpenChat = {
+                            showMonopolyChat = true
+                            viewModel.setRoomChatOpen(true)
+                        },
+                        onBoardSpaceTapped = monopolyViewModel::onBoardSpaceTapped,
+                        onDismissInspectedSpace = monopolyViewModel::dismissInspectedSpace,
+                        onDismissHandoff = monopolyViewModel::dismissHandoff,
+                        onRollDice = monopolyViewModel::onRollDice,
+                        onPayJailBail = monopolyViewModel::onPayJailBail,
+                        onUseJailCard = monopolyViewModel::onUseJailCard,
+                        onBuyProperty = monopolyViewModel::onBuyProperty,
+                        onDeclineProperty = monopolyViewModel::onDeclineProperty,
+                        onPlaceAuctionBid = monopolyViewModel::onPlaceAuctionBid,
+                        onPassAuction = monopolyViewModel::onPassAuction,
+                        onBuildHouse = monopolyViewModel::onBuildHouse,
+                        onSellHouse = monopolyViewModel::onSellHouse,
+                        onMortgage = monopolyViewModel::onMortgageProperty,
+                        onUnmortgage = monopolyViewModel::onUnmortgageProperty,
+                        onOpenTradeDrawer = { monopolyViewModel.openTradeDrawer() },
+                        onCloseTradeDrawer = monopolyViewModel::closeTradeDrawer,
+                        onSelectTradePartner = monopolyViewModel::selectTradePartner,
+                        onTradeOfferCashChange = monopolyViewModel::setTradeOfferCash,
+                        onTradeRequestCashChange = monopolyViewModel::setTradeRequestCash,
+                        onTradeOfferJailChange = monopolyViewModel::setTradeOfferJailCards,
+                        onTradeRequestJailChange = monopolyViewModel::setTradeRequestJailCards,
+                        onSubmitTradeOffer = monopolyViewModel::submitTradeDraft,
+                        onRespondTrade = monopolyViewModel::onRespondToTrade,
+                        onSettleDebt = monopolyViewModel::onSettleDebt,
+                        onDeclareBankruptcy = monopolyViewModel::onDeclareBankruptcy,
+                        onEndTurn = monopolyViewModel::onEndTurn,
+                        onToggleLogs = monopolyViewModel::toggleLogsDialog,
+                        onToggleRules = monopolyViewModel::toggleRulesDialog,
+                        onConcludeByNetWorth = monopolyViewModel::onConcludeByNetWorth,
+                        onPlayAgain = {
+                            monopolyViewModel.startPassAndPlayMatch()
+                        },
+                        onLeaveMatch = {
+                            monopolyViewModel.leaveActiveMatch()
+                            viewModel.clearOnlineRecoveryPointer()
+                            val room = uiState.activeOnlineRoom
+                            if (room?.gameId == GameCatalog.MONOPOLY_ID) {
+                                if (room.status == "IN_PROGRESS") {
+                                    viewModel.detachActiveOnlineRoomToBackground()
+                                } else {
+                                    viewModel.leaveActiveOnlineLobby(terminateIfHost = false)
+                                }
+                            }
+                            navController.popBackStack(GuildHallRoutes.HOME_HUB, inclusive = false)
+                        },
+                    )
+                    if (showMonopolyChat && monopolyRoom != null) {
+                        RoomChatModalSheet(
+                            roomCode = monopolyRoom.roomCode,
+                            currentUid = currentUid,
+                            chatState = uiState.roomChatState,
+                            onSendMessage = viewModel::sendRoomChatMessage,
+                            onClearError = viewModel::clearRoomChatError,
+                            onDismiss = {
+                                showMonopolyChat = false
+                                viewModel.setRoomChatOpen(false)
+                            },
+                        )
+                    }
+                    if (matchState?.phaseEnum() == MonopolyPhase.GAME_OVER && uiState.pendingEndGameAwards.isNotEmpty()) {
                         EndGameAchievementPopupDialog(
                             awards = uiState.pendingEndGameAwards,
                             onDismiss = viewModel::dismissEndGameAwards,

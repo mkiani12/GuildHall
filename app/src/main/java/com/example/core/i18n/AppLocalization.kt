@@ -544,6 +544,7 @@ interface AppStrings {
         GameCatalog.HOKM_ID -> if (isPersian) "میز حکم" else "Hokm Table"
         GameCatalog.HEARTS_ID -> if (isPersian) "میز هارتس" else "Hearts Table"
         GameCatalog.HAFT_KHABIS_ID -> if (isPersian) "میز هفت خبیث" else "Haft Khabis"
+        GameCatalog.MONOPOLY_ID -> if (isPersian) "تخته آتلانتیک سیتی" else "Atlantic City Board"
         else -> "${digits(completedBusinesses)} $completedShopsUnit"
     }
 
@@ -559,6 +560,7 @@ interface AppStrings {
         } else {
             "${digits(finalCash)} pts"
         }
+        GameCatalog.MONOPOLY_ID -> formatUsd(finalCash)
         else -> formatUsd(finalCash)
     }
 
@@ -713,6 +715,19 @@ interface AppStrings {
                 "HAFT KHABIS ACADEMY · 2–5P",
                 "Interactive Haft Khabis Guide",
                 "Master Evil 7 (+2 stack), 2 (Pick Target), 8 (Bonus Play), 10 (Reverse), Ace (Skip), Wild Jack, and Tak-Kart calls.",
+            )
+        }
+        com.example.core.registry.GameCatalog.MONOPOLY_ID -> if (isPersian) {
+            Triple(
+                "آکادمی مونوپولی · ۲ تا ۶ نفر",
+                "آموزش مونوپولی کلاسیک آتلانتیک سیتی",
+                "مزایده زنده املاک، ساخت خانه و هتل یکنواخت، معامله مستقیم روی نقشه، رهن و قوانین زندان را بیاموزید.",
+            )
+        } else {
+            Triple(
+                "MONOPOLY ACADEMY · 2–6P",
+                "Interactive Monopoly Classic Guide",
+                "Master live property auctions, even house & hotel building, tap-on-board trading, mortgages, and Jail rules.",
             )
         }
         else -> Triple(tutorialCardBadge, tutorialCardTitle, tutorialCardSubtitle)

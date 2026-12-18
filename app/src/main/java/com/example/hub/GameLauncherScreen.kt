@@ -736,6 +736,10 @@ fun GameLauncherScreen(
                 strings = remember(strings.isPersian) { com.example.games.haftkhabis.ui.HaftKhabisStringBundle(strings.isPersian) },
                 onDismiss = { showRulesSheet = false },
             )
+            GameCatalog.MONOPOLY_ID -> com.example.games.monopoly.ui.components.MonopolyRulesDialog(
+                isPersian = strings.isPersian,
+                onDismiss = { showRulesSheet = false },
+            )
         }
     }
 

@@ -2647,6 +2647,131 @@ test("Haft Khabis Royal (haft_khabis): online room lifecycle, HAFT_KHABIS_ACTION
   );
 });
 
+test("Monopoly Classic (monopoly_classic): online room lifecycle, MONOPOLY_ACTION queue, phases, and match archive", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  const monoRoom = "MN4021";
+
+  // 1. Create Monopoly Classic online room in ROLL_DICE phase
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(monoRoom).set(
+      makeRoomPayload({
+        gameId: "monopoly_classic",
+        roomCode: monoRoom,
+        phase: "ROLL_DICE",
+      })
+    )
+  );
+
+  // 2. Bob joins lobby, Alice starts IN_PROGRESS match
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(monoRoom).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(1700),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(monoRoom).update({
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "ROLL_DICE",
+      revision: 1,
+      boardState: { stateJson: "{\"turnNumber\":1,\"phase\":\"ROLL_DICE\"}" },
+      updatedAt: nowPast(1600),
+    })
+  );
+
+  // 3. Seated member Bob submits MONOPOLY_ACTION; unregistered action and outsider denied
+  await assertSucceeds(
+    bobDb
+      .collection("onlineRooms")
+      .doc(monoRoom)
+      .collection("actions")
+      .doc("mono_act_1")
+      .set({
+        roomId: monoRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "MONOPOLY_ACTION",
+        payload: { type: "ROLL_DICE", playerId: BOB_UID },
+        processed: false,
+        createdAt: nowPast(1500),
+        updatedAt: nowPast(1500),
+      })
+  );
+
+  await assertFails(
+    bobDb
+      .collection("onlineRooms")
+      .doc(monoRoom)
+      .collection("actions")
+      .doc("mono_bad_act")
+      .set({
+        roomId: monoRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "MONOPOLY_PRINT_MONEY",
+        payload: {},
+        processed: false,
+        createdAt: nowPast(1450),
+        updatedAt: nowPast(1450),
+      })
+  );
+  await assertFails(carolDb.collection("onlineRooms").doc(monoRoom).get());
+
+  // 4. Advance across all Monopoly phases (RESOLVE_SPACE, AUCTION, MANAGE_TURN, DEBT_RECOVERY) -> GAME_OVER
+  const phases = ["RESOLVE_SPACE", "AUCTION", "MANAGE_TURN", "DEBT_RECOVERY"];
+  for (let i = 0; i < phases.length; i++) {
+    await assertSucceeds(
+      aliceDb.collection("onlineRooms").doc(monoRoom).update({
+        phase: phases[i],
+        revision: i + 2,
+        boardState: { stateJson: JSON.stringify({ phase: phases[i] }) },
+        updatedAt: nowPast(1300 - i * 50),
+      })
+    );
+  }
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(monoRoom).update({
+      status: "FINISHED",
+      year: 24,
+      phase: "GAME_OVER",
+      revision: phases.length + 2,
+      boardState: { stateJson: "{\"phase\":\"GAME_OVER\"}" },
+      updatedAt: nowPast(600),
+    })
+  );
+
+  // 5. Archiving a Monopoly Classic match record succeeds
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("matchHistory")
+      .doc("mono_match_1")
+      .set({
+        gameId: "monopoly_classic",
+        mode: "ONLINE",
+        playerName: "Alice",
+        winnerName: "Alice",
+        finalCash: 3450,
+        rank: 1,
+        playerCount: 4,
+        completedBusinesses: 2,
+        createdAt: nowPast(400),
+      })
+  );
+});
+
 test("Dead of Winter extended online actions (repeat search, card request, panic, rest, scavenger gear) succeed for room members and reject outsiders/unknown types", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();

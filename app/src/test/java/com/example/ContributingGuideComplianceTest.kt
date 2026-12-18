@@ -49,7 +49,7 @@ import kotlin.random.Random
 class ContributingGuideComplianceTest {
 
     @Test
-    fun `GameCatalog registers all eight games with EN and FA metadata and 3 modes`() {
+    fun `GameCatalog registers all nine games with EN and FA metadata and 3 modes`() {
         val ids = GameCatalog.allGames.map { it.gameId }.toSet()
         assertEquals(
             setOf(
@@ -61,6 +61,7 @@ class ContributingGuideComplianceTest {
                 GameCatalog.HOKM_ID,
                 GameCatalog.HEARTS_ID,
                 GameCatalog.HAFT_KHABIS_ID,
+                GameCatalog.MONOPOLY_ID,
             ),
             ids,
         )
@@ -541,6 +542,7 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/shelem/ui/screens/ShelemLobbyScreens.kt",
             "app/src/main/java/com/example/games/hearts/ui/screens/HeartsLobbyScreens.kt",
             "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisLobbyScreens.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/screens/MonopolyLobbyScreens.kt",
         )
         lobbyFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
@@ -557,6 +559,7 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/shelem/ui/screens/ShelemMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/hearts/ui/screens/HeartsMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/screens/MonopolyMatchWorkspaceScreen.kt",
         )
         workspaceFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
@@ -571,13 +574,14 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/shelem/ui/screens/ShelemMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/hearts/ui/screens/HeartsMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyLandscapeTopHud.kt",
         )
         hudFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
             assertTrue("$relPath must mount GuildTopHudMenuButton", src.contains("GuildTopHudMenuButton"))
         }
 
-        // Enforce zero hardcoded hex colors in shared menu kit, Dead of Winter HUD/Scavenger, Shelem, Hearts, and ALL Haft Khabis UI files
+        // Enforce zero hardcoded hex colors in shared menu kit, Dead of Winter HUD/Scavenger, Shelem, Hearts, Haft Khabis, and ALL Monopoly UI files
         val hexColorRegex = Regex("""Color\s*\(\s*0x[0-9A-Fa-f]+""")
         listOf(
             "app/src/main/java/com/example/core/ui/GuildMenuComponents.kt",
@@ -598,6 +602,15 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/haftkhabis/ui/components/HaftKhabisOverlays.kt",
             "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisLobbyScreens.kt",
             "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyBoardCanvas.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyBoardVectorArt.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyLandscapeTopHud.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyCommandDock.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyTradeDrawer.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyOverlays.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/screens/MonopolyMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/screens/MonopolyLobbyScreens.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/screens/MonopolyTutorialScreen.kt",
         ).forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
             assertFalse(
@@ -605,6 +618,66 @@ class ContributingGuideComplianceTest {
                 hexColorRegex.containsMatchIn(src),
             )
         }
+    }
+
+    @Test
+    fun `Monopoly Classic unlocks all 5 Trophy Hall badges and handles 90s disconnect reclaim`() {
+        val state = com.example.games.monopoly.engine.MonopolyEngine.createMatch(
+            seats = listOf(
+                com.example.games.monopoly.engine.MonopolySeatSpec("m1", "Aria"),
+                com.example.games.monopoly.engine.MonopolySeatSpec("m2", "Bram"),
+                com.example.games.monopoly.engine.MonopolySeatSpec("m3", "Cyrus"),
+            ),
+            matchId = "monopoly_compliance",
+            seed = 77L,
+        )
+        val records = com.example.games.monopoly.engine.MonopolyDisconnectSupport.markDisconnected(
+            emptyMap(),
+            "m2",
+            nowMs = 10_000L,
+        )
+        val beforeExpiry = com.example.games.monopoly.engine.MonopolyDisconnectSupport.evaluateTimeouts(
+            state = state,
+            records = records,
+            nowMs = 10_000L + com.example.games.monopoly.engine.MonopolyDisconnectSupport.RECONNECT_GRACE_MS - 1L,
+        )
+        assertFalse(beforeExpiry.first.playerById("m2")!!.disconnectedBotTakeover)
+
+        val afterExpiry = com.example.games.monopoly.engine.MonopolyDisconnectSupport.evaluateTimeouts(
+            state = state,
+            records = records,
+            nowMs = 10_000L + com.example.games.monopoly.engine.MonopolyDisconnectSupport.RECONNECT_GRACE_MS,
+        )
+        assertTrue(afterExpiry.first.playerById("m2")!!.disconnectedBotTakeover)
+
+        val reconnected = com.example.games.monopoly.engine.MonopolyDisconnectSupport.markReconnected(
+            state = afterExpiry.first,
+            records = afterExpiry.second,
+            playerId = "m2",
+        )
+        assertFalse(reconnected.first.playerById("m2")!!.disconnectedBotTakeover)
+        assertNull(reconnected.second["m2"])
+
+        val ach = AchievementEvaluator.evaluateMonopolyMatchEnd(
+            playerName = "Aria",
+            avatarId = 0,
+            won = true,
+            auctionsWon = 3,
+            highestHotelsOwned = 3,
+            ownedRailroads = 4,
+            everMortgaged = false,
+            existingState = LocalAchievementState(),
+        )
+        assertEquals(
+            setOf(
+                AchievementId.MONOPOLY_FIRST_VICTORY,
+                AchievementId.MONOPOLY_AUCTIONEER,
+                AchievementId.MONOPOLY_HOTEL_MAGNATE,
+                AchievementId.MONOPOLY_DEBT_FREE_VICTOR,
+                AchievementId.MONOPOLY_RAILROAD_BARON,
+            ),
+            ach.newlyUnlocked.map { it.spec.id }.toSet(),
+        )
     }
 
     private fun resolveRepoRoot(): File {

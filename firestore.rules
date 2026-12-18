@@ -181,7 +181,8 @@ service cloud.firestore {
         'SOLO_TRUMP', 'PLAYING', 'HAND_SCORING', 'MATCH_OVER',
         'HAKEM_SELECTION', 'TRUMP_SELECTION', 'BAAM_DECISION', 'HAND_SUMMARY',
         'PASSING', 'MOON_DECISION',
-        'CHOOSE_SUIT', 'CHOOSE_TARGET', 'ROUND_SUMMARY'
+        'CHOOSE_SUIT', 'CHOOSE_TARGET', 'ROUND_SUMMARY',
+        'ROLL_DICE', 'RESOLVE_SPACE', 'AUCTION', 'MANAGE_TURN', 'DEBT_RECOVERY'
       ];
     }
 
@@ -285,7 +286,8 @@ service cloud.firestore {
         'SHELEM_ACTION',
         'HOKM_ACTION',
         'HEARTS_ACTION',
-        'HAFT_KHABIS_ACTION'
+        'HAFT_KHABIS_ACTION',
+        'MONOPOLY_ACTION'
       ];
     }
 
@@ -295,7 +297,7 @@ service cloud.firestore {
 
     // Registered GuildHall GameCatalog IDs
     function isValidGameId(gameId) {
-      return gameId in ['chinatown_1965', 'risk_world', 'terraforming_mars', 'dead_of_winter', 'shelem_classic', 'hokm_classic', 'hearts_classic', 'haft_khabis'];
+      return gameId in ['chinatown_1965', 'risk_world', 'terraforming_mars', 'dead_of_winter', 'shelem_classic', 'hokm_classic', 'hearts_classic', 'haft_khabis', 'monopoly_classic'];
     }
 
     function isValidMissionGameId(gameId) {
@@ -777,7 +779,7 @@ service cloud.firestore {
         incoming().roster.size() == 1 &&
         incoming().status == 'LOBBY' &&
         incoming().year == 1 &&
-        incoming().phase in ['DEAL_LOTS', 'SETUP_CLAIM', 'REINFORCE', 'MARS_CORP_SELECT', 'PLAYER_TURNS', 'BIDDING', 'HAKEM_SELECTION', 'PASSING', 'PLAYING'] &&
+        incoming().phase in ['DEAL_LOTS', 'SETUP_CLAIM', 'REINFORCE', 'MARS_CORP_SELECT', 'PLAYER_TURNS', 'BIDDING', 'HAKEM_SELECTION', 'PASSING', 'PLAYING', 'ROLL_DICE'] &&
         incoming().revision == 0;
 
       function canUpdateRoomPresence(inc, ext, uid) {

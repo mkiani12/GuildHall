@@ -92,6 +92,9 @@ class GuildHallIntegrationParityTest {
         assertEquals("7 pts", EnglishStrings.matchHistoryScoreHeadline(GameCatalog.HOKM_ID, 0, 7))
         assertEquals("Hearts Table", EnglishStrings.matchHistorySubtext(GameCatalog.HEARTS_ID, 0))
         assertEquals("Haft Khabis", EnglishStrings.matchHistorySubtext(GameCatalog.HAFT_KHABIS_ID, 0))
+        assertEquals("Atlantic City Board", EnglishStrings.matchHistorySubtext(GameCatalog.MONOPOLY_ID, 2))
+        assertTrue(EnglishStrings.matchHistoryScoreHeadline(GameCatalog.MONOPOLY_ID, 2, 3450).contains("$3,450"))
+        assertTrue(PersianStrings.matchHistorySubtext(GameCatalog.MONOPOLY_ID, 2).contains("آتلانتیک"))
 
         // Verify Persian localization also never leaks Chinatown USD or shops
         assertFalse(PersianStrings.matchHistoryScoreHeadline(GameCatalog.SHELEM_ID, 0, 1165).contains("$"))

@@ -1692,6 +1692,7 @@ private fun OnlineWaitingRoomCard(
                         GameCatalog.HOKM_ID -> if (strings.isPersian) "قرعه تک و شروع حُکم" else "Draw Ace & Start Hokm"
                         GameCatalog.HEARTS_ID -> if (strings.isPersian) "پخش دست اول هارتس" else "Deal First Hearts Hand"
                         GameCatalog.HAFT_KHABIS_ID -> if (strings.isPersian) "پخش دست هفت خبیث" else "Deal Haft Khabis Hand"
+                        GameCatalog.MONOPOLY_ID -> if (strings.isPersian) "آغاز مونوپولی آتلانتیک سیتی" else "Launch Atlantic City Board"
                         else -> strings.dealYear1Label
                     }
                     Text(

@@ -115,6 +115,7 @@ object GameCatalog {
     const val HOKM_ID = "hokm_classic"
     const val HEARTS_ID = "hearts_classic"
     const val HAFT_KHABIS_ID = "haft_khabis"
+    const val MONOPOLY_ID = "monopoly_classic"
 
     val allGames: List<GameDescriptor> = listOf(
         GameDescriptor(
@@ -285,6 +286,28 @@ object GameCatalog {
             minPlayers = 2,
             maxPlayers = 5,
             estimatedMinutes = 15,
+            supportedModes = listOf(
+                GuildPlayMode.NEARBY_LOCAL,
+                GuildPlayMode.PASS_AND_PLAY,
+                GuildPlayMode.ONLINE,
+            ),
+            hasInteractiveTutorial = true,
+            hasRulesAid = true,
+        ),
+        GameDescriptor(
+            gameId = MONOPOLY_ID,
+            category = GameCategory.BOARD_GAMES,
+            titleEn = "Monopoly Classic",
+            titleFa = "مونوپولی کلاسیک",
+            subtitleEn = "Atlantic City real estate in a gilded parlor: live auctions, tap-on-board trades, houses & hotels.",
+            subtitleFa = "معاملات املاک آتلانتیک سیتی در سالن طلایی: مزایده زنده، معامله روی نقشه، خانه و هتل.",
+            badgeEn = "2–6P · ATLANTIC CITY",
+            badgeFa = "۲ تا ۶ نفر · آتلانتیک سیتی",
+            iconRes = R.drawable.img_monopoly_icon,
+            bannerRes = R.drawable.img_monopoly_banner,
+            minPlayers = 2,
+            maxPlayers = 6,
+            estimatedMinutes = 40,
             supportedModes = listOf(
                 GuildPlayMode.NEARBY_LOCAL,
                 GuildPlayMode.PASS_AND_PLAY,

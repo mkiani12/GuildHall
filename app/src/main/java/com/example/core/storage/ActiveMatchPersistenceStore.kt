@@ -9,6 +9,8 @@ import com.example.games.deadofwinter.model.DowPhase
 import com.example.games.mars.model.MarsMatchState
 import com.example.games.mars.model.MarsPhase
 import com.example.games.mars.model.MarsPlayMode
+import com.example.games.monopoly.model.MonopolyGameState
+import com.example.games.monopoly.model.MonopolyPhase
 import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskPhase
 import com.example.games.shelem.model.ShelemMatchState
@@ -170,6 +172,7 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
         GameCatalog.HOKM_ID -> File(storageDir, "hokm_local.json")
         GameCatalog.HEARTS_ID -> File(storageDir, "hearts_local.json")
         GameCatalog.HAFT_KHABIS_ID -> File(storageDir, "haft_khabis_local.json")
+        GameCatalog.MONOPOLY_ID -> File(storageDir, "monopoly_local.json")
         else -> null
     }
 
@@ -217,6 +220,7 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
             GameCatalog.HOKM_ID,
             GameCatalog.HEARTS_ID,
             GameCatalog.HAFT_KHABIS_ID,
+            GameCatalog.MONOPOLY_ID,
             GameCatalog.CHINATOWN_ID,
         )
 
@@ -376,6 +380,32 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
                 playerCount = state.players.size,
                 progressEn = "Hand ${state.roundNumber} · $phaseEn · $scoreEn",
                 progressFa = "دست ${toPersianDigits(state.roundNumber)} · $phaseFa · $scoreFa",
+                savedAtEpochMs = savedAtEpochMs,
+            )
+        }
+
+        fun buildMonopolySummary(
+            state: MonopolyGameState,
+            viewingPlayerId: String?,
+            savedAtEpochMs: Long = System.currentTimeMillis(),
+        ): SavedLocalMatchSummary {
+            val (phaseEn, phaseFa) = when (state.phaseEnum()) {
+                MonopolyPhase.ROLL_DICE -> "Roll Dice" to "نوبت تاس"
+                MonopolyPhase.RESOLVE_SPACE -> "Deed Offer" to "خرید ملک"
+                MonopolyPhase.AUCTION -> "Live Auction" to "مزایده زنده"
+                MonopolyPhase.MANAGE_TURN -> "Manage" to "مدیریت املاک"
+                MonopolyPhase.DEBT_RECOVERY -> "Raise Funds" to "تأمین نقدینگی"
+                MonopolyPhase.GAME_OVER -> "Finished" to "پایان بازی"
+            }
+            return SavedLocalMatchSummary(
+                gameId = GameCatalog.MONOPOLY_ID,
+                sessionId = state.matchId,
+                playMode = "PASS_AND_PLAY",
+                viewingPlayerId = viewingPlayerId,
+                playerNames = state.players.map { it.name },
+                playerCount = state.players.size,
+                progressEn = "Round ${state.roundNumber} · $phaseEn · ${state.activeNonBankruptPlayers.size}/${state.players.size} Solvent",
+                progressFa = "دور ${toPersianDigits(state.roundNumber)} · $phaseFa · ${toPersianDigits(state.activeNonBankruptPlayers.size)} فعال",
                 savedAtEpochMs = savedAtEpochMs,
             )
         }

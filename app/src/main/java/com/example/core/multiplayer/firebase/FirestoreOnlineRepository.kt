@@ -221,6 +221,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         GameCatalog.HOKM_ID -> "HAKEM_SELECTION"
         GameCatalog.HEARTS_ID -> "PASSING"
         GameCatalog.HAFT_KHABIS_ID -> "PLAYING"
+        GameCatalog.MONOPOLY_ID -> "ROLL_DICE"
         else -> GamePhase.DEAL_LOTS.name
     }
 

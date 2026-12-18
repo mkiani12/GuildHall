@@ -1140,6 +1140,61 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun recordMonopolyMatchCompletion(completion: com.example.games.monopoly.viewmodel.MonopolyMatchCompletion) {
+        val currentAch = _uiState.value.achievementState
+        val evaluated = AchievementEvaluator.evaluateMonopolyMatchEnd(
+            playerName = completion.localPlayerName,
+            avatarId = _uiState.value.localAvatarId,
+            won = completion.wonMatch,
+            auctionsWon = completion.auctionsWon,
+            highestHotelsOwned = completion.highestHotelsOwned,
+            ownedRailroads = completion.ownedRailroads,
+            everMortgaged = completion.everMortgaged,
+            existingState = currentAch,
+        )
+        _uiState.update { state ->
+            state.copy(
+                achievementState = evaluated.updatedState,
+                pendingEndGameAwards = evaluated.newlyUnlocked,
+                lastMatchEarnedAwards = evaluated.newlyUnlocked,
+            )
+        }
+        viewModelScope.launch {
+            prefs.saveAchievementState(evaluated.updatedState)
+            val storageMode = when (completion.mode) {
+                com.example.core.registry.GuildPlayMode.ONLINE -> GameMode.ONLINE.name
+                com.example.core.registry.GuildPlayMode.NEARBY_LOCAL -> GameMode.NEARBY_LOCAL.name
+                com.example.core.registry.GuildPlayMode.PASS_AND_PLAY -> GameMode.PASS_AND_PLAY.name
+            }
+            localStorageRepo.recordCompletedMatch(
+                matchKey = "monopoly_${completion.matchId}",
+                gameId = GameCatalog.MONOPOLY_ID,
+                mode = storageMode,
+                playerName = completion.localPlayerName,
+                winnerName = completion.winnerName,
+                finalCash = completion.localNetWorth.coerceAtLeast(0),
+                rank = completion.localRank.coerceIn(1, 6),
+                playerCount = completion.playerCount.coerceIn(2, 6),
+                completedBusinesses = completion.highestHotelsOwned.coerceAtLeast(0),
+            )
+            val user = currentOnlineUser()
+            if (user != null) {
+                getFirestoreRepo()?.archiveMatchRecord(
+                    MatchRecord(
+                        gameId = GameCatalog.MONOPOLY_ID,
+                        mode = storageMode,
+                        playerName = completion.localPlayerName,
+                        winnerName = completion.winnerName,
+                        finalCash = completion.localNetWorth.coerceAtLeast(0),
+                        rank = completion.localRank.coerceIn(1, 6),
+                        playerCount = completion.playerCount.coerceIn(2, 6),
+                        completedBusinesses = completion.highestHotelsOwned.coerceAtLeast(0),
+                    ),
+                )
+            }
+        }
+    }
+
     fun recordMarsMatchCompletion(summary: com.example.games.mars.viewmodel.MarsMatchCompletionSummary) {
         val currentAch = _uiState.value.achievementState
         val evaluated = AchievementEvaluator.evaluateMarsMatchEnd(
