@@ -1224,6 +1224,7 @@ fun GuildHallApp(
                     heartsViewModel.onAppForegrounded()
                     haftKhabisViewModel.onAppForegrounded()
                     monopolyViewModel.onAppForegrounded()
+                    catanViewModel.onAppForegrounded()
                 }
                 else -> Unit
             }

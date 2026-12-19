@@ -3551,6 +3551,178 @@ test("GAME-01 & GAME-04: privateSeats owner-only read / host-only write + 6-game
   }
 });
 
+test("SEC-02 & SEC-03 hardening: Mission slot bounds/unclaim lock + terminal game-over phase on FINISHED", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const walletRef = aliceDb.collection("users").doc(ALICE_UID).collection("dailyMissions").doc("current");
+
+  // 1. Seed valid daily mission wallet with slot 0 claimed and rerollCount = 1
+  await assertSucceeds(
+    walletRef.set(
+      makeInitialMissionsPayload(ALICE_UID, {
+        rerollCount: 1,
+        missions: [
+          {
+            templateId: "gh_play_any_game",
+            gameId: "all_games",
+            objectiveType: "PLAY_MATCH",
+            target: 1,
+            coinReward: 75,
+            progress: 1,
+            claimed: true,
+          },
+        ],
+      })
+    )
+  );
+
+  // 2. Reject progress > target
+  await assertFails(
+    walletRef.update({
+      missions: [
+        {
+          templateId: "gh_play_any_game",
+          gameId: "all_games",
+          objectiveType: "PLAY_MATCH",
+          target: 1,
+          coinReward: 75,
+          progress: 2,
+          claimed: true,
+        },
+      ],
+      updatedAt: nowPast(900),
+    })
+  );
+
+  // 3. Reject forged coinReward or daily_chest_bonus masquerading as a mission slot
+  await assertFails(
+    walletRef.update({
+      missions: [
+        {
+          templateId: "gh_play_any_game",
+          gameId: "all_games",
+          objectiveType: "PLAY_MATCH",
+          target: 1,
+          coinReward: 75,
+          progress: 1,
+          claimed: true,
+        },
+        {
+          templateId: "daily_chest_bonus",
+          gameId: "all_games",
+          objectiveType: "PLAY_MATCH",
+          target: 1,
+          coinReward: 100,
+          progress: 1,
+          claimed: false,
+        },
+      ],
+      updatedAt: nowPast(850),
+    })
+  );
+
+  // 4. Reject same-day un-claim (claimed: true -> false)
+  await assertFails(
+    walletRef.update({
+      missions: [
+        {
+          templateId: "gh_play_any_game",
+          gameId: "all_games",
+          objectiveType: "PLAY_MATCH",
+          target: 1,
+          coinReward: 75,
+          progress: 1,
+          claimed: false,
+        },
+      ],
+      updatedAt: nowPast(800),
+    })
+  );
+
+  // 5. Reject same-day rerollCount reset (1 -> 0)
+  await assertFails(
+    walletRef.update({
+      rerollCount: 0,
+      updatedAt: nowPast(750),
+    })
+  );
+
+  // 6. Online room CANNOT transition IN_PROGRESS -> FINISHED in a non-terminal phase or without revision advance
+  const roomCode = "TERM01";
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(roomCode).set(
+      makeRoomPayload({
+        gameId: "hokm_classic",
+        roomCode,
+        phase: "HAKEM_SELECTION",
+      })
+    )
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      status: "IN_PROGRESS",
+      phase: "PLAYING",
+      revision: 1,
+      updatedAt: nowPast(700),
+    })
+  );
+  // Premature non-terminal phase PLAYING + FINISHED -> REJECTED
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      status: "FINISHED",
+      phase: "PLAYING",
+      revision: 2,
+      winnerUids: [ALICE_UID],
+      updatedAt: nowPast(650),
+    })
+  );
+  // Same revision (1 -> 1) + FINISHED -> REJECTED
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      status: "FINISHED",
+      phase: "MATCH_OVER",
+      revision: 1,
+      winnerUids: [ALICE_UID],
+      updatedAt: nowPast(640),
+    })
+  );
+  // Valid IN_PROGRESS -> FINISHED with revision advance & MATCH_OVER -> SUCCEEDS
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      status: "FINISHED",
+      phase: "MATCH_OVER",
+      revision: 2,
+      winnerUids: [ALICE_UID],
+      updatedAt: nowPast(600),
+    })
+  );
+
+  // 7. Seeded FINISHED room with non-terminal phase cannot mint an onlineMatchReceipt
+  const badFinRoom = "BFIN01";
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("onlineRooms").doc(badFinRoom).set(
+      makeRoomPayload({
+        gameId: "hokm_classic",
+        roomCode: badFinRoom,
+        memberUids: [ALICE_UID, BOB_UID],
+        status: "FINISHED",
+        phase: "PLAYING",
+        revision: 4,
+        winnerUids: [ALICE_UID],
+      })
+    );
+  });
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("onlineMatchReceipts").doc(badFinRoom).set({
+      userId: ALICE_UID,
+      roomId: badFinRoom,
+      gameId: "hokm_classic",
+      won: true,
+      pointsAwarded: 90,
+      createdAt: nowPast(550),
+    })
+  );
+});
+
 
 
 

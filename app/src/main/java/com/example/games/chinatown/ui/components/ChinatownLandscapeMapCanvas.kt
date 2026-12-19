@@ -1001,7 +1001,6 @@ fun ChinatownLandscapeMapCanvas(
                             manualScaleDelta = (manualScaleDelta / 1.25f).coerceIn(1f, 2.4f)
                             if (manualScaleDelta <= 1.02f) manualPanDelta = Offset.Zero
                         },
-                        modifier = Modifier.size(32.dp),
                     ) {
                         Icon(Icons.Default.Remove, contentDescription = "Zoom out", tint = IvoryCardSurface, modifier = Modifier.size(15.dp))
                     }
@@ -1018,7 +1017,6 @@ fun ChinatownLandscapeMapCanvas(
                             manualScaleDelta = 1f
                             manualPanDelta = Offset.Zero
                         },
-                        modifier = Modifier.size(32.dp),
                     ) {
                         Icon(Icons.Default.FitScreen, contentDescription = strings.fullMapButton, tint = BurnishedGoldBright, modifier = Modifier.size(15.dp))
                     }
@@ -1033,7 +1031,6 @@ fun ChinatownLandscapeMapCanvas(
                             haptics.cardTap()
                             manualScaleDelta = (manualScaleDelta * 1.25f).coerceIn(1f, 2.4f)
                         },
-                        modifier = Modifier.size(32.dp),
                     ) {
                         Icon(Icons.Default.Add, contentDescription = "Zoom in", tint = IvoryCardSurface, modifier = Modifier.size(15.dp))
                     }

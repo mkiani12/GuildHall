@@ -41,8 +41,24 @@ jobs:
       - name: Check firestore.test.js syntax
         run: node --check firestore.test.js
 
+      - name: Install Firestore rules test dependencies
+        shell: bash
+        run: |
+          mkdir -p /tmp/firestore-test-deps
+          npm --prefix /tmp/firestore-test-deps install --no-save --no-audit --no-fund \
+            @firebase/rules-unit-testing@5.0.1 \
+            firebase@12.0.0 \
+            firebase-tools@15.38.1
+
       - name: Run Firestore security rules emulator tests
-        run: npx --yes firebase-tools@13 emulators:exec --only firestore --project demo-no-project "node --test firestore.test.js"
+        shell: bash
+        env:
+          NODE_PATH: /tmp/firestore-test-deps/node_modules
+        run: >-
+          /tmp/firestore-test-deps/node_modules/.bin/firebase emulators:exec
+          --only firestore
+          --project demo-no-project
+          "node --test firestore.test.js"
 
   build-and-test:
     name: Test, Lint & Build Ready-to-Install APK
@@ -126,14 +142,16 @@ jobs:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          WORKSPACE_DIR: ${{ github.workspace }}
         run: |
           rm -f debug.keystore my-upload-key.jks
 
           # Keep CI APKs in the 100,000+ band (below the 1,000,000+ tagged release band in release.yml)
           # so tagged releases never collide with CI builds and always upgrade cleanly over CI APKs.
-          CI_VERSION_CODE=$(( 100000 + ${{ github.run_number }} ))
+          CI_VERSION_CODE=$(( 100000 + GITHUB_RUN_NUMBER ))
           echo "APP_VERSION_CODE=${CI_VERSION_CODE}" >> "$GITHUB_ENV"
-          echo "APP_VERSION_NAME=ci-${{ github.run_number }}" >> "$GITHUB_ENV"
+          echo "APP_VERSION_NAME=ci-${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
 
           if [ -f debug.keystore.base64 ]; then
             tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore || rm -f debug.keystore
@@ -172,6 +190,8 @@ jobs:
                   -destalias upload
               fi
             fi
+            echo "::add-mask::${EFFECTIVE_STORE_PASS}"
+            echo "::add-mask::${EFFECTIVE_KEY_PASS}"
             echo "STORE_PASSWORD=$EFFECTIVE_STORE_PASS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$EFFECTIVE_KEY_PASS" >> "$GITHUB_ENV"
             SIGNING_MODE="release_secret"
@@ -208,7 +228,7 @@ jobs:
           echo "signing_mode=${SIGNING_MODE}" >> "$GITHUB_OUTPUT"
           echo "cert_sha256=${CERT_SHA256}" >> "$GITHUB_OUTPUT"
           echo "CI APK signing mode=${SIGNING_MODE} · certificate SHA-256: ${CERT_SHA256}"
-          echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PATH=${WORKSPACE_DIR}/my-upload-key.jks" >> "$GITHUB_ENV"
 
       - name: Run GuildHall Compliance Gate (fail-fast)
         run: >-

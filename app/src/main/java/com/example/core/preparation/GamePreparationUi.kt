@@ -1089,9 +1089,7 @@ fun GamePreparationMapDock(
                                 isCollapsed = true
                             },
                             enabled = !isBusy,
-                            modifier = Modifier
-                                .size(32.dp)
-                                .testTag("prep_map_dock_collapse_btn"),
+                            modifier = Modifier.testTag("prep_map_dock_collapse_btn"),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.ChevronRight,
@@ -1111,9 +1109,7 @@ fun GamePreparationMapDock(
                                     onCancel()
                                 },
                                 enabled = !isBusy,
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .testTag("prep_close_btn"),
+                                modifier = Modifier.testTag("prep_close_btn"),
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,

@@ -4,6 +4,11 @@ import com.example.games.catan.engine.CatanEngine
 import com.example.games.catan.engine.CatanSeatSpec
 import com.example.games.catan.model.CatanAction
 import com.example.games.catan.model.CatanPhase
+import com.example.games.hearts.engine.HeartsDisconnectSupport
+import com.example.games.hearts.engine.HeartsEngine
+import com.example.games.hearts.model.HeartsLobbyConfig
+import com.example.games.hearts.model.HeartsSeatDraft
+import kotlin.random.Random
 import com.example.games.monopoly.engine.MonopolyDisconnectSupport
 import com.example.games.monopoly.engine.MonopolyEngine
 import com.example.games.monopoly.engine.MonopolySeatSpec
@@ -24,6 +29,7 @@ import org.junit.Test
  * - GAME-09: Monopoly out-of-turn bankruptcy guard & preserving unrelated pendingDebt.
  * - GAME-13: Bounded diceRollHistory in Catan.
  * - GAME-04: MonopolyDisconnectSupport.markReconnected increments revision on reclaim.
+ * - NEW-04: HeartsEngine.setSeatDisconnected skips no-op revision churn on connected heartbeats.
  */
 class VerifiedReviewFixesTest {
 
@@ -112,6 +118,39 @@ class VerifiedReviewFixesTest {
         val (restored, _) = MonopolyDisconnectSupport.markReconnected(takenOver, emptyMap(), "p2")
         assertFalse(restored.playerById("p2")!!.disconnectedBotTakeover)
         assertEquals(5, restored.revision)
+    }
+
+    @Test
+    fun heartsDisconnectSupportSkipsNoOpRevisionChurnAndReclaimsOnce() {
+        val base = HeartsEngine.createMatch(
+            config = HeartsLobbyConfig(
+                seats = listOf(
+                    HeartsSeatDraft("p1", "Alice", isBot = false),
+                    HeartsSeatDraft("p2", "Bob", isBot = false),
+                    HeartsSeatDraft("p3", "Cara", isBot = true),
+                    HeartsSeatDraft("p4", "Dan", isBot = true),
+                ),
+            ),
+            sessionId = "hearts_reclaim_noop",
+            random = Random(17L),
+        ).copy(revision = 10)
+
+        // Repeated heartbeats for an already-connected human seat must NOT bump revision
+        val (stillConnected, _) = HeartsDisconnectSupport.markReconnected(base, emptyMap(), "p2")
+        assertEquals(10, stillConnected.revision)
+        assertFalse(stillConnected.players.first { it.id == "p2" }.disconnectedBotTakeover)
+
+        // Bots cannot be toggled into disconnectedBotTakeover
+        val (botUntouched, _) = HeartsDisconnectSupport.markReconnected(base, emptyMap(), "p3")
+        assertEquals(10, botUntouched.revision)
+
+        // Reclaiming an actually taken-over human seat bumps revision exactly once
+        val takenOver = base.copy(
+            players = base.players.map { if (it.id == "p2") it.copy(disconnectedBotTakeover = true) else it },
+        )
+        val (reclaimed, _) = HeartsDisconnectSupport.markReconnected(takenOver, emptyMap(), "p2")
+        assertEquals(11, reclaimed.revision)
+        assertFalse(reclaimed.players.first { it.id == "p2" }.disconnectedBotTakeover)
     }
 
     @Test

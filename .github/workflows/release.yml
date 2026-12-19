@@ -41,9 +41,13 @@ jobs:
       - name: Resolve release tag and app version
         id: meta
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG_NAME: ${{ github.event.inputs.tag_name }}
+          RELEASE_TAG_NAME: ${{ github.event.release.tag_name }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="$(printf '%s' "${{ github.event.inputs.tag_name }}" | xargs)"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$(printf '%s' "$INPUT_TAG_NAME" | xargs)"
             if [ -z "$TAG" ]; then
               echo "tag_name input cannot be empty" >&2
               exit 1
@@ -57,8 +61,8 @@ jobs:
               fi
               git push origin "refs/tags/${TAG}"
             fi
-          elif [ "${{ github.event_name }}" = "release" ]; then
-            TAG="${{ github.event.release.tag_name }}"
+          elif [ "$EVENT_NAME" = "release" ]; then
+            TAG="$RELEASE_TAG_NAME"
           else
             TAG="${GITHUB_REF_NAME}"
           fi
@@ -186,6 +190,9 @@ jobs:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          EVENT_NAME: ${{ github.event_name }}
+          ALLOW_EPHEMERAL_KEY: ${{ github.event.inputs.allow_ephemeral_key }}
+          WORKSPACE_DIR: ${{ github.workspace }}
         run: |
           rm -f debug.keystore my-upload-key.jks
 
@@ -227,6 +234,8 @@ jobs:
               fi
             fi
             echo "signing_mode=release_secret" >> "$GITHUB_OUTPUT"
+            echo "::add-mask::${EFFECTIVE_STORE_PASS}"
+            echo "::add-mask::${EFFECTIVE_KEY_PASS}"
             echo "STORE_PASSWORD=$EFFECTIVE_STORE_PASS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$EFFECTIVE_KEY_PASS" >> "$GITHUB_ENV"
           elif [ -f debug.keystore.base64 ] && [ -s debug.keystore ]; then
@@ -243,7 +252,7 @@ jobs:
             echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
             echo "::warning::Signing release with committed debug.keystore.base64 fallback. Set RELEASE_KEYSTORE_BASE64 secret to lock a permanent upload key across repo pushes."
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.allow_ephemeral_key }}" = "true" ]; then
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$ALLOW_EPHEMERAL_KEY" = "true" ]; then
             cp debug.keystore my-upload-key.jks
             keytool -changealias \
               -keystore my-upload-key.jks \
@@ -257,7 +266,7 @@ jobs:
             echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
             echo "::warning::Using ephemeral signing key per allow_ephemeral_key=true. This APK will NOT update in-place over previous releases."
           else
-            echo "::error::No persistent signing keystore found! Add a RELEASE_KEYSTORE_BASE64 secret in GitHub Repo Settings -> Secrets -> Actions (you can paste your debug.keystore.base64 or a custom keystore with STORE_PASSWORD & KEY_PASSWORD) so every GitHub Release APK updates cleanly in place without uninstalling." >&2
+            echo "::error::No persistent signing keystore found! Add a RELEASE_KEYSTORE_BASE64 secret in GitHub Repo Settings -> Secrets -> Actions (with STORE_PASSWORD & KEY_PASSWORD) so every GitHub Release APK updates cleanly in place without uninstalling." >&2
             exit 1
           fi
 
@@ -268,7 +277,7 @@ jobs:
           fi
           echo "cert_sha256=${CERT_SHA256}" >> "$GITHUB_OUTPUT"
           echo "Release signing certificate SHA-256: ${CERT_SHA256}"
-          echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PATH=${WORKSPACE_DIR}/my-upload-key.jks" >> "$GITHUB_ENV"
 
       - name: Run unit test gate
         run: >-
@@ -304,6 +313,8 @@ jobs:
 
       - name: Verify APK signature is ready to install
         shell: bash
+        env:
+          EXPECTED_CERT_SHA256: ${{ steps.signing.outputs.cert_sha256 }}
         run: |
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
           test -f "$APK_PATH"
@@ -311,7 +322,7 @@ jobs:
           if [ -n "$APKSIGNER" ]; then
             VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")"
             echo "$VERIFY_OUT"
-            EXPECTED_CLEAN="$(printf '%s' "${{ steps.signing.outputs.cert_sha256 }}" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+            EXPECTED_CLEAN="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
             ACTUAL_CLEAN="$(printf '%s\n' "$VERIFY_OUT" | awk '/Signer #1 certificate SHA-256 digest:/{print $NF; exit}' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
             if [ -n "$EXPECTED_CLEAN" ] && [ -n "$ACTUAL_CLEAN" ] && [ "$EXPECTED_CLEAN" != "$ACTUAL_CLEAN" ]; then
               echo "::error::APK signing certificate mismatch! Expected ${EXPECTED_CLEAN}, got ${ACTUAL_CLEAN}" >&2
@@ -323,15 +334,19 @@ jobs:
 
       - name: Stage release binaries and SHA-256 checksums
         shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          SIGNING_MODE: ${{ steps.signing.outputs.signing_mode }}
+          CERT_SHA256: ${{ steps.signing.outputs.cert_sha256 }}
         run: |
           mkdir -p release-dist
-          TAG="${{ steps.meta.outputs.tag }}"
+          TAG="$RELEASE_TAG"
 
           cp app/build/outputs/apk/release/app-release.apk "release-dist/GuildHall-${TAG}.apk"
           cp app/build/outputs/bundle/release/app-release.aab "release-dist/GuildHall-${TAG}.aab"
           printf 'signing_mode=%s\ncert_sha256=%s\nversion_code=%s\nversion_name=%s\n' \
-            "${{ steps.signing.outputs.signing_mode }}" \
-            "${{ steps.signing.outputs.cert_sha256 }}" \
+            "$SIGNING_MODE" \
+            "$CERT_SHA256" \
             "${APP_VERSION_CODE}" \
             "${APP_VERSION_NAME}" > release-dist/SIGNING_CERT_SHA256.txt
 

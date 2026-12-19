@@ -2,8 +2,8 @@
 
 ## Automated Pipelines Included
 
-- **`.github/workflows/android-ci.yml`**: On every push or PR to `main`/`master`, runs unit tests, builds & `apksigner`-verifies a signed ready-to-install Release APK using a monotonic CI `versionCode`, runs Android Lint, and uploads the APK artifact.
-- **`.github/workflows/release.yml`**: On any pushed semantic version tag (`v*.*.*`) or manual run from **Actions -> Release GuildHall**, computes a strictly monotonic `versionCode` (`100000`-based with pre-release ordering), runs unit tests, builds & verifies the signed ready-to-install **Release APK** (`GuildHall-<tag>.apk`) and **AAB** (`GuildHall-<tag>.aab`), publishes `SIGNING_CERT_SHA256.txt` and `SHA256SUMS.txt`, and attaches all binaries directly to the GitHub Release page.
+- **`.github/workflows/android-ci.yml`**: On every push or PR to `main`/`master`, runs the Firestore security rules emulator suite (`firestore.test.js`), runs the GuildHall compliance gate (`ContributingGuideComplianceTest`) and full unit/Robolectric suite across all 10 games, builds & `apksigner`-verifies a signed ready-to-install Release APK using a monotonic CI `versionCode` in the **`100,000+` band** (`100000 + run_number`), runs Android Lint, and uploads the APK artifact.
+- **`.github/workflows/release.yml`**: On any pushed semantic version tag (`v*.*.*`) or manual run from **Actions -> Release GuildHall**, computes a strictly monotonic `versionCode` in the **`1,000,000+` band** (`major * 1,000,000 + minor * 10,000 + patch * 100 + preReleaseRank`, where `alpha=0..29`, `beta=30..59`, `rc=60..98`, `final=99`), runs the unit test gate, materializes Firebase config, builds & verifies the signed ready-to-install **Release APK** (`GuildHall-<tag>.apk`) and **AAB** (`GuildHall-<tag>.aab`), publishes `SIGNING_CERT_SHA256.txt` and `SHA256SUMS.txt`, and attaches all binaries directly to the GitHub Release page.
 
 ## Publishing a Release With Attached Ready-to-Install APK
 
@@ -20,30 +20,29 @@
 
 Android only allows updating an installed APK in-place (without uninstalling first) when:
 1. The **package name (`applicationId`)** is unchanged (`com.aistudio.applet.augdtl`),
-2. The new **`versionCode`** is strictly greater than or equal to the installed version (`release.yml` guarantees monotonic `100000`-scale version codes), and
+2. The new **`versionCode`** is strictly greater than or equal to the installed version (`release.yml` uses the `1,000,000+` band while `android-ci.yml` uses the `100,000+` band, so tagged releases never collide with CI builds and always upgrade cleanly over CI APKs), and
 3. The **signing certificate SHA-256** is 100% identical to the previously installed APK.
 
-### One-Time Setup: Lock Your Signing Key in GitHub Secrets
+### One-Time Setup: Configure Required GitHub Secrets
 
-Because AI Studio's Push to GitHub does not push `debug.keystore.base64` to GitHub, add a persistent signing key once in **GitHub Repo -> Settings -> Secrets and variables -> Actions**:
+Add your signing keystore and Firebase config once in **GitHub Repo -> Settings -> Secrets and variables -> Actions**:
 
-- **Fastest option (10 seconds, no tools needed):** Copy the entire contents of `debug.keystore.base64` from the AI Studio file explorer and save it as a single repository secret named **`RELEASE_KEYSTORE_BASE64`** (passwords default automatically to `android`).
-- **Custom upload keystore option (recommended for Play Store):** Generate a dedicated keystore once locally:
+- **Dedicated upload keystore (strongly recommended for all releases & Play Store):** Generate a dedicated private keystore once locally with strong unique passwords (do **not** reuse a publicly committed debug key for production distribution):
   ```bash
   keytool -genkeypair -v -keystore my-upload-key.jks -alias upload \
     -keyalg RSA -keysize 2048 -validity 10000 \
-    -storepass "<YOUR_STORE_PASS>" -keypass "<YOUR_KEY_PASS>" \
+    -storepass "<YOUR_STRONG_STORE_PASS>" -keypass "<YOUR_STRONG_KEY_PASS>" \
     -dname "CN=GuildHall,O=GuildHall,C=US"
   base64 -w0 my-upload-key.jks
   ```
-  Then add `RELEASE_KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` to GitHub Secrets.
+  Save the base64 output as `RELEASE_KEYSTORE_BASE64` alongside `STORE_PASSWORD` and `KEY_PASSWORD`. Keep a secure offline backup of `my-upload-key.jks`—losing it breaks in-place updates for existing installs.
+- **Firebase config (`GOOGLE_SERVICES_JSON_BASE64`, required for releases):** Base64-encode your project's `app/google-services.json` (`base64 -w0 app/google-services.json`) so `release.yml` embeds live Firebase configuration after the unit test gate completes.
 
-| Secret Name | Purpose |
-| --- | --- |
-| `RELEASE_KEYSTORE_BASE64` | Base64-encoded keystore (custom upload keystore or contents of `debug.keystore.base64`) |
-| `STORE_PASSWORD` | Keystore password (optional if using `debug.keystore.base64`; defaults to `android`) |
-| `KEY_PASSWORD` | Key password (optional; defaults to `STORE_PASSWORD` / `android`) |
-| `GOOGLE_SERVICES_JSON_BASE64` | Optional base64-encoded `app/google-services.json` if excluded from Git |
+| Secret Name | Required For | Purpose |
+| --- | --- | --- |
+| `RELEASE_KEYSTORE_BASE64` | Releases (recommended for CI) | Base64-encoded dedicated upload keystore (`my-upload-key.jks`) |
+| `STORE_PASSWORD` | Releases (with custom keystore) | Strong keystore password for `RELEASE_KEYSTORE_BASE64` |
+| `KEY_PASSWORD` | Releases (with custom keystore) | Strong private key password for the `upload` alias |
+| `GOOGLE_SERVICES_JSON_BASE64` | **Required for Releases** (optional for CI) | Base64-encoded `app/google-services.json` materialized after unit tests |
 
-- **CI vs. Release behavior**: `android-ci.yml` runs cleanly even before secrets are added (with a warning), while `release.yml` requires a persistent keystore (`RELEASE_KEYSTORE_BASE64` or committed `debug.keystore.base64`) so GitHub Releases never silently publish APKs with random throwaway certificates that break Android in-place updates. Every release records its certificate fingerprint in `SIGNING_CERT_SHA256.txt`.
-
+- **CI vs. Release behavior**: `android-ci.yml` runs cleanly even before secrets are configured (emitting a warning if using an ephemeral key), while `release.yml` enforces both a persistent signing keystore (`RELEASE_KEYSTORE_BASE64`) and Firebase configuration (`GOOGLE_SERVICES_JSON_BASE64`) so GitHub Releases never ship broken online features or throwaway certificates that break Android in-place updates. Every release records its certificate fingerprint in `SIGNING_CERT_SHA256.txt`.

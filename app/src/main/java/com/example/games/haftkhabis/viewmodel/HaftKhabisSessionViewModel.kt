@@ -1465,8 +1465,12 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
 
     fun onAppForegrounded() {
         val room = latestOnlineRoom
-        if (room != null && room.status == "IN_PROGRESS") {
-            ensureOnlineHostRuntime(room, currentUid())
+        val uid = currentUid()
+        if (room != null && room.status == "IN_PROGRESS" && uid != null) {
+            ensureOnlineHostRuntime(room, uid)
+            if (room.hostUid != uid) {
+                reclaimLocalOnlineSeat()
+            }
         }
         val state = _uiState.value.matchState
         if (state != null && state.phase != HaftKhabisPhase.MATCH_OVER) {
