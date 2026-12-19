@@ -1,5 +1,6 @@
 package com.example.games.haftkhabis.engine
 
+import com.example.core.profile.PlayerNameUtils
 import com.example.games.haftkhabis.model.HaftKhabisCard
 import com.example.games.haftkhabis.model.HaftKhabisEventKind
 import com.example.games.haftkhabis.model.HaftKhabisLastEvent
@@ -62,7 +63,12 @@ object HaftKhabisEngine {
             "Haft Khabis requires 2 to 5 seats (got ${config.seats.size})"
         }
         val seatCount = config.seats.size
-        val basePlayers = config.seats.mapIndexed { idx, draft ->
+        val deduplicatedSeats = PlayerNameUtils.deduplicateNames(
+            items = config.seats,
+            nameSelector = { it.name.ifBlank { "Player ${it.seat + 1}" } },
+            updater = { seat, uniqueName -> seat.copy(name = uniqueName) },
+        )
+        val basePlayers = deduplicatedSeats.mapIndexed { idx, draft ->
             HaftKhabisPlayer(
                 seat = idx,
                 playerId = draft.playerId,

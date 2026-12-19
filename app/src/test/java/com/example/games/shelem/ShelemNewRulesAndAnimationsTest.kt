@@ -28,10 +28,10 @@ import com.example.games.shelem.model.ShelemSeatDraft
 import com.example.games.shelem.model.ShelemSuit
 import com.example.games.shelem.model.ShelemTrick
 import com.example.games.shelem.ui.ShelemStringBundle
+import com.example.core.cards.computeCurvedSweepPose
+import com.example.core.cards.computeCurvedTossPose
+import com.example.core.cards.computeDeckDrawPose
 import com.example.games.shelem.ui.components.ShelemRoundTableStage
-import com.example.games.shelem.ui.components.computeCurvedSweepPose
-import com.example.games.shelem.ui.components.computeCurvedTossPose
-import com.example.games.shelem.ui.components.computeDeckDrawPose
 import com.example.games.shelem.ui.theme.ShelemDeckSkin
 import com.example.games.shelem.ui.theme.ShelemTableTheme
 import org.junit.Assert.assertEquals

@@ -1,6 +1,7 @@
 package com.example.games.shelem.ui.components
 
 import androidx.compose.ui.unit.dp
+import com.example.core.cards.*
 import com.example.games.shelem.model.ShelemCard
 import com.example.games.shelem.model.ShelemCardKind
 import com.example.games.shelem.model.ShelemRank

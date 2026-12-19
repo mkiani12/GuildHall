@@ -1,5 +1,6 @@
 package com.example.games.mars.engine
 
+import com.example.core.multiplayer.DisconnectGraceCore
 import com.example.games.mars.model.MarsLogCategory
 import com.example.games.mars.model.MarsLogEntry
 import com.example.games.mars.model.MarsMatchState
@@ -11,7 +12,7 @@ import com.example.games.mars.model.MarsPhase
  */
 object MarsDisconnectManager {
 
-    const val RECONNECT_GRACE_MS = 90_000L
+    const val RECONNECT_GRACE_MS: Long = DisconnectGraceCore.RECONNECT_GRACE_MS
 
     fun markPlayerDisconnected(
         state: MarsMatchState,
@@ -117,7 +118,11 @@ object MarsDisconnectManager {
     ): MarsMatchState {
         if (state.phase == MarsPhase.MARS_GAME_OVER) return state
         val target = state.playerById(playerId) ?: return state
-        val canReclaim = (target.isBot && target.replacedByBotFromHuman) || target.disconnectedAtEpochMs != null
+        val canReclaim = DisconnectGraceCore.canReclaimSeat(
+            isBot = target.isBot,
+            replacedByBotFromHuman = target.replacedByBotFromHuman,
+            disconnectedAtMs = target.disconnectedAtEpochMs,
+        )
         if (!canReclaim) return state
 
         return state.copy(
@@ -155,7 +160,7 @@ object MarsDisconnectManager {
         var working = state
         for (player in state.players) {
             val droppedAt = player.disconnectedAtEpochMs ?: continue
-            if (!player.isBot && (nowMs - droppedAt) >= RECONNECT_GRACE_MS) {
+            if (!player.isBot && DisconnectGraceCore.hasGraceExpired(droppedAt, nowMs, RECONNECT_GRACE_MS)) {
                 working = replacePlayerWithBot(
                     state = working,
                     playerId = player.id,

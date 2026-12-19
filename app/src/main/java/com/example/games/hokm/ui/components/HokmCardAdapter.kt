@@ -3,10 +3,10 @@ package com.example.games.hokm.ui.components
 import com.example.games.hokm.model.HokmCard
 import com.example.games.hokm.model.HokmRank
 import com.example.games.hokm.model.HokmSuit
-import com.example.games.shelem.model.ShelemCard
-import com.example.games.shelem.model.ShelemCardKind
-import com.example.games.shelem.model.ShelemRank
-import com.example.games.shelem.model.ShelemSuit
+import com.example.core.cards.GuildCardKind as ShelemCardKind
+import com.example.core.cards.GuildPlayingCard as ShelemCard
+import com.example.core.cards.GuildRank as ShelemRank
+import com.example.core.cards.GuildSuit as ShelemSuit
 
 /**
  * Maps Hokm standard 52-card objects to GuildHall's luxury Persian Royal Court

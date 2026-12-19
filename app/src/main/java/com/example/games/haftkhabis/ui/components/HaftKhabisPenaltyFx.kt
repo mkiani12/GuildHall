@@ -39,11 +39,11 @@ import com.example.games.haftkhabis.model.HaftKhabisEventKind
 import com.example.games.haftkhabis.model.HaftKhabisMatchState
 import com.example.games.haftkhabis.ui.HaftKhabisStringBundle
 import com.example.games.haftkhabis.viewmodel.HaftKhabisDramaticCue
-import com.example.games.shelem.ui.components.DECK_DRAW_DURATION_MS
-import com.example.games.shelem.ui.components.HumanCardThrowEasing
-import com.example.games.shelem.ui.components.ShelemCardBack
-import com.example.games.shelem.ui.components.computeDeckDrawPose
-import com.example.games.shelem.ui.theme.ShelemDeckSkin
+import com.example.core.cards.DECK_DRAW_DURATION_MS
+import com.example.core.cards.GuildDeckSkin as ShelemDeckSkin
+import com.example.core.cards.HumanCardThrowEasing
+import com.example.core.cards.ShelemCardBack
+import com.example.core.cards.computeDeckDrawPose
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos

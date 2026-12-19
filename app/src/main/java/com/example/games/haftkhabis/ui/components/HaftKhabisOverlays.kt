@@ -61,7 +61,7 @@ import com.example.games.haftkhabis.model.HaftKhabisMatchState
 import com.example.games.haftkhabis.model.HaftKhabisPlayer
 import com.example.games.haftkhabis.model.HaftKhabisRoundSummary
 import com.example.games.haftkhabis.ui.HaftKhabisStringBundle
-import com.example.games.shelem.ui.theme.ShelemDeckSkin
+import com.example.core.cards.GuildDeckSkin as ShelemDeckSkin
 
 enum class HaftKhabisScoreboardTab {
     STANDINGS,

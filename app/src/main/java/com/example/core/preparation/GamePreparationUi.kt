@@ -1735,7 +1735,7 @@ private fun PrepDiceRollSeatCard(
  * Amber/Gold/Ochre swatches use dark mahogany ink; deeper swatches use ivory.
  */
 private fun prepSwatchInk(swatch: Color): Color =
-    if (swatch.luminance() > 0.28f) Color(0xFF1D1412) else IvoryCardSurface
+    if (swatch.luminance() > 0.28f) MahoganyInk else IvoryCardSurface
 
 /**
  * Color Draft centerpiece: shows who is picking, how that pick maps to final turn order,

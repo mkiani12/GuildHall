@@ -33,8 +33,8 @@ import com.example.games.hokm.model.HokmSeatDraft
 import com.example.games.hokm.model.HokmTrick
 import com.example.games.hokm.stats.HokmMatchRecord
 import com.example.games.hokm.stats.HokmStatsAggregator
-import com.example.games.shelem.ui.theme.ShelemCosmetics
-import com.example.games.shelem.ui.theme.ShelemDeckSkin
+import com.example.core.cards.GuildCardCosmetics as ShelemCosmetics
+import com.example.core.cards.GuildDeckSkin as ShelemDeckSkin
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers

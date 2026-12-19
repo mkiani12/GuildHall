@@ -121,10 +121,10 @@ fun DowActionFocusPulse(
     val surfaceBg = if (isDark) {
         DeadOfWinterPalette.FrostTableSlate.copy(alpha = 0.95f)
     } else {
-        Color(0xF6F4F9FD)
+        DeadOfWinterPalette.FrostedPulseSurfaceLight
     }
-    val titleColor = if (isDark) DeadOfWinterPalette.SnowdriftPaper else Color(0xFF102231)
-    val subtitleColor = if (isDark) DeadOfWinterPalette.GlacierIce else Color(0xFF2D5976)
+    val titleColor = if (isDark) DeadOfWinterPalette.SnowdriftPaper else DeadOfWinterPalette.FrostedHeadlineInkLight
+    val subtitleColor = if (isDark) DeadOfWinterPalette.GlacierIce else DeadOfWinterPalette.FrostedSubtitleInkLight
     val labelAccent = if (isDark) BurnishedGoldBright else BurnishedGold
 
     Surface(

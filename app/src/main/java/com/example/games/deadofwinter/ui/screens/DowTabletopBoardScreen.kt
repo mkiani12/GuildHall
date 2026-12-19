@@ -1,9 +1,6 @@
 package com.example.games.deadofwinter.ui.screens
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
-import android.content.pm.ActivityInfo
+import com.example.core.ui.GameOrientationEffect
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -145,12 +142,7 @@ fun DowTabletopBoardScreen(
     val animationsEnabled = uiState.animationsEnabled
 
     // The board is a wide table: lock the screen to landscape while it is open, restore on exit.
-    DisposableEffect(context) {
-        val activity = context.findActivity()
-        val previousOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        onDispose { activity?.requestedOrientation = previousOrientation }
-    }
+    GameOrientationEffect()
 
     // --- Logical map geometry: two-row dossier shelf, colony board on the east side ------
     val cols = min(5, (locations.size + 1) / 2).coerceAtLeast(1)
@@ -1020,12 +1012,6 @@ private fun BoardStatusChip(
             }
         }
     }
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }
 
 @Composable

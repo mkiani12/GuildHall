@@ -5,9 +5,9 @@ import com.example.games.shelem.model.ShelemCard
 import com.example.games.shelem.model.ShelemCardKind
 import com.example.games.shelem.model.ShelemRank
 import com.example.games.shelem.model.ShelemSuit
-import com.example.games.shelem.ui.components.OpponentEdgeSide
-import com.example.games.shelem.ui.components.computeEdgeFanDimensions
-import com.example.games.shelem.ui.components.shelemCardArtworkRes
+import com.example.core.cards.OpponentEdgeSide
+import com.example.core.cards.computeEdgeFanDimensions
+import com.example.core.cards.shelemCardArtworkRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

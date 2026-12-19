@@ -47,9 +47,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
 import androidx.compose.runtime.DisposableEffect
@@ -57,12 +54,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-
-private tailrec fun Context.findHostActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findHostActivity()
-    else -> null
-}
 
 /**
  * Computes safe navigation bar padding that remains resilient and fully reactive across:
@@ -86,7 +77,7 @@ fun rememberPersistentNavBarPadding(): PaddingValues {
         fun readFallbackInsets() {
             val viewInsets = ViewCompat.getRootWindowInsets(view)
                 ?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars())
-            val activityDecor = view.context.findHostActivity()?.window?.decorView
+            val activityDecor = view.context.findActivity()?.window?.decorView
             val activityInsets = activityDecor?.let { decor ->
                 ViewCompat.getRootWindowInsets(decor)
                     ?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars())

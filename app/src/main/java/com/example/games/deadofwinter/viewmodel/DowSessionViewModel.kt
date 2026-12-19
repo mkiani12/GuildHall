@@ -21,8 +21,8 @@ import com.example.core.registry.GameCatalog
 import com.example.core.storage.ActiveMatchPersistenceStore
 import com.example.core.storage.SavedLocalMatchRecord
 import com.example.core.storage.SavedLocalMatchSummary
-import com.example.games.chinatown.model.GameMode
-import com.example.games.chinatown.model.LobbySeat
+import com.example.core.multiplayer.model.GameMode
+import com.example.core.multiplayer.model.LobbySeat
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.engine.DowBotActionBeat

@@ -3,7 +3,7 @@ package com.example.games.deadofwinter.model
 import androidx.compose.runtime.Immutable
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
-import com.example.games.chinatown.model.GameMode
+import com.example.core.multiplayer.model.GameMode
 import com.squareup.moshi.JsonClass
 /**
  * Dead of Winter: A Crossroads Game — digital table adaptation for GuildHall.

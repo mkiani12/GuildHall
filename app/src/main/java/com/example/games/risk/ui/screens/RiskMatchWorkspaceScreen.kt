@@ -1,9 +1,6 @@
 package com.example.games.risk.ui.screens
 
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
-import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -75,7 +72,7 @@ import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
-import com.example.core.ui.GameImmersiveFullscreenEffect
+import com.example.core.ui.GameLandscapeImmersiveEffect
 import com.example.core.ui.GuildInGameMenuSheet
 import com.example.core.ui.GuildMenuActionItem
 import com.example.core.ui.HostLeaveOrTerminateDialog
@@ -108,12 +105,6 @@ import com.example.games.risk.viewmodel.RiskUiState
 import com.example.hub.RoomChatModalSheet
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}
 
 /**
  * Full-screen edge-to-edge Risk: Global Conquest Landscape Match Workspace.
@@ -182,10 +173,9 @@ fun RiskMatchWorkspaceScreen(
     onExitToHub: () -> Unit,
     onTerminateMatchAsHost: () -> Unit = onExitToHub,
 ) {
-    // Engage immersive sticky full-screen (hiding Android status & navigation bars) while in match
-    GameImmersiveFullscreenEffect()
+    // Engage immersive sticky full-screen & sensor landscape lock while in match
+    GameLandscapeImmersiveEffect()
 
-    val context = LocalContext.current
     val appStrings = LocalAppStrings.current
     val strings = remember(appStrings.isPersian) { RiskStringBundle(appStrings.isPersian) }
     val haptics = rememberBoardHaptics()
@@ -194,16 +184,6 @@ fun RiskMatchWorkspaceScreen(
     val isPreparationActive = uiState.activePreparation != null
     var showExitConfirm by remember { mutableStateOf(false) }
     var showMatchMenu by rememberSaveable { mutableStateOf(false) }
-
-    // Auto-lock Risk match to horizontal landscape; cleanly restore when leaving match workspace
-    DisposableEffect(context) {
-        val activity = context.findActivity()
-        val previousOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        onDispose {
-            activity?.requestedOrientation = previousOrientation
-        }
-    }
 
     BackHandler {
         when {

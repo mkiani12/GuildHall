@@ -97,12 +97,12 @@ import com.example.games.haftkhabis.ui.components.HaftKhabisScoreboardTab
 import com.example.games.haftkhabis.ui.components.HaftKhabisStatusRibbon
 import com.example.games.haftkhabis.ui.components.toRenderCard
 import com.example.games.haftkhabis.viewmodel.HaftKhabisUiState
-import com.example.games.shelem.ui.components.CardSwipePhysics
-import com.example.games.shelem.ui.components.CardThrowFlightOverlay
-import com.example.games.shelem.ui.components.LocalCardThrowCoordinator
-import com.example.games.shelem.ui.components.ShelemFannedHand
-import com.example.games.shelem.ui.components.rememberCardThrowFlightCoordinator
-import com.example.games.shelem.ui.theme.ShelemDeckSkin
+import com.example.core.cards.CardSwipePhysics
+import com.example.core.cards.CardThrowFlightOverlay
+import com.example.core.cards.GuildDeckSkin as ShelemDeckSkin
+import com.example.core.cards.LocalCardThrowCoordinator
+import com.example.core.cards.ShelemFannedHand
+import com.example.core.cards.rememberCardThrowFlightCoordinator
 import com.example.hub.RoomChatModalSheet
 import kotlinx.coroutines.delay
 

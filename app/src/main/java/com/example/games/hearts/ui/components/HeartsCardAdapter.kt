@@ -3,10 +3,10 @@ package com.example.games.hearts.ui.components
 import com.example.games.hearts.model.HeartsCard
 import com.example.games.hearts.model.HeartsRank
 import com.example.games.hearts.model.HeartsSuit
-import com.example.games.shelem.model.ShelemCard
-import com.example.games.shelem.model.ShelemCardKind
-import com.example.games.shelem.model.ShelemRank
-import com.example.games.shelem.model.ShelemSuit
+import com.example.core.cards.GuildCardKind as ShelemCardKind
+import com.example.core.cards.GuildPlayingCard as ShelemCard
+import com.example.core.cards.GuildRank as ShelemRank
+import com.example.core.cards.GuildSuit as ShelemSuit
 
 /**
  * Maps standard 52-card Hearts objects to GuildHall's luxury Persian Royal Court

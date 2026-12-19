@@ -1,4 +1,4 @@
-package com.example.games.shelem.ui.components
+package com.example.core.cards
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -25,8 +25,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import com.example.games.shelem.model.ShelemCard
-import com.example.games.shelem.ui.theme.ShelemDeckSkin
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
@@ -227,7 +225,7 @@ class HandCardAnchor(
     var scale: Float = 1f,
     var widthPx: Float = 0f,
     var heightPx: Float = 0f,
-    var card: ShelemCard? = null,
+    var card: GuildPlayingCard? = null,
     var isTrump: Boolean = false,
     var showPointValues: Boolean = true,
 )
@@ -241,7 +239,7 @@ class HandCardAnchor(
 class ActiveCardFlight(
     val id: Long,
     val cardId: String,
-    val card: ShelemCard,
+    val card: GuildPlayingCard,
     val isTrump: Boolean,
     val showPointValues: Boolean,
     val startRootX: Float,
@@ -293,7 +291,7 @@ class CardThrowFlightCoordinator {
      */
     fun updateHandAnchor(
         cardId: String,
-        card: ShelemCard,
+        card: GuildPlayingCard,
         rootCenterX: Float,
         rootCenterY: Float,
         rotationDeg: Float,
@@ -325,7 +323,7 @@ class CardThrowFlightCoordinator {
      */
     fun launchCardFromHand(
         cardId: String,
-        fallbackCard: ShelemCard? = null,
+        fallbackCard: GuildPlayingCard? = null,
         extraOffsetXPx: Float = 0f,
         extraOffsetYPx: Float = 0f,
         rotationOverrideDeg: Float? = null,
@@ -444,7 +442,7 @@ fun rememberCardThrowFlightCoordinator(): CardThrowFlightCoordinator =
 @Composable
 fun CardThrowFlightOverlay(
     coordinator: CardThrowFlightCoordinator,
-    deckSkin: ShelemDeckSkin,
+    deckSkin: GuildDeckSkin,
     isPersian: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -489,7 +487,7 @@ private fun OverlayFlyingCard(
     flight: ActiveCardFlight,
     overlayRootOrigin: MutableOffsetHolder,
     coordinator: CardThrowFlightCoordinator,
-    deckSkin: ShelemDeckSkin,
+    deckSkin: GuildDeckSkin,
     isPersian: Boolean,
 ) {
     val density = LocalDensity.current

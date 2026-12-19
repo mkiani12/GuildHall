@@ -1,9 +1,6 @@
 package com.example.games.monopoly.ui.screens
 
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
-import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -56,7 +53,7 @@ import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DarkLacquerBg
 import com.example.core.theme.DarkLacquerSurface
 import com.example.core.theme.MahoganyInk
-import com.example.core.ui.GameImmersiveFullscreenEffect
+import com.example.core.ui.GameLandscapeImmersiveEffect
 import com.example.core.ui.GuildInGameMenuSheet
 import com.example.core.ui.GuildMenuActionItem
 import com.example.core.ui.HostLeaveOrTerminateDialog
@@ -82,12 +79,6 @@ import com.example.games.monopoly.ui.components.MonopolyTransactionTicker
 import com.example.games.monopoly.ui.components.MonopolyVictoryOverlay
 import com.example.games.monopoly.ui.components.MonopolyWealthChartDialog
 import com.example.games.monopoly.viewmodel.MonopolyUiState
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}
 
 /**
  * Full-screen Landscape Match Workspace for Monopoly Classic.
@@ -156,15 +147,7 @@ fun MonopolyMatchWorkspaceScreen(
     var showLeaveConfirm by remember { mutableStateOf(false) }
 
     // Full-screen immersive mode + sensor landscape lock (matching GuildHall tabletop games)
-    GameImmersiveFullscreenEffect()
-    DisposableEffect(Unit) {
-        val activity = context.findActivity()
-        val previousOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        onDispose {
-            activity?.requestedOrientation = previousOrientation
-        }
-    }
+    GameLandscapeImmersiveEffect()
 
     val drawnCard = state.lastDrawnCard
     val showCardDialog = drawnCard != null &&

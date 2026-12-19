@@ -73,11 +73,11 @@ import com.example.games.haftkhabis.model.HaftKhabisSeatDraft
 import com.example.games.haftkhabis.ui.HaftKhabisStringBundle
 import com.example.games.haftkhabis.ui.components.HaftKhabisRulesCodexDialog
 import com.example.games.haftkhabis.viewmodel.HaftKhabisUiState
-import com.example.games.shelem.model.ShelemCard
-import com.example.games.shelem.model.ShelemCardKind
-import com.example.games.shelem.model.ShelemRank
-import com.example.games.shelem.model.ShelemSuit
-import com.example.games.shelem.ui.theme.ShelemDeckSkin
+import com.example.core.cards.GuildCardKind as ShelemCardKind
+import com.example.core.cards.GuildDeckSkin as ShelemDeckSkin
+import com.example.core.cards.GuildPlayingCard as ShelemCard
+import com.example.core.cards.GuildRank as ShelemRank
+import com.example.core.cards.GuildSuit as ShelemSuit
 
 /**
  * Unified GuildHall Pass-and-Play Lobby for 2–5 player Haft Khabis Royal (هفت خبیث سلطنتی).

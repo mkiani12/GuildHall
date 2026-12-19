@@ -176,6 +176,20 @@ object DeadOfWinterPalette {
         Color(0xFF4A3C5A),
     )
 
+    // Light-mode frosted overlay, focus pulse & bot action stage tokens
+    val FrostedPulseSurfaceLight = Color(0xF6F4F9FD)
+    val FrostedStageSurfaceLight = Color(0xFFF3F8FC)
+    val FrostedStageInsetLight = Color(0xFFE3EEF6)
+    val FrostedStageBorderLight = Color(0xFFB3CADB)
+    val FrostedHeadlineInkLight = Color(0xFF102231)
+    val FrostedSubtitleInkLight = Color(0xFF2D5976)
+    val FrostedDetailInkLight = Color(0xFF335974)
+    val FrostedTrackBlueLight = Color(0xFF2E6B8A)
+    val FrostedMoveAccentLight = Color(0xFF256A8A)
+    val FrostedCrimsonInkLight = Color(0xFF6B1019)
+    val FrostedGoldInkLight = Color(0xFF6B4C08)
+    val FrostedLocationInkLight = Color(0xFF1A3448)
+
     fun standeeColor(index: Int): Color =
         PlayerStandeeColors[Math.floorMod(index, PlayerStandeeColors.size)]
 }

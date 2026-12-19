@@ -80,11 +80,11 @@ import com.example.games.hokm.model.HokmPlayer
 import com.example.games.hokm.model.HokmRoundSummary
 import com.example.games.hokm.model.HokmTrick
 import com.example.games.hokm.ui.HokmStringBundle
-import com.example.games.shelem.ui.components.ShelemPlayingCard
-import com.example.games.shelem.ui.components.computeNonOverlappingTrickLayout
-import com.example.games.shelem.ui.components.shelemSeatAngleDegrees
-import com.example.games.shelem.ui.theme.ShelemCosmetics
-import com.example.games.shelem.ui.theme.ShelemDeckSkin
+import com.example.core.cards.GuildCardCosmetics as ShelemCosmetics
+import com.example.core.cards.GuildDeckSkin as ShelemDeckSkin
+import com.example.core.cards.ShelemPlayingCard
+import com.example.core.cards.computeNonOverlappingTrickLayout
+import com.example.core.cards.standardSeatAngleDegrees as shelemSeatAngleDegrees
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt

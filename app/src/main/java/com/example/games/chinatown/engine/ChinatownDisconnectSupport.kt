@@ -1,5 +1,6 @@
 package com.example.games.chinatown.engine
 
+import com.example.core.multiplayer.DisconnectGraceCore
 import com.example.games.chinatown.model.GamePhase
 import com.example.games.chinatown.model.GameState
 import com.example.games.chinatown.model.LedgerEvent
@@ -12,7 +13,7 @@ import java.util.UUID
  */
 object ChinatownDisconnectSupport {
 
-    const val RECONNECT_GRACE_MS = 90_000L
+    const val RECONNECT_GRACE_MS: Long = DisconnectGraceCore.RECONNECT_GRACE_MS
 
     fun rankPlayers(state: GameState): List<PlayerState> {
         val chainsByOwner = ChinatownEngine.computeAllBusinessChains(state.boardLots)
@@ -79,7 +80,7 @@ object ChinatownDisconnectSupport {
         var working = state
         for (player in state.players) {
             val droppedAt = player.disconnectedAtEpochMs ?: continue
-            if (!player.isBot && (nowMs - droppedAt) >= gracePeriodMs) {
+            if (!player.isBot && DisconnectGraceCore.hasGraceExpired(droppedAt, nowMs, gracePeriodMs)) {
                 working = ChinatownEngine.replacePlayerWithBot(
                     state = working,
                     playerId = player.id,

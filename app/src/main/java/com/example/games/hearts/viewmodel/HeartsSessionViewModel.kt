@@ -32,8 +32,8 @@ import com.example.games.hearts.model.HeartsRules
 import com.example.games.hearts.model.HeartsSeatDraft
 import com.example.games.hearts.model.HeartsTrick
 import com.example.games.hearts.model.HeartsVariant
-import com.example.games.shelem.ui.theme.ShelemCosmetics
-import com.example.games.shelem.ui.theme.ShelemDeckSkin
+import com.example.core.cards.GuildCardCosmetics as ShelemCosmetics
+import com.example.core.cards.GuildDeckSkin as ShelemDeckSkin
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers

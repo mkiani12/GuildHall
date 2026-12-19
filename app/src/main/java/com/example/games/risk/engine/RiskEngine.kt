@@ -1,5 +1,6 @@
 package com.example.games.risk.engine
 
+import com.example.core.multiplayer.DisconnectGraceCore
 import com.example.core.multiplayer.model.GameMode
 import com.example.core.multiplayer.model.LobbySeat
 import com.example.core.preparation.GamePreparationState
@@ -44,7 +45,7 @@ object RiskEngine {
 
     const val MAX_HAND_BEFORE_FORCED_TRADE = 5
     const val MATCHING_CARD_TERRITORY_BONUS = 2
-    const val RECONNECT_GRACE_MS = 90_000L // 1 minute 30 seconds
+    const val RECONNECT_GRACE_MS: Long = DisconnectGraceCore.RECONNECT_GRACE_MS // 1 minute 30 seconds
     const val BOT_REASON_DISCONNECT_TIMEOUT = "DISCONNECT_TIMEOUT"
     const val BOT_REASON_HOST_KICKED = "HOST_KICKED"
     const val REVISED_OBJECTIVES_TO_WIN = 3
@@ -2915,7 +2916,10 @@ object RiskEngine {
     ): RiskGameState {
         if (state.phaseEnum() == RiskPhase.GAME_OVER) return state
         val expiredIds = state.players
-            .filter { !it.isEliminated && !it.isBot && it.disconnectedAtEpochMs != null && (nowEpochMs - it.disconnectedAtEpochMs) >= RECONNECT_GRACE_MS }
+            .filter {
+                !it.isEliminated && !it.isBot &&
+                    DisconnectGraceCore.hasGraceExpired(it.disconnectedAtEpochMs, nowEpochMs, RECONNECT_GRACE_MS)
+            }
             .map { it.id }
         if (expiredIds.isEmpty()) return state
 

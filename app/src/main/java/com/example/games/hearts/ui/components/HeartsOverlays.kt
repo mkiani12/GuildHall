@@ -79,10 +79,10 @@ import com.example.games.hearts.model.HeartsPlayer
 import com.example.games.hearts.model.HeartsRoundSummary
 import com.example.games.hearts.model.HeartsTrick
 import com.example.games.hearts.ui.HeartsStringBundle
-import com.example.games.shelem.ui.components.ShelemPlayingCard
-import com.example.games.shelem.ui.components.computeCompactEdgeTableGeometry
-import com.example.games.shelem.ui.theme.ShelemCosmetics
-import com.example.games.shelem.ui.theme.ShelemDeckSkin
+import com.example.core.cards.GuildCardCosmetics as ShelemCosmetics
+import com.example.core.cards.GuildDeckSkin as ShelemDeckSkin
+import com.example.core.cards.ShelemPlayingCard
+import com.example.core.cards.computeCompactEdgeTableGeometry
 import kotlin.math.roundToInt
 
 enum class HeartsScoreboardTab {

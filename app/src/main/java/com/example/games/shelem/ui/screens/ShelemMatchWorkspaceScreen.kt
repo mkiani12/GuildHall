@@ -91,12 +91,12 @@ import com.example.games.shelem.model.ShelemPhase
 import com.example.games.shelem.model.ShelemPlayMode
 import com.example.games.shelem.model.ShelemPlayerCount
 import com.example.games.shelem.ui.ShelemStringBundle
-import com.example.games.shelem.ui.components.CardSwipePhysics
-import com.example.games.shelem.ui.components.CardThrowFlightOverlay
-import com.example.games.shelem.ui.components.LocalCardThrowCoordinator
+import com.example.core.cards.CardSwipePhysics
+import com.example.core.cards.CardThrowFlightOverlay
+import com.example.core.cards.LocalCardThrowCoordinator
+import com.example.core.cards.ShelemFannedHand
+import com.example.core.cards.rememberCardThrowFlightCoordinator
 import com.example.games.shelem.ui.components.ShelemContractRiskRibbon
-import com.example.games.shelem.ui.components.ShelemFannedHand
-import com.example.games.shelem.ui.components.rememberCardThrowFlightCoordinator
 import com.example.games.shelem.ui.components.ShelemFloatingActionDock
 import com.example.games.shelem.ui.components.ShelemHandSummaryDialog
 import com.example.games.shelem.ui.components.ShelemLastTrickDialog

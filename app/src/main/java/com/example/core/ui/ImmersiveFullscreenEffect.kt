@@ -3,6 +3,7 @@ package com.example.core.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
@@ -14,7 +15,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
+/**
+ * Unwraps nested [ContextWrapper] layers to locate the hosting [Activity], or `null` if none exists.
+ * Single canonical helper shared across all GuildHall modules (do not duplicate in game screens).
+ */
+tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
@@ -60,4 +65,36 @@ fun GameImmersiveFullscreenEffect() {
             }
         }
     }
+}
+
+/**
+ * Locks the hosting [Activity] to [orientation] (defaulting to
+ * [ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE]) while composed, and cleanly restores the
+ * previous requested orientation when disposed.
+ */
+@Composable
+fun GameOrientationEffect(
+    orientation: Int = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
+) {
+    val context = LocalContext.current
+
+    DisposableEffect(context, orientation) {
+        val activity = context.findActivity()
+        val previousOrientation = activity?.requestedOrientation
+            ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        activity?.requestedOrientation = orientation
+        onDispose {
+            activity?.requestedOrientation = previousOrientation
+        }
+    }
+}
+
+/**
+ * Convenience composition combining [GameImmersiveFullscreenEffect] and [GameOrientationEffect]
+ * for horizontal landscape tabletop match workspaces.
+ */
+@Composable
+fun GameLandscapeImmersiveEffect() {
+    GameImmersiveFullscreenEffect()
+    GameOrientationEffect(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
 }

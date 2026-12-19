@@ -1,8 +1,9 @@
 package com.example.games.deadofwinter.engine
 
+import com.example.core.multiplayer.DisconnectGraceCore
+import com.example.core.multiplayer.model.GameMode
+import com.example.core.multiplayer.model.LobbySeat
 import com.example.core.profile.PlayerNameUtils
-import com.example.games.chinatown.model.GameMode
-import com.example.games.chinatown.model.LobbySeat
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.data.DowCrises
@@ -29,7 +30,7 @@ import kotlin.random.Random
  */
 object DowEngine {
 
-    const val RECONNECT_GRACE_MS = 90_000L
+    const val RECONNECT_GRACE_MS: Long = DisconnectGraceCore.RECONNECT_GRACE_MS
     const val SCHEMA_VERSION = 2
     private const val MAX_LOG = 180
     private const val COLONY_SURVIVOR_CAPACITY = 8
@@ -4273,7 +4274,7 @@ object DowEngine {
         var s = state
         state.players.forEach { player ->
             val disconnectedAt = player.disconnectedAtEpochMs ?: return@forEach
-            if (!player.isBot && nowEpochMs - disconnectedAt >= RECONNECT_GRACE_MS) {
+            if (!player.isBot && DisconnectGraceCore.hasGraceExpired(disconnectedAt, nowEpochMs, RECONNECT_GRACE_MS)) {
                 s = replacePlayerWithBot(s, player.id, "DISCONNECT_TIMEOUT")
             }
         }

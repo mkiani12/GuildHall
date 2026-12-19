@@ -181,6 +181,14 @@ jobs:
           echo "CI APK signing mode=${SIGNING_MODE} · certificate SHA-256: ${CERT_SHA256}"
           echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> "$GITHUB_ENV"
 
+      - name: Run GuildHall Compliance Gate (fail-fast)
+        run: >-
+          gradle :app:testDebugUnitTest
+          --tests "com.example.ContributingGuideComplianceTest"
+          -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8 -Djava.awt.headless=true"
+          -Dorg.gradle.workers.max=2
+          --stacktrace
+
       - name: Run unit tests
         run: >-
           gradle :app:testDebugUnitTest

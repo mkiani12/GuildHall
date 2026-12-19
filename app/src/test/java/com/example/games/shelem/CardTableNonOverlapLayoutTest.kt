@@ -1,11 +1,11 @@
 package com.example.games.shelem
 
-import com.example.games.shelem.ui.components.TrickCardSlot
-import com.example.games.shelem.ui.components.cardRotatedFootprint
-import com.example.games.shelem.ui.components.computeCompactEdgeTableGeometry
-import com.example.games.shelem.ui.components.computeNonOverlappingTrickLayout
+import com.example.core.cards.TrickCardSlot
+import com.example.core.cards.cardRotatedFootprint
+import com.example.core.cards.computeCompactEdgeTableGeometry
+import com.example.core.cards.computeNonOverlappingTrickLayout
+import com.example.core.cards.trickSlotsHaveOverlap
 import com.example.games.shelem.ui.components.shelemSeatAngleDegrees
-import com.example.games.shelem.ui.components.trickSlotsHaveOverlap
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

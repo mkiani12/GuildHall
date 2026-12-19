@@ -109,15 +109,15 @@ fun DowBotActionStageBanner(
     val frostedSurface = if (isDark) {
         DeadOfWinterPalette.FrostTableSlate.copy(alpha = 0.96f)
     } else {
-        Color(0xFFF3F8FC)
+        DeadOfWinterPalette.FrostedStageSurfaceLight
     }
     val frostedInset = if (isDark) {
         DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.88f)
     } else {
-        Color(0xFFE3EEF6)
+        DeadOfWinterPalette.FrostedStageInsetLight
     }
-    val headlineColor = if (isDark) DeadOfWinterPalette.SnowdriftPaper else Color(0xFF102231)
-    val detailColor = if (isDark) DeadOfWinterPalette.GlacierIce else Color(0xFF335974)
+    val headlineColor = if (isDark) DeadOfWinterPalette.SnowdriftPaper else DeadOfWinterPalette.FrostedHeadlineInkLight
+    val detailColor = if (isDark) DeadOfWinterPalette.GlacierIce else DeadOfWinterPalette.FrostedDetailInkLight
     val goldAccent = if (isDark) BurnishedGoldBright else BurnishedGold
 
     if (beat != null) {
@@ -425,7 +425,7 @@ private fun BotMoveGlideStrip(
     val eased = FastOutSlowInEasing.transform((progress * 1.18f).coerceIn(0f, 1f))
     val originLabel = locationLabel(originId, strings)
     val destLabel = locationLabel(destinationId, strings)
-    val trackColor = if (isDark) DeadOfWinterPalette.GlacierIce else Color(0xFF2E6B8A)
+    val trackColor = if (isDark) DeadOfWinterPalette.GlacierIce else DeadOfWinterPalette.FrostedTrackBlueLight
 
     Row(
         modifier = Modifier
@@ -496,7 +496,7 @@ private fun BotCombatPulseStrip(
     isDark: Boolean,
 ) {
     val strikeFlash = sin((progress * 1.4f).coerceIn(0f, 1f) * PI.toFloat())
-    val badgeInk = if (isDark) DeadOfWinterPalette.SnowdriftPaper else Color(0xFF6B1019)
+    val badgeInk = if (isDark) DeadOfWinterPalette.SnowdriftPaper else DeadOfWinterPalette.FrostedCrimsonInkLight
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -538,7 +538,7 @@ private fun BotZombieArrivalStrip(
     isDark: Boolean,
 ) {
     val pulse = sin((progress * 2f).coerceIn(0f, 1f) * PI.toFloat())
-    val badgeInk = if (isDark) DeadOfWinterPalette.SnowdriftPaper else Color(0xFF6B1019)
+    val badgeInk = if (isDark) DeadOfWinterPalette.SnowdriftPaper else DeadOfWinterPalette.FrostedCrimsonInkLight
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -637,7 +637,7 @@ private fun BotActionBadgeStrip(
                 Text(
                     text = badgeText,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = if (isDark) DeadOfWinterPalette.SnowdriftPaper else Color(0xFF102231),
+                    color = if (isDark) DeadOfWinterPalette.SnowdriftPaper else DeadOfWinterPalette.FrostedHeadlineInkLight,
                 )
             }
         }
@@ -654,7 +654,7 @@ private fun LocationMiniTag(label: String, highlighted: Boolean, isDark: Boolean
         } else if (isDark) {
             DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.85f)
         } else {
-            Color(0xFFE3EEF6)
+            DeadOfWinterPalette.FrostedStageInsetLight
         },
         border = BorderStroke(
             width = 1.dp,
@@ -663,7 +663,7 @@ private fun LocationMiniTag(label: String, highlighted: Boolean, isDark: Boolean
             } else if (isDark) {
                 DeadOfWinterPalette.FrostTableBorder
             } else {
-                Color(0xFFB3CADB)
+                DeadOfWinterPalette.FrostedStageBorderLight
             },
         ),
     ) {
@@ -671,11 +671,11 @@ private fun LocationMiniTag(label: String, highlighted: Boolean, isDark: Boolean
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
             color = if (highlighted) {
-                if (isDark) BurnishedGoldBright else Color(0xFF6B4C08)
+                if (isDark) BurnishedGoldBright else DeadOfWinterPalette.FrostedGoldInkLight
             } else if (isDark) {
                 DeadOfWinterPalette.SnowdriftPaper
             } else {
-                Color(0xFF1A3448)
+                DeadOfWinterPalette.FrostedLocationInkLight
             },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -700,7 +700,7 @@ private fun ExposureOutcomeMiniChip(face: String, strings: DowStrings, isDark: B
         DowExposureFace.FROSTBITE.name -> Triple(
             strings.t("Frost", "سرما"),
             DeadOfWinterPalette.GlacierIce.copy(alpha = if (isDark) 0.25f else 0.20f),
-            if (isDark) DeadOfWinterPalette.GlacierIce else Color(0xFF2E6B8A),
+            if (isDark) DeadOfWinterPalette.GlacierIce else DeadOfWinterPalette.FrostedTrackBlueLight,
         )
         DowExposureFace.BITTEN.name -> Triple(
             strings.t("BITTEN", "گاز!"),
@@ -717,7 +717,7 @@ private fun ExposureOutcomeMiniChip(face: String, strings: DowStrings, isDark: B
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 9.5.sp),
-            color = if (isDark) DeadOfWinterPalette.SnowdriftPaper else Color(0xFF102231),
+            color = if (isDark) DeadOfWinterPalette.SnowdriftPaper else DeadOfWinterPalette.FrostedHeadlineInkLight,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
         )
     }
@@ -729,7 +729,7 @@ private fun locationLabel(id: String?, strings: DowStrings): String = when {
 }
 
 private fun beatAccentColor(kind: DowBotActionKind, isDark: Boolean): Color = when (kind) {
-    DowBotActionKind.MOVE -> if (isDark) DeadOfWinterPalette.GlacierIce else Color(0xFF256A8A)
+    DowBotActionKind.MOVE -> if (isDark) DeadOfWinterPalette.GlacierIce else DeadOfWinterPalette.FrostedMoveAccentLight
     DowBotActionKind.ATTACK_ZOMBIE, DowBotActionKind.ATTACK_BANDIT, DowBotActionKind.ZOMBIE_SPAWN -> DeadOfWinterPalette.BiohazardCrimson
     DowBotActionKind.SEARCH, DowBotActionKind.PLAY_ITEM, DowBotActionKind.USE_ABILITY -> if (isDark) BurnishedGoldBright else BurnishedGold
     DowBotActionKind.BARRICADE -> DeadOfWinterPalette.BarricadeTimber

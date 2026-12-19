@@ -1,9 +1,6 @@
 package com.example.games.catan.ui.screens
 
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
-import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInHorizontally
@@ -47,7 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.theme.CatanPalette
-import com.example.core.ui.GameImmersiveFullscreenEffect
+import com.example.core.ui.GameLandscapeImmersiveEffect
 import com.example.core.ui.GuildInGameMenuSheet
 import com.example.core.ui.GuildMenuActionItem
 import com.example.core.ui.HostLeaveOrTerminateDialog
@@ -86,12 +83,6 @@ import com.example.games.catan.ui.components.CatanVictoryOverlay
 import com.example.games.catan.viewmodel.CatanBuildTool
 import com.example.games.catan.viewmodel.CatanTradeTab
 import com.example.games.catan.viewmodel.CatanUiState
-
-private tailrec fun Context.findCatanActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findCatanActivity()
-    else -> null
-}
 
 @Composable
 fun CatanMatchWorkspaceScreen(
@@ -154,15 +145,7 @@ fun CatanMatchWorkspaceScreen(
     val haptics = rememberBoardHaptics()
 
     // Full-screen immersive gameplay + sensor landscape lock matching GuildHall standards
-    GameImmersiveFullscreenEffect()
-    DisposableEffect(context) {
-        val activity = context.findCatanActivity()
-        val previousOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        onDispose {
-            activity?.requestedOrientation = previousOrientation
-        }
-    }
+    GameLandscapeImmersiveEffect()
 
     val state = uiState.matchState
 

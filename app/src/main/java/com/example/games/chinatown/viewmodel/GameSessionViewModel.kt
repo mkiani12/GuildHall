@@ -84,7 +84,6 @@ import com.example.games.chinatown.model.BusinessType
 import com.example.games.chinatown.model.ChinatownBotDifficulty
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.model.GamePhase
-import com.example.games.risk.model.RiskMatchOptions
 import com.example.games.chinatown.model.GameState
 import com.example.games.chinatown.model.LobbySeat
 import com.example.games.chinatown.model.PlayerAction
@@ -5034,21 +5033,24 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             if (v != null && k != "prepEnabled" && k != "prepJson") k to v else null
         }.toMap()
 
-    fun updateOnlineRiskMatchOptions(options: RiskMatchOptions) {
+    fun updateOnlineLobbyBoardOptions(
+        expectedGameId: String,
+        optionsEntries: Map<String, Any>,
+        failureMessage: String = "Could not update match options.",
+    ) {
         val repo = getFirestoreRepo() ?: return
         val uid = currentOnlineUser()?.uid ?: return
         val room = _uiState.value.activeOnlineRoom ?: return
-        if (room.hostUid != uid || room.status != "LOBBY" || room.gameId != GameCatalog.RISK_ID) return
-        val safe = options.normalized()
+        if (room.hostUid != uid || room.status != "LOBBY" || room.gameId != expectedGameId) return
         viewModelScope.launch {
             _uiState.update { it.copy(isOnlineBusy = true) }
             repo.publishHostLobbyBoardOptions(
                 roomCode = room.roomCode,
                 roomRevision = room.revision,
                 currentBoardState = room.rawBoardState,
-                optionsEntries = safe.toBoardStateEntries(),
+                optionsEntries = optionsEntries,
             ).onFailure { err ->
-                postBanner(err.message ?: "Could not update Risk match options.")
+                postBanner(err.message ?: failureMessage)
             }
             _uiState.update { it.copy(isOnlineBusy = false) }
         }
