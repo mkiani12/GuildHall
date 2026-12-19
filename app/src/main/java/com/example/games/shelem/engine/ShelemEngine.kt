@@ -1506,7 +1506,7 @@ object ShelemEngine {
         )
         val phaseFinished = winnerTeam != null || winnerSeat != null
         val nextPhase = if (phaseFinished) ShelemPhase.MATCH_OVER else ShelemPhase.HAND_SCORING
-        val updatedHistory = state.roundHistory.filterNot { it.roundNumber == summary.roundNumber } + summary
+        val updatedHistory = (state.roundHistory.filterNot { it.roundNumber == summary.roundNumber } + summary).takeLast(40)
         var scored = state.copy(
             teamScores = cumulative,
             seatScores = seatCumulative,

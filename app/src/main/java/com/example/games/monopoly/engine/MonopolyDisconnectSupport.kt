@@ -25,15 +25,23 @@ object MonopolyDisconnectSupport {
         playerId: String,
     ): Pair<MonopolyGameState, Map<String, MonopolyDisconnectRecord>> {
         val cleaned = DisconnectGraceCore.markReconnected(records, playerId)
-        val updatedState = state.copy(
-            players = state.players.map { p ->
-                if (p.id == playerId && p.disconnectedBotTakeover) {
-                    p.copy(disconnectedBotTakeover = false)
-                } else {
-                    p
-                }
-            },
-        )
+        var changed = false
+        val updatedPlayers = state.players.map { p ->
+            if (p.id == playerId && p.disconnectedBotTakeover) {
+                changed = true
+                p.copy(disconnectedBotTakeover = false)
+            } else {
+                p
+            }
+        }
+        val updatedState = if (changed) {
+            state.copy(
+                players = updatedPlayers,
+                revision = state.revision + 1,
+            )
+        } else {
+            state
+        }
         return updatedState to cleaned
     }
 

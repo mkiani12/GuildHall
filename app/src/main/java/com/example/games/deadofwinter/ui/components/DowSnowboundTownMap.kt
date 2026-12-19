@@ -578,25 +578,25 @@ fun DowSnowboundTownMap(
                 ) {
                     IconButton(
                         onClick = { animateCameraTo((zoomAnim.value * 1.28f), Offset(panXAnim.value, panYAnim.value), 220) },
-                        modifier = Modifier.size(36.dp).testTag("dow_map_zoom_in_btn"),
+                        modifier = Modifier.testTag("dow_map_zoom_in_btn"),
                     ) {
                         Icon(Icons.Default.Add, contentDescription = strings.t("Zoom in", "بزرگ‌نمایی"), tint = p.SnowdriftPaper, modifier = Modifier.size(16.dp))
                     }
                     IconButton(
                         onClick = { animateCameraTo((zoomAnim.value / 1.28f), Offset(panXAnim.value, panYAnim.value), 220) },
-                        modifier = Modifier.size(36.dp).testTag("dow_map_zoom_out_btn"),
+                        modifier = Modifier.testTag("dow_map_zoom_out_btn"),
                     ) {
                         Icon(Icons.Default.Remove, contentDescription = strings.t("Zoom out", "کوچک‌نمایی"), tint = p.SnowdriftPaper, modifier = Modifier.size(16.dp))
                     }
                     IconButton(
                         onClick = { animateCameraTo(DowBoardCameraMath.MIN_SCALE, Offset.Zero, 260) },
-                        modifier = Modifier.size(36.dp).testTag("dow_map_fit_btn"),
+                        modifier = Modifier.testTag("dow_map_fit_btn"),
                     ) {
                         Icon(Icons.Default.CenterFocusStrong, contentDescription = strings.t("Fit town", "نمای کل شهر"), tint = BurnishedGoldBright, modifier = Modifier.size(16.dp))
                     }
                     IconButton(
                         onClick = { autoCamEnabled = !autoCamEnabled },
-                        modifier = Modifier.size(36.dp).testTag("dow_map_autocam_btn"),
+                        modifier = Modifier.testTag("dow_map_autocam_btn"),
                     ) {
                         Icon(
                             imageVector = Icons.Default.MyLocation,
@@ -607,7 +607,7 @@ fun DowSnowboundTownMap(
                     }
                     IconButton(
                         onClick = { showLegend = !showLegend },
-                        modifier = Modifier.size(36.dp).testTag("dow_map_legend_btn"),
+                        modifier = Modifier.testTag("dow_map_legend_btn"),
                     ) {
                         Icon(
                             imageVector = Icons.Default.Info,

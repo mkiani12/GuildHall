@@ -1334,6 +1334,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         state.players.filter { !it.isBot && it.id != uid }.forEach { onlineMemberLastSeenMs[it.id] = nowMs }
         viewModelScope.launch {
             try {
+                val memberUids = room.memberUids.ifEmpty { state.players.filter { !it.isBot }.map { it.id } }
                 repo.publishHostRawBoardState(
                     roomCode = room.roomCode,
                     status = "IN_PROGRESS",
@@ -1342,6 +1343,8 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                     revision = state.revision,
                     boardMap = rawMap,
                     updatedRoster = seats,
+                    gameId = GameCatalog.RISK_ID,
+                    privateSeatPayloads = RiskStateCodec.encodePrivateSeatPayloads(state, memberUids, room.hostUid),
                 ).onSuccess {
                     playSfx(BoardSfx.MILESTONE_FANFARE)
                     _uiState.update {
@@ -2399,6 +2402,12 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             val repo = getFirestoreRepo()
             val status = if (next.phaseEnum() == RiskPhase.GAME_OVER) "FINISHED" else "IN_PROGRESS"
             val rawMap = RiskStateCodec.encodeStateToFirestoreMap(next)
+            val hostUid = latestOnlineRoom?.hostUid ?: _uiState.value.activeOnlineHostUid ?: currentOnlineUser()?.uid.orEmpty()
+            val memberUids = latestOnlineRoom?.memberUids?.takeIf { it.isNotEmpty() }
+                ?: next.players.filter { !it.isBot || it.originalHumanSeat }.map { it.id }
+            val privatePayloads = RiskStateCodec.encodePrivateSeatPayloads(next, memberUids, hostUid)
+            val winnerUids = if (status == "FINISHED") listOfNotNull(next.winnerId).filter { !it.startsWith("bot_") } else null
+            val finishedCount = if (status == "FINISHED") next.players.size else null
             viewModelScope.launch {
                 repo?.publishHostRawBoardState(
                     roomCode = onlineRoomCode,
@@ -2407,6 +2416,10 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                     phase = next.phase,
                     revision = next.revision,
                     boardMap = rawMap,
+                    gameId = GameCatalog.RISK_ID,
+                    privateSeatPayloads = privatePayloads,
+                    winnerUids = winnerUids,
+                    finishedPlayerCount = finishedCount,
                 )?.onFailure { err ->
                     postBanner(err.message ?: "Failed to sync Risk room state.")
                 }
@@ -2440,6 +2453,12 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             val repo = getFirestoreRepo()
             val status = if (nextState.phaseEnum() == RiskPhase.GAME_OVER) "FINISHED" else "IN_PROGRESS"
             val rawMap = RiskStateCodec.encodeStateToFirestoreMap(nextState)
+            val hostUid = latestOnlineRoom?.hostUid ?: _uiState.value.activeOnlineHostUid ?: currentOnlineUser()?.uid.orEmpty()
+            val memberUids = latestOnlineRoom?.memberUids?.takeIf { it.isNotEmpty() }
+                ?: nextState.players.filter { !it.isBot || it.originalHumanSeat }.map { it.id }
+            val privatePayloads = RiskStateCodec.encodePrivateSeatPayloads(nextState, memberUids, hostUid)
+            val winnerUids = if (status == "FINISHED") listOfNotNull(nextState.winnerId).filter { !it.startsWith("bot_") } else null
+            val finishedCount = if (status == "FINISHED") nextState.players.size else null
             viewModelScope.launch {
                 repo?.publishHostRawBoardState(
                     roomCode = onlineRoomCode,
@@ -2448,6 +2467,10 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                     phase = nextState.phase,
                     revision = nextState.revision,
                     boardMap = rawMap,
+                    gameId = GameCatalog.RISK_ID,
+                    privateSeatPayloads = privatePayloads,
+                    winnerUids = winnerUids,
+                    finishedPlayerCount = finishedCount,
                 )?.onFailure { err ->
                     postBanner(err.message ?: "Failed to sync Risk room state.")
                 }

@@ -681,7 +681,7 @@ class RiskRevisedEditionTest {
             turnNumber = enriched.turnNumber,
             phase = enriched.phase,
             revision = enriched.revision,
-            map = RiskStateCodec.encodeStateToFirestoreMap(enriched),
+            map = RiskStateCodec.encodeStateToFirestoreMap(enriched, redactSecrets = false),
         )
         assertNotNull(mapRoundTrip)
         assertEquals(enriched.cityTerritoryIds, mapRoundTrip!!.cityTerritoryIds)

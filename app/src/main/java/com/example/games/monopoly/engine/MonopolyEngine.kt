@@ -990,12 +990,13 @@ object MonopolyEngine {
         val spec = MonopolyBoardData.space(spaceIndex)
         val prop = state.properties[spaceIndex] ?: return state
         val wasHotel = prop.buildingLevel == 5
-        val refund = spec.houseCost / 2
         val newLevel = if (wasHotel) {
             minOf(4, state.bankHousesRemaining)
         } else {
             prop.buildingLevel - 1
         }
+        val levelsSold = (prop.buildingLevel - newLevel).coerceAtLeast(1)
+        val refund = levelsSold * (spec.houseCost / 2)
         val housesDelta = if (wasHotel) -newLevel else 1
         val hotelsDelta = if (wasHotel) 1 else 0
 
@@ -1277,6 +1278,11 @@ object MonopolyEngine {
         if (state.phaseEnum() == MonopolyPhase.GAME_OVER) return state
         val debtor = state.playerById(playerId) ?: return state
         if (debtor.bankrupt) return state
+        val isActivePlayer = state.activePlayer?.id == playerId
+        val isPendingDebtor = state.pendingDebt?.debtorId == playerId
+        if (!isActivePlayer && !isPendingDebtor) return state
+        // If another player currently owes a debt, don't let someone else interrupt DEBT_RECOVERY.
+        if (state.pendingDebt != null && !isPendingDebtor) return state
 
         val debt = state.pendingDebt?.takeIf { it.debtorId == playerId }
         val creditorId = debt?.creditorId
@@ -1312,7 +1318,7 @@ object MonopolyEngine {
             properties = updatedProps,
             bankHousesRemaining = bankHouses,
             bankHotelsRemaining = bankHotels,
-            pendingDebt = null,
+            pendingDebt = state.pendingDebt?.takeIf { it.debtorId != playerId },
             pendingTrade = state.pendingTrade?.takeIf {
                 it.fromPlayerId != playerId && it.toPlayerId != playerId
             },

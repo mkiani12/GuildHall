@@ -75,7 +75,7 @@ object HaftKhabisStateCodec {
     }
 
     fun encodeBoardMap(state: HaftKhabisMatchState): Map<String, Any> = mapOf(
-        "stateJson" to encodeFullState(state),
+        "stateJson" to encodeRedactedState(state, viewerSeat = -1),
         "roundNumber" to state.roundNumber,
         "phase" to state.phase.name,
         "playerCount" to state.seatCount,
@@ -83,7 +83,36 @@ object HaftKhabisStateCodec {
         "activeSuit" to state.activeSuit.name,
         "pendingDrawPenalty" to state.pendingDrawPenalty,
         "stateVersion" to state.stateVersion,
+        "publicRedacted" to true,
     )
+
+    fun encodePrivateSeatPayloads(
+        state: HaftKhabisMatchState,
+        memberUids: List<String>,
+        hostUid: String,
+    ): Map<String, Map<String, Any>> {
+        val seatByUid = state.players.associate { it.playerId to it.seat }
+        return memberUids
+            .filter { it.isNotBlank() && !it.startsWith("bot_") }
+            .distinct()
+            .associateWith { uid ->
+                val json = if (uid == hostUid) {
+                    encodeFullState(state)
+                } else {
+                    encodeRedactedState(state, viewerSeat = seatByUid[uid] ?: -1)
+                }
+                mapOf(
+                    "stateJson" to json,
+                    "roundNumber" to state.roundNumber,
+                    "phase" to state.phase.name,
+                    "playerCount" to state.seatCount,
+                    "matchMode" to state.rules.matchMode.name,
+                    "activeSuit" to state.activeSuit.name,
+                    "pendingDrawPenalty" to state.pendingDrawPenalty,
+                    "stateVersion" to state.stateVersion,
+                )
+            }
+    }
 
     fun decodeBoardMap(rawBoardState: Map<String, Any?>?): HaftKhabisMatchState? {
         val raw = rawBoardState?.get("stateJson") as? String ?: return null

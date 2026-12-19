@@ -138,6 +138,54 @@ object MarsStateCodec {
     fun decodeState(raw: String): MarsMatchState? = runCatching { stateAdapter.fromJson(raw) }.getOrNull()
     fun encodeAction(action: MarsPlayerAction): String = actionAdapter.toJson(action)
     fun decodeAction(raw: String): MarsPlayerAction? = runCatching { actionAdapter.fromJson(raw) }.getOrNull()
+
+    fun encodeRedactedState(state: MarsMatchState, viewerPlayerId: String?): String {
+        val isGameOver = state.phase == MarsPhase.MARS_GAME_OVER
+        val redacted = state.copy(
+            deckIds = List(state.deckIds.size) { idx -> "HIDDEN_DECK_$idx" },
+            preludeDeckIds = emptyList(),
+            seed = 0L,
+            players = state.players.map { p ->
+                val canSee = isGameOver || (viewerPlayerId != null && (p.id == viewerPlayerId || p.onlineUid == viewerPlayerId))
+                if (canSee) {
+                    p
+                } else {
+                    p.copy(
+                        handCardIds = List(p.handCardIds.size) { idx -> "HIDDEN_${p.id}_$idx" },
+                        offeredCorpIds = emptyList(),
+                        offeredCardIds = emptyList(),
+                        offeredPreludeIds = emptyList(),
+                        pendingPreludeIds = emptyList(),
+                        draftPackIds = emptyList(),
+                        draftPickedIds = emptyList(),
+                        draftSubmittedPickId = null,
+                    )
+                }
+            },
+        )
+        return encodeState(redacted)
+    }
+
+    fun encodeBoardMap(state: MarsMatchState): Map<String, Any> = mapOf(
+        "marsStateJson" to encodeRedactedState(state, viewerPlayerId = null),
+        "publicRedacted" to true,
+    )
+
+    fun encodePrivateSeatPayloads(
+        state: MarsMatchState,
+        memberUids: List<String>,
+        hostUid: String,
+    ): Map<String, Map<String, Any>> = memberUids
+        .filter { it.isNotBlank() && !it.startsWith("bot_") }
+        .distinct()
+        .associateWith { uid ->
+            val json = if (uid == hostUid) {
+                encodeState(state)
+            } else {
+                encodeRedactedState(state, viewerPlayerId = uid)
+            }
+            mapOf("marsStateJson" to json)
+        }
 }
 
 class MarsSessionViewModel(application: Application) : AndroidViewModel(application) {
@@ -1074,14 +1122,17 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             try {
                 val status = if (match.phase == MarsPhase.MARS_GAME_OVER) "FINISHED" else "IN_PROGRESS"
+                val memberUids = room.memberUids.ifEmpty { match.players.filter { !it.isBot }.map { it.id } }
                 repo.publishHostRawBoardState(
                     roomCode = room.roomCode,
                     status = status,
                     turnNumber = match.generation.coerceIn(1, 500),
                     phase = match.phase.name,
                     revision = match.revision,
-                    boardMap = mapOf("marsStateJson" to MarsStateCodec.encodeState(match)),
+                    boardMap = MarsStateCodec.encodeBoardMap(match),
                     updatedRoster = sourceRoster.ifEmpty { null },
+                    gameId = GameCatalog.MARS_ID,
+                    privateSeatPayloads = MarsStateCodec.encodePrivateSeatPayloads(match, memberUids, room.hostUid),
                 ).onSuccess {
                     sharedSoundManager?.play(BoardSfx.MILESTONE_FANFARE)
                     _uiState.update {
@@ -1320,6 +1371,18 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
     private fun commitOnlineStateToFirestore(roomCode: String, state: MarsMatchState) {
         val repo = getFirestoreRepo() ?: return
         val status = if (state.phase == MarsPhase.MARS_GAME_OVER) "FINISHED" else "IN_PROGRESS"
+        val hostUid = latestOnlineRoom?.hostUid ?: _uiState.value.activeOnlineHostUid ?: currentOnlineUser()?.uid.orEmpty()
+        val memberUids = latestOnlineRoom?.memberUids?.takeIf { it.isNotEmpty() }
+            ?: state.players.filter { !it.isBot || it.replacedByBotFromHuman }.map { it.id }
+        val privatePayloads = MarsStateCodec.encodePrivateSeatPayloads(state, memberUids, hostUid)
+        val winnerUids = if (status == "FINISHED") {
+            val topRank = state.finalStandings.minOfOrNull { it.rank } ?: 1
+            state.finalStandings
+                .filter { it.rank == topRank }
+                .map { it.playerId }
+                .filter { !it.startsWith("bot_") }
+        } else null
+        val finishedCount = if (status == "FINISHED") state.players.size else null
         viewModelScope.launch {
             repo.publishHostRawBoardState(
                 roomCode = roomCode,
@@ -1327,7 +1390,11 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                 turnNumber = state.generation.coerceIn(1, 500),
                 phase = state.phase.name,
                 revision = state.revision,
-                boardMap = mapOf("marsStateJson" to MarsStateCodec.encodeState(state)),
+                boardMap = MarsStateCodec.encodeBoardMap(state),
+                gameId = GameCatalog.MARS_ID,
+                privateSeatPayloads = privatePayloads,
+                winnerUids = winnerUids,
+                finishedPlayerCount = finishedCount,
             )
         }
     }

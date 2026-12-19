@@ -1037,6 +1037,22 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 getFirestoreRepo()?.archiveHokmMatchRecord(detailedRecord)?.onSuccess {
                     hokmStatsStore.markSyncedToCloud(detailedRecord.matchId)
                 }
+                if (storageMode == GameMode.ONLINE.name) {
+                    val verifiedRoomCode = completion.onlineRoomCode
+                        ?: _uiState.value.activeOnlineRoomCode
+                        ?: _uiState.value.activeOnlineRoom?.roomCode
+                    if (!verifiedRoomCode.isNullOrBlank()) {
+                        getLeaderboardRepo()?.recordOnlineMatchResult(
+                            roomCode = verifiedRoomCode,
+                            gameId = GameCatalog.HOKM_ID,
+                            won = completion.wonMatch,
+                            playerCount = 4,
+                            rank = completion.localRank.coerceIn(1, 4),
+                            displayName = _uiState.value.localDisplayName.ifBlank { user.displayName ?: completion.localPlayerName },
+                            avatarId = _uiState.value.localAvatarId,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1067,6 +1083,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 com.example.games.hearts.model.HeartsPlayMode.NEARBY -> GameMode.NEARBY_LOCAL.name
                 com.example.games.hearts.model.HeartsPlayMode.PASS_AND_PLAY -> GameMode.PASS_AND_PLAY.name
             }
+            val heartsPlayerCount = completion.playerCount.coerceIn(3, 5)
             localStorageRepo.recordCompletedMatch(
                 matchKey = "hearts_${completion.sessionId}",
                 gameId = GameCatalog.HEARTS_ID,
@@ -1074,8 +1091,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 playerName = completion.localPlayerName,
                 winnerName = completion.winnerName,
                 finalCash = completion.localTotalScore.coerceAtLeast(0),
-                rank = completion.localRank.coerceIn(1, 5),
-                playerCount = completion.localRank.coerceIn(2, 5).coerceAtLeast(4),
+                rank = completion.localRank.coerceIn(1, heartsPlayerCount),
+                playerCount = heartsPlayerCount,
                 completedBusinesses = 0,
             )
             val user = currentOnlineUser()
@@ -1087,11 +1104,27 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         playerName = completion.localPlayerName,
                         winnerName = completion.winnerName,
                         finalCash = completion.localTotalScore.coerceAtLeast(0),
-                        rank = completion.localRank.coerceIn(1, 5),
-                        playerCount = completion.localRank.coerceIn(2, 5).coerceAtLeast(4),
+                        rank = completion.localRank.coerceIn(1, heartsPlayerCount),
+                        playerCount = heartsPlayerCount,
                         completedBusinesses = 0,
                     ),
                 )
+                if (storageMode == GameMode.ONLINE.name) {
+                    val verifiedRoomCode = completion.onlineRoomCode
+                        ?: _uiState.value.activeOnlineRoomCode
+                        ?: _uiState.value.activeOnlineRoom?.roomCode
+                    if (!verifiedRoomCode.isNullOrBlank()) {
+                        getLeaderboardRepo()?.recordOnlineMatchResult(
+                            roomCode = verifiedRoomCode,
+                            gameId = GameCatalog.HEARTS_ID,
+                            won = completion.wonMatch,
+                            playerCount = heartsPlayerCount,
+                            rank = completion.localRank.coerceIn(1, heartsPlayerCount),
+                            displayName = _uiState.value.localDisplayName.ifBlank { user.displayName ?: completion.localPlayerName },
+                            avatarId = _uiState.value.localAvatarId,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1122,6 +1155,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 com.example.games.haftkhabis.model.HaftKhabisPlayMode.NEARBY -> GameMode.NEARBY_LOCAL.name
                 com.example.games.haftkhabis.model.HaftKhabisPlayMode.PASS_AND_PLAY -> GameMode.PASS_AND_PLAY.name
             }
+            val haftKhabisPlayerCount = completion.playerCount.coerceIn(2, 5)
             localStorageRepo.recordCompletedMatch(
                 matchKey = "haft_khabis_${completion.sessionId}",
                 gameId = GameCatalog.HAFT_KHABIS_ID,
@@ -1129,8 +1163,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 playerName = completion.localPlayerName,
                 winnerName = completion.winnerName,
                 finalCash = completion.localTotalPoints.coerceAtLeast(0),
-                rank = completion.localRank.coerceIn(1, 5),
-                playerCount = completion.localRank.coerceIn(2, 5),
+                rank = completion.localRank.coerceIn(1, haftKhabisPlayerCount),
+                playerCount = haftKhabisPlayerCount,
                 completedBusinesses = 0,
             )
             val user = currentOnlineUser()
@@ -1142,11 +1176,27 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         playerName = completion.localPlayerName,
                         winnerName = completion.winnerName,
                         finalCash = completion.localTotalPoints.coerceAtLeast(0),
-                        rank = completion.localRank.coerceIn(1, 5),
-                        playerCount = completion.localRank.coerceIn(2, 5),
+                        rank = completion.localRank.coerceIn(1, haftKhabisPlayerCount),
+                        playerCount = haftKhabisPlayerCount,
                         completedBusinesses = 0,
                     ),
                 )
+                if (storageMode == GameMode.ONLINE.name) {
+                    val verifiedRoomCode = completion.onlineRoomCode
+                        ?: _uiState.value.activeOnlineRoomCode
+                        ?: _uiState.value.activeOnlineRoom?.roomCode
+                    if (!verifiedRoomCode.isNullOrBlank()) {
+                        getLeaderboardRepo()?.recordOnlineMatchResult(
+                            roomCode = verifiedRoomCode,
+                            gameId = GameCatalog.HAFT_KHABIS_ID,
+                            won = completion.wonMatch,
+                            playerCount = haftKhabisPlayerCount,
+                            rank = completion.localRank.coerceIn(1, haftKhabisPlayerCount),
+                            displayName = _uiState.value.localDisplayName.ifBlank { user.displayName ?: completion.localPlayerName },
+                            avatarId = _uiState.value.localAvatarId,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1202,6 +1252,22 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         completedBusinesses = completion.highestHotelsOwned.coerceAtLeast(0),
                     ),
                 )
+                if (storageMode == GameMode.ONLINE.name) {
+                    val verifiedRoomCode = completion.onlineRoomCode
+                        ?: _uiState.value.activeOnlineRoomCode
+                        ?: _uiState.value.activeOnlineRoom?.roomCode
+                    if (!verifiedRoomCode.isNullOrBlank()) {
+                        getLeaderboardRepo()?.recordOnlineMatchResult(
+                            roomCode = verifiedRoomCode,
+                            gameId = GameCatalog.MONOPOLY_ID,
+                            won = completion.wonMatch,
+                            playerCount = completion.playerCount.coerceIn(2, 6),
+                            rank = completion.localRank.coerceIn(1, 6),
+                            displayName = _uiState.value.localDisplayName.ifBlank { user.displayName ?: completion.localPlayerName },
+                            avatarId = _uiState.value.localAvatarId,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1232,6 +1298,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 com.example.core.registry.GuildPlayMode.NEARBY_LOCAL -> GameMode.NEARBY_LOCAL.name
                 com.example.core.registry.GuildPlayMode.PASS_AND_PLAY -> GameMode.PASS_AND_PLAY.name
             }
+            val catanPlayerCount = completion.playerCount.coerceIn(3, 6)
             localStorageRepo.recordCompletedMatch(
                 matchKey = "catan_${completion.matchId}",
                 gameId = GameCatalog.CATAN_ID,
@@ -1239,8 +1306,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 playerName = completion.localPlayerName,
                 winnerName = completion.winnerName,
                 finalCash = completion.localVictoryPoints.coerceAtLeast(0),
-                rank = completion.localRank.coerceIn(1, 4),
-                playerCount = completion.playerCount.coerceIn(3, 4),
+                rank = completion.localRank.coerceIn(1, catanPlayerCount),
+                playerCount = catanPlayerCount,
                 completedBusinesses = completion.citiesBuilt.coerceAtLeast(0),
             )
             val user = currentOnlineUser()
@@ -1252,11 +1319,27 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         playerName = completion.localPlayerName,
                         winnerName = completion.winnerName,
                         finalCash = completion.localVictoryPoints.coerceAtLeast(0),
-                        rank = completion.localRank.coerceIn(1, 4),
-                        playerCount = completion.playerCount.coerceIn(3, 4),
+                        rank = completion.localRank.coerceIn(1, catanPlayerCount),
+                        playerCount = catanPlayerCount,
                         completedBusinesses = completion.citiesBuilt.coerceAtLeast(0),
                     ),
                 )
+                if (storageMode == GameMode.ONLINE.name) {
+                    val verifiedRoomCode = completion.onlineRoomCode
+                        ?: _uiState.value.activeOnlineRoomCode
+                        ?: _uiState.value.activeOnlineRoom?.roomCode
+                    if (!verifiedRoomCode.isNullOrBlank()) {
+                        getLeaderboardRepo()?.recordOnlineMatchResult(
+                            roomCode = verifiedRoomCode,
+                            gameId = GameCatalog.CATAN_ID,
+                            won = completion.wonMatch,
+                            playerCount = catanPlayerCount,
+                            rank = completion.localRank.coerceIn(1, catanPlayerCount),
+                            displayName = _uiState.value.localDisplayName.ifBlank { user.displayName ?: completion.localPlayerName },
+                            avatarId = _uiState.value.localAvatarId,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1371,19 +1454,17 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
 
         viewModelScope.launch {
             _uiState.update { it.copy(isMissionsCloudLoading = true, missionsCloudError = null) }
-            if (!remoteMissionsDocExists) {
-                val initRes = repo.syncDailyMissions(current, knownRemoteExists = false)
-                if (initRes.isFailure) {
-                    _uiState.update {
-                        it.copy(
-                            isMissionsCloudLoading = false,
-                            missionsCloudError = initRes.exceptionOrNull()?.message ?: "Could not initialize cloud wallet.",
-                        )
-                    }
-                    return@launch
+            val syncRes = repo.syncDailyMissions(current, knownRemoteExists = remoteMissionsDocExists)
+            if (syncRes.isFailure) {
+                _uiState.update {
+                    it.copy(
+                        isMissionsCloudLoading = false,
+                        missionsCloudError = syncRes.exceptionOrNull()?.message ?: "Could not sync mission progress before claiming.",
+                    )
                 }
-                remoteMissionsDocExists = true
+                return@launch
             }
+            remoteMissionsDocExists = true
             repo.claimMissionAtomically(
                 nextState = nextState,
                 template = template,
@@ -4602,7 +4683,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         startRoomChatObserver(normalizedCode, uid)
 
         activeRoomJob = viewModelScope.launch {
-            repo.observeRoom(normalizedCode)
+            repo.observeRoomForSession(normalizedCode)
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()

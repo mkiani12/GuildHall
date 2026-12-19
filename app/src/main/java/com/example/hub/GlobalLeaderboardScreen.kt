@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -220,21 +222,16 @@ fun GlobalLeaderboardTabContent(
                     }
                 }
             } else {
-                // 2. Game Filter Segmented Chips (All Games / Risk / Chinatown)
-                Row(
+                // 2. Game Filter Scrollable Chips (All Games + all 10 GuildHall titles)
+                LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(vertical = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    LeaderboardGameFilter.entries.forEach { filter ->
+                    items(LeaderboardGameFilter.entries, key = { it.name }) { filter ->
                         val selected = filter == selectedFilter
-                        val label = when (filter) {
-                            LeaderboardGameFilter.ALL -> if (strings.isPersian) "همه" else "All"
-                            LeaderboardGameFilter.RISK -> if (strings.isPersian) "ریسک" else "Risk"
-                            LeaderboardGameFilter.CHINATOWN -> if (strings.isPersian) "چایناتاون" else "Chinatown"
-                            LeaderboardGameFilter.MARS -> if (strings.isPersian) "مریخ" else "Mars"
-                        }
                         Surface(
                             onClick = {
                                 haptics.cardTap()
@@ -247,13 +244,16 @@ fun GlobalLeaderboardTabContent(
                                 color = if (selected) BurnishedGoldBright else MaterialTheme.colorScheme.outline,
                             ),
                             modifier = Modifier
-                                .weight(1f)
                                 .height(48.dp)
+                                .widthIn(min = 72.dp)
                                 .testTag("leaderboard_filter_${filter.name.lowercase()}"),
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                            ) {
                                 Text(
-                                    text = label,
+                                    text = filter.label(strings.isPersian),
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                     color = if (selected) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,

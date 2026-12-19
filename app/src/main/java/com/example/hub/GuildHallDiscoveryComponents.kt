@@ -65,6 +65,7 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -87,6 +88,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -95,6 +98,7 @@ import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.i18n.AppLanguage
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.missions.DailyMissionManager
 import com.example.core.missions.DailyMissionsState
@@ -218,6 +222,8 @@ internal fun GuildHallStreamlinedHeader(
     avatarId: Int,
     displayName: String,
     friendCode: String?,
+    appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    onSelectLanguage: (AppLanguage) -> Unit = {},
     hasUpdateAvailable: Boolean,
     searchExpanded: Boolean,
     onToggleSearchExpanded: () -> Unit,
@@ -386,16 +392,18 @@ internal fun GuildHallStreamlinedHeader(
                             }
                         }
 
-                        Surface(
+                        IconButton(
                             onClick = onQuickEditProfile,
-                            shape = CircleShape,
-                            color = BurnishedGold.copy(alpha = 0.16f),
-                            border = BorderStroke(0.8.dp, BurnishedGoldBright.copy(alpha = 0.50f)),
-                            modifier = Modifier
-                                .size(34.dp)
-                                .testTag("guildhall_quick_edit_profile_btn"),
+                            modifier = Modifier.testTag("guildhall_quick_edit_profile_btn"),
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(BurnishedGold.copy(alpha = 0.16f))
+                                    .border(0.8.dp, BurnishedGoldBright.copy(alpha = 0.50f), CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 Icon(
                                     imageVector = Icons.Default.Edit,
                                     contentDescription = strings.profileStudioTitle,
@@ -407,7 +415,39 @@ internal fun GuildHallStreamlinedHeader(
                     }
                 }
 
-                // Fixed-size Search Toggle Circle (expands/collapses search bar cleanly)
+                // 1-Tap Bilingual EN/FA Language Toggle (48dp touch target)
+                val nextLanguage = if (strings.isPersian || appLanguage == AppLanguage.PERSIAN) {
+                    AppLanguage.ENGLISH
+                } else {
+                    AppLanguage.PERSIAN
+                }
+                val languageBadgeLabel = if (strings.isPersian) "EN" else "فا"
+                val languageContentDesc = if (strings.isPersian) {
+                    "تغییر زبان به انگلیسی"
+                } else {
+                    "Switch language to Persian"
+                }
+                Surface(
+                    onClick = { onSelectLanguage(nextLanguage) },
+                    shape = CircleShape,
+                    color = MahoganyInk.copy(alpha = 0.76f),
+                    border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.58f)),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .semantics { contentDescription = languageContentDesc }
+                        .testTag("home_language_switcher"),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = languageBadgeLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = BurnishedGoldBright,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                // Fixed-size Search Toggle Circle (48dp touch target)
                 val searchActive = searchExpanded || searchQuery.isNotEmpty()
                 Surface(
                     onClick = onToggleSearchExpanded,
@@ -418,8 +458,7 @@ internal fun GuildHallStreamlinedHeader(
                         color = if (searchActive) BurnishedGoldBright else BurnishedGoldBright.copy(alpha = 0.58f),
                     ),
                     modifier = Modifier
-                        .size(44.dp)
-                        .minimumInteractiveComponentSize()
+                        .size(48.dp)
                         .testTag("guildhall_search_toggle_btn"),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -432,7 +471,7 @@ internal fun GuildHallStreamlinedHeader(
                     }
                 }
 
-                // Fixed-size Settings Circle
+                // Fixed-size Settings Circle (48dp touch target)
                 BadgedBox(
                     badge = {
                         if (hasUpdateAvailable) {
@@ -450,8 +489,7 @@ internal fun GuildHallStreamlinedHeader(
                         color = MahoganyInk.copy(alpha = 0.76f),
                         border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.58f)),
                         modifier = Modifier
-                            .size(44.dp)
-                            .minimumInteractiveComponentSize()
+                            .size(48.dp)
                             .testTag("guildhall_settings_btn"),
                     ) {
                         Box(contentAlignment = Alignment.Center) {

@@ -620,9 +620,7 @@ fun DowMatchWorkspaceScreen(
                                         )
                                         IconButton(
                                             onClick = viewModel::dismissBanner,
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .testTag("dow_banner_dismiss_btn"),
+                                            modifier = Modifier.testTag("dow_banner_dismiss_btn"),
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Close,

@@ -24,14 +24,75 @@ object CatanStateCodec {
         return runCatching { stateWireAdapter.fromJson(json)?.toDomain() }.getOrNull()
     }
 
+    fun encodeRedactedState(state: CatanGameState, viewerPlayerId: String?): String {
+        val isGameOver = state.phase == CatanPhase.GAME_OVER
+        val redacted = state.copy(
+            devDeck = List(state.devDeck.size) { CatanDevCardType.KNIGHT },
+            rngSeed = 0L,
+            lastDevCardReveal = state.lastDevCardReveal?.takeIf { reveal ->
+                isGameOver || !reveal.isPurchase || (viewerPlayerId != null && reveal.playerId == viewerPlayerId)
+            },
+            players = state.players.map { p ->
+                val canSee = isGameOver || (viewerPlayerId != null && p.id == viewerPlayerId)
+                if (canSee) {
+                    p
+                } else {
+                    val hiddenTotal = p.totalResourceCount()
+                    p.copy(
+                        resources = CatanResource.entries.associateWith { res ->
+                            if (res == CatanResource.LUMBER) hiddenTotal else 0
+                        },
+                        devCards = p.devCards.mapIndexed { idx, card ->
+                            if (card.played) {
+                                card
+                            } else {
+                                CatanDevCard(
+                                    id = "HIDDEN_${p.id}_$idx",
+                                    type = CatanDevCardType.KNIGHT,
+                                    boughtOnTurn = card.boughtOnTurn,
+                                    played = false,
+                                )
+                            }
+                        },
+                    )
+                }
+            },
+        )
+        return encodeState(redacted)
+    }
+
     fun toFirestoreBoardState(state: CatanGameState): Map<String, Any> = buildMap {
         put("engine", "CATAN_V1")
         put("revision", state.revision)
         put("phase", state.phase.name)
         put("turnNumber", state.turnNumber)
         state.winnerId?.let { put("winnerId", it) }
-        put("stateJson", encodeState(state))
+        put("stateJson", encodeRedactedState(state, viewerPlayerId = null))
+        put("publicRedacted", true)
     }
+
+    fun encodePrivateSeatPayloads(
+        state: CatanGameState,
+        memberUids: List<String>,
+        hostUid: String,
+    ): Map<String, Map<String, Any>> = memberUids
+        .filter { it.isNotBlank() && !it.startsWith("bot_") }
+        .distinct()
+        .associateWith { uid ->
+            val json = if (uid == hostUid) {
+                encodeState(state)
+            } else {
+                encodeRedactedState(state, viewerPlayerId = uid)
+            }
+            buildMap {
+                put("engine", "CATAN_V1")
+                put("revision", state.revision)
+                put("phase", state.phase.name)
+                put("turnNumber", state.turnNumber)
+                state.winnerId?.let { put("winnerId", it) }
+                put("stateJson", json)
+            }
+        }
 
     fun fromFirestoreBoardState(rawBoardState: Map<String, Any?>?): CatanGameState? {
         val stateJson = rawBoardState?.get("stateJson") as? String ?: return null

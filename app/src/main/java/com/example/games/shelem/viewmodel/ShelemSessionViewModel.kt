@@ -171,10 +171,13 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
     private var botTurnJob: Job? = null
     private var trickHoldJob: Job? = null
     private var onlineActionsJob: Job? = null
+    private var onlineHeartbeatJob: Job? = null
+    private var onlineWatchdogJob: Job? = null
     private var latestOnlineRoom: OnlineRoomSummary? = null
     private var activeOnlineRoster: List<LobbySeat> = emptyList()
     private var latestOnlineStateRevision: Int = -1
     private val processedOnlineActionIds = mutableSetOf<String>()
+    private val onlineMemberLastSeenMs = mutableMapOf<String, Long>()
     private val completionEmittedSessions = mutableSetOf<String>()
     private val isStartingOnlineMatch = AtomicBoolean(false)
     private val nearbyEndpointToPlayerId = mutableMapOf<String, String>()
@@ -525,17 +528,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                     val roomCode = snapshot.activeOnlineRoomCode
                     if (!roomCode.isNullOrBlank()) {
                         latestOnlineStateRevision = updatedMatch.revision
-                        viewModelScope.launch {
-                            firestoreRepo.publishHostRawBoardState(
-                                roomCode = roomCode,
-                                status = if (updatedMatch.phase == ShelemPhase.MATCH_OVER) "FINISHED" else "IN_PROGRESS",
-                                turnNumber = updatedMatch.roundNumber,
-                                phase = updatedMatch.phase.name,
-                                revision = updatedMatch.revision,
-                                boardMap = ShelemStateCodec.encodeBoardMap(updatedMatch),
-                                updatedRoster = activeOnlineRoster.takeIf { it.isNotEmpty() },
-                            )
-                        }
+                        publishOnlineState(updatedMatch, roomCode)
                     }
                 }
             }
@@ -648,9 +641,14 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
     private fun detachOnlineRuntime() {
         onlineActionsJob?.cancel()
         onlineActionsJob = null
+        onlineHeartbeatJob?.cancel()
+        onlineHeartbeatJob = null
+        onlineWatchdogJob?.cancel()
+        onlineWatchdogJob = null
         latestOnlineRoom = null
         activeOnlineRoster = emptyList()
         processedOnlineActionIds.clear()
+        onlineMemberLastSeenMs.clear()
     }
 
     private fun installLocalState(state: ShelemMatchState) {
@@ -1262,9 +1260,79 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private fun ensureOnlineHostRuntime(room: OnlineRoomSummary, uid: String?) {
-        if (uid == null || room.hostUid != uid || room.status != "IN_PROGRESS") return
-        if (onlineActionsJob?.isActive != true) {
-            startHostOnlineActionObserver(room.roomCode)
+        if (uid == null || room.status != "IN_PROGRESS") return
+        if (room.hostUid == uid) {
+            if (onlineActionsJob?.isActive != true) {
+                startHostOnlineActionObserver(room.roomCode)
+            }
+            ensureOnlineWatchdogRunning(room.roomCode)
+        } else {
+            ensureOnlineClientHeartbeatRunning(room)
+        }
+    }
+
+    private fun ensureOnlineClientHeartbeatRunning(room: OnlineRoomSummary) {
+        if (onlineHeartbeatJob?.isActive == true && latestOnlineRoom?.roomCode == room.roomCode) return
+        onlineHeartbeatJob?.cancel()
+        onlineHeartbeatJob = viewModelScope.launch {
+            while (true) {
+                val activeRoom = latestOnlineRoom ?: break
+                val state = _uiState.value.matchState
+                if (state != null && (state.mode != ShelemPlayMode.ONLINE || state.phase == ShelemPhase.MATCH_OVER)) break
+                firestoreRepo.submitRawRoomAction(
+                    room = activeRoom,
+                    actionType = "SHELEM_HEARTBEAT",
+                    payloadMap = mapOf("ts" to System.currentTimeMillis()),
+                )
+                delay(20_000L)
+            }
+        }
+    }
+
+    private fun ensureOnlineWatchdogRunning(roomCode: String) {
+        if (onlineWatchdogJob?.isActive == true) return
+        onlineWatchdogJob = viewModelScope.launch {
+            while (true) {
+                delay(5_000L)
+                val room = latestOnlineRoom ?: break
+                if (room.roomCode != roomCode || room.hostUid != currentUid()) break
+                val state = _uiState.value.matchState ?: break
+                if (state.mode != ShelemPlayMode.ONLINE || state.phase == ShelemPhase.MATCH_OVER) break
+                val now = System.currentTimeMillis()
+                var updated = state
+                for (player in state.players) {
+                    if (player.isBot || player.id == room.hostUid || player.disconnectedAtEpochMs != null) continue
+                    val lastSeen = onlineMemberLastSeenMs[player.id]
+                    if (lastSeen != null && (now - lastSeen) >= 35_000L) {
+                        updated = ShelemDisconnectSupport.markPlayerDisconnected(updated, player.id, now)
+                    }
+                }
+                updated = ShelemDisconnectSupport.processExpiredDisconnects(updated, now)
+                if (updated.revision != state.revision) {
+                    _uiState.update {
+                        it.copy(
+                            matchState = updated,
+                            botThinking = updated.playerAt(updated.currentSeat)?.isBot == true,
+                        )
+                    }
+                    latestOnlineStateRevision = updated.revision
+                    publishOnlineState(updated, roomCode)
+                    scheduleBotsIfNeeded()
+                }
+            }
+        }
+    }
+
+    fun reclaimLocalOnlineSeat() {
+        val room = latestOnlineRoom ?: return
+        val uid = currentUid() ?: return
+        if (room.hostUid == uid) return
+        viewModelScope.launch {
+            firestoreRepo.submitRawRoomAction(
+                room = room,
+                actionType = "SHELEM_RECLAIM_SEAT",
+                payloadMap = mapOf("ts" to System.currentTimeMillis()),
+            )
         }
     }
 
@@ -1304,6 +1372,9 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         latestOnlineRoom = room
         activeOnlineRoster = seats
         latestOnlineStateRevision = state.revision
+        onlineMemberLastSeenMs.clear()
+        val nowMs = System.currentTimeMillis()
+        state.players.filter { !it.isBot && it.id != uid }.forEach { onlineMemberLastSeenMs[it.id] = nowMs }
         _uiState.update {
             it.copy(
                 matchState = state,
@@ -1320,6 +1391,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         emitDealEvent(state)
         viewModelScope.launch {
             try {
+                val memberUids = room.memberUids.ifEmpty { state.players.filter { !it.isBot }.map { it.id } }
                 firestoreRepo.publishHostRawBoardState(
                     roomCode = room.roomCode,
                     status = "IN_PROGRESS",
@@ -1328,10 +1400,13 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                     revision = state.revision,
                     boardMap = ShelemStateCodec.encodeBoardMap(state),
                     updatedRoster = seats,
+                    gameId = GameCatalog.SHELEM_ID,
+                    privateSeatPayloads = ShelemStateCodec.encodePrivateSeatPayloads(state, memberUids, room.hostUid),
                 ).onFailure { err ->
                     postError(err.message ?: "Could not publish the online table.", "انتشار میز آنلاین ممکن نشد.")
                 }
                 startHostOnlineActionObserver(room.roomCode)
+                ensureOnlineWatchdogRunning(room.roomCode)
                 playSfx(BoardSfx.MILESTONE_FANFARE)
                 scheduleBotsIfNeeded()
             } finally {
@@ -1366,11 +1441,42 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         if (pending.isEmpty()) return
         var latest = activeMatch
         var changed = false
+        val nowMs = System.currentTimeMillis()
         for (envelope in pending) {
             processedOnlineActionIds.add(envelope.actionId)
-            if (envelope.action.actionType != "SHELEM_ACTION") {
-                firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
-                continue
+            when (envelope.action.actionType) {
+                "SHELEM_HEARTBEAT", "SHELEM_RECLAIM_SEAT" -> {
+                    onlineMemberLastSeenMs[envelope.senderUid] = nowMs
+                    val restored = ShelemDisconnectSupport.reclaimSeatFromBot(latest, envelope.senderUid, nowMs)
+                    if (restored.revision != latest.revision) {
+                        latest = restored
+                        changed = true
+                    }
+                    firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                    continue
+                }
+                "SHELEM_DISCONNECT" -> {
+                    onlineMemberLastSeenMs.remove(envelope.senderUid)
+                    val marked = ShelemDisconnectSupport.markPlayerDisconnected(latest, envelope.senderUid, nowMs)
+                    if (marked.revision != latest.revision) {
+                        latest = marked
+                        changed = true
+                    }
+                    firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                    continue
+                }
+                "SHELEM_ACTION" -> {
+                    onlineMemberLastSeenMs[envelope.senderUid] = nowMs
+                    val restored = ShelemDisconnectSupport.markPlayerReconnected(latest, envelope.senderUid, nowMs)
+                    if (restored.revision != latest.revision) {
+                        latest = restored
+                        changed = true
+                    }
+                }
+                else -> {
+                    firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                    continue
+                }
             }
             val payload = (envelope.rawPayload["action"] as? Map<*, *>)
                 ?.entries
@@ -1441,6 +1547,23 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
     private fun publishOnlineState(state: ShelemMatchState, roomCode: String) {
         val room = latestOnlineRoom ?: return
         val finished = state.phase == ShelemPhase.MATCH_OVER
+        val memberUids = room.memberUids.ifEmpty {
+            state.players.filter { !it.isBot || it.replacedByBotFromHuman }.map { it.id }
+        }
+        val winnerUids = if (finished) {
+            if (state.usesIndividualScores()) {
+                state.winnerSeat?.let { seat -> state.playerAt(seat)?.id }
+                    ?.takeIf { it in memberUids }
+                    ?.let(::listOf)
+                    .orEmpty()
+            } else {
+                state.players
+                    .filter { it.teamId == state.winnerTeam && it.id in memberUids }
+                    .map { it.id }
+            }
+        } else {
+            null
+        }
         viewModelScope.launch {
             firestoreRepo.publishHostRawBoardState(
                 roomCode = roomCode,
@@ -1450,10 +1573,18 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                 revision = state.revision,
                 boardMap = ShelemStateCodec.encodeBoardMap(state),
                 updatedRoster = activeOnlineRoster.ifEmpty { room.roster },
+                gameId = GameCatalog.SHELEM_ID,
+                privateSeatPayloads = ShelemStateCodec.encodePrivateSeatPayloads(state, memberUids, room.hostUid),
+                winnerUids = winnerUids,
+                finishedPlayerCount = if (finished) state.players.size else null,
             ).onSuccess {
                 if (finished) {
                     onlineActionsJob?.cancel()
                     onlineActionsJob = null
+                    onlineWatchdogJob?.cancel()
+                    onlineWatchdogJob = null
+                    onlineHeartbeatJob?.cancel()
+                    onlineHeartbeatJob = null
                 }
             }.onFailure { err ->
                 postError(err.message ?: "Could not publish the table state.", "انتشار وضعیت میز ممکن نشد.")
@@ -2248,9 +2379,11 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
     fun onAppForegrounded() {
         val state = _uiState.value.matchState
         val room = latestOnlineRoom
-        if (room != null && room.status == "IN_PROGRESS" && room.hostUid == currentUid()) {
-            if (onlineActionsJob?.isActive != true) {
-                startHostOnlineActionObserver(room.roomCode)
+        val uid = currentUid()
+        if (room != null && room.status == "IN_PROGRESS" && uid != null) {
+            ensureOnlineHostRuntime(room, uid)
+            if (room.hostUid != uid) {
+                reclaimLocalOnlineSeat()
             }
         }
         if (state != null && state.phase != ShelemPhase.MATCH_OVER) {
@@ -2268,6 +2401,8 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
         botTurnJob?.cancel()
         trickHoldJob?.cancel()
         onlineActionsJob?.cancel()
+        onlineHeartbeatJob?.cancel()
+        onlineWatchdogJob?.cancel()
         disconnectGraceJob?.cancel()
         nearbyManager.stopAll()
         soundManager = null

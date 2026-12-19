@@ -680,7 +680,7 @@ object CatanEngine {
         val nextSeed = rng.nextLong()
         val roller = state.activePlayer
 
-        val nextHistory = state.diceRollHistory + total
+        val nextHistory = (state.diceRollHistory + total).takeLast(120)
         val graph = CatanBoardTopology.forState(state)
 
         if (total == 7) {

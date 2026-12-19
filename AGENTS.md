@@ -1,6 +1,6 @@
 # AGENTS.md — GuildHall Canonical Engineering & AI Agent Governance
 
-This document is the **single source of truth** for all AI coding agents (Antigravity, Gemini, Claude Code, Codex, Cursor, Copilot) and human contributors working on **GuildHall**. Every rule below is strictly enforced by automated tests in `ContributingGuideComplianceTest` and the fail-fast CI gate in `.github/workflows/android-ci.yml`.
+This document is the **single source of truth** for all AI coding agents (Antigravity, Gemini, Claude Code, Codex, Cursor, Copilot) and human contributors working on **GuildHall**. Structural, theming, dialog, orientation, card-kit, and disconnect-core invariants below are automatically enforced by `ContributingGuideComplianceTest` and `.github/workflows/android-ci.yml`; broader UX, security, and Play Policy standards are verified via unit/emulator tests and code review.
 
 ---
 
@@ -44,26 +44,28 @@ app/src/main/java/com/example/
 
 ---
 
-## 2. Hard UI, Theme & UX Contracts (CI-Enforced)
+## 2. Hard UI, Theme & UX Contracts
 
-1. **Zero Hardcoded Hex Colors Outside `core/theme/`**:
+> **Enforcement legend**: Items marked **[CI-Enforced]** fail `ContributingGuideComplianceTest` automatically. Items marked **[Review & Test Standard]** are verified during PR review and Robolectric/emulator test suites.
+
+1. **Zero Hardcoded Hex Colors Outside `core/theme/` [CI-Enforced]**:
    - **NEVER** write `Color(0x...)` anywhere outside `app/src/main/java/com/example/core/theme/`.
    - Always use `MaterialTheme.colorScheme` or named palette tokens in `core/theme/` (`Color.kt`, `MarsColor.kt`, `DowColor.kt`, etc.).
-2. **Zero Raw `AlertDialog(` in `games/`**:
+2. **Zero Raw `AlertDialog(` in `games/` [CI-Enforced]**:
    - **NEVER** use raw Material `AlertDialog(` inside `app/src/main/java/com/example/games/`.
    - Always use `GuildEdgeToEdgeDialog` (from `com.example.core.ui`) or themed Material 3 `Dialog` with `usePlatformDefaultWidth = false`.
-3. **Unified Lobby & In-Game Menu Kit (`com.example.core.ui.GuildMenuComponents`)**:
+3. **Unified Lobby & In-Game Menu Kit (`com.example.core.ui.GuildMenuComponents`) [CI-Enforced]**:
    - Every game's Pass-and-Play and Nearby lobbies MUST use `GuildLobbyScaffold`, `GuildLobbySettingsSummaryCard`, and `GuildMatchSettingsSheet`.
    - Every game's Match Workspace MUST mount `GuildTopHudMenuButton` (preserving canonical `testTag = "guild_match_menu_btn"`) and `GuildInGameMenuSheet`.
    - Every game's exit flow MUST use `LeaveTableConfirmDialog` and `HostLeaveOrTerminateDialog`.
-4. **Shared Orientation, Fullscreen & Activity Helpers (`com.example.core.ui.ImmersiveFullscreenEffect`)**:
+4. **Shared Orientation, Fullscreen & Activity Helpers (`com.example.core.ui.ImmersiveFullscreenEffect`) [CI-Enforced]**:
    - **NEVER** duplicate `fun Context.find*Activity()` outside `core/ui/ImmersiveFullscreenEffect.kt`.
    - **NEVER** mutate `activity.requestedOrientation = ...` directly inside `games/`. Always use `GameOrientationEffect`, `GameImmersiveFullscreenEffect`, or `GameLandscapeImmersiveEffect`.
-5. **Shared Card Primitives (`com.example.core.cards`)**:
+5. **Shared Card Primitives (`com.example.core.cards`) [CI-Enforced]**:
    - All card games (`shelem`, `hokm`, `hearts`, `haftkhabis`, and future card games) MUST use `com.example.core.cards` for card models, cosmetics, fanned hands, 120Hz physics throws (`CardThrowFlightCoordinator`), trick layout solvers, and opponent edge fans.
-6. **Bilingual EN / FA (RTL) & Accessibility**:
+6. **Bilingual EN / FA (RTL) & Accessibility [Review & Test Standard]**:
    - Every user-facing string MUST support both English and Persian (RTL).
-   - Keep the language switcher exclusively on `GuildHallHomeScreen` (never in in-game HUDs).
+   - Keep the 1-tap language switcher on `GuildHallHomeScreen` (plus Settings) and never inside in-game HUDs.
    - Enforce minimum `48.dp` touch targets on all interactive controls, non-null `contentDescription` on meaningful icons/images, `WindowInsets` (`statusBarsPadding()`, `navigationBarsPadding()`), and `snake_case` `Modifier.testTag(...)` on primary actions.
    - Trigger audio/haptics exclusively via `LocalSoundManager` / `GuildSoundManager` and `rememberBoardHaptics()`.
 

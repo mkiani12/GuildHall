@@ -143,9 +143,13 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
     private var botJob: Job? = null
     private var disconnectTickerJob: Job? = null
     private var onlineActionsJob: Job? = null
+    private var onlineHeartbeatJob: Job? = null
+    private var onlineWatchdogJob: Job? = null
     private var latestOnlineRoom: OnlineRoomSummary? = null
     private var activeOnlineRoster: List<LobbySeat> = emptyList()
     private val processedOnlineActionIds = mutableSetOf<String>()
+    private val onlineMemberLastSeenMs = mutableMapOf<String, Long>()
+    private var onlineDisconnectRecords: Map<String, MonopolyDisconnectRecord> = emptyMap()
     private val completedMatchIds = mutableSetOf<String>()
     private val nearbyEndpointToPlayerId = mutableMapOf<String, String>()
     private val isStartingOnlineMatch = AtomicBoolean(false)
@@ -844,8 +848,12 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
     fun onAppForegrounded() {
         refreshSavedLocalMatch()
         val room = latestOnlineRoom
+        val uid = currentUid()
         if (room != null && _uiState.value.isOnline) {
             attachToOnlineRoom(room)
+            if (uid != null && room.status == "IN_PROGRESS" && room.hostUid != uid) {
+                reclaimLocalOnlineSeat()
+            }
         }
     }
 
@@ -921,6 +929,10 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
         )
         latestOnlineRoom = room
         activeOnlineRoster = deduped
+        onlineMemberLastSeenMs.clear()
+        onlineDisconnectRecords = emptyMap()
+        val nowMs = System.currentTimeMillis()
+        state.players.filter { !it.isBot && it.id != uid }.forEach { onlineMemberLastSeenMs[it.id] = nowMs }
         _uiState.update {
             it.copy(
                 playMode = GuildPlayMode.ONLINE,
@@ -929,12 +941,14 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
                 handoffPlayerName = null,
                 activeOnlineRoomCode = room.roomCode,
                 activeOnlineHostUid = room.hostUid,
+                disconnectedRecords = emptyMap(),
                 lastErrorEn = null,
                 lastErrorFa = null,
             )
         }
         viewModelScope.launch {
             try {
+                val memberUids = room.memberUids.ifEmpty { state.players.filter { !it.isBot }.map { it.id } }
                 firestoreRepo.publishHostRawBoardState(
                     roomCode = room.roomCode,
                     status = "IN_PROGRESS",
@@ -943,10 +957,13 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
                     revision = state.revision,
                     boardMap = MonopolyStateCodec.toFirestoreBoardState(state),
                     updatedRoster = deduped,
+                    gameId = GameCatalog.MONOPOLY_ID,
+                    privateSeatPayloads = MonopolyStateCodec.encodePrivateSeatPayloads(state, memberUids, room.hostUid),
                 ).onFailure { err ->
                     postError(err.message ?: "Failed to publish Monopoly board.", "انتشار تخته مونوپولی ناموفق بود.")
                 }
                 startHostOnlineActionObserver(room.roomCode)
+                ensureOnlineWatchdogRunning(room.roomCode)
                 playSfx(BoardSfx.MILESTONE_FANFARE)
                 scheduleBotsIfNeeded()
             } finally {
@@ -956,9 +973,76 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
     }
 
     private fun ensureOnlineHostRuntime(room: OnlineRoomSummary, uid: String?) {
-        if (uid == null || room.hostUid != uid || room.status != "IN_PROGRESS") return
-        if (onlineActionsJob?.isActive != true) {
-            startHostOnlineActionObserver(room.roomCode)
+        if (uid == null || room.status != "IN_PROGRESS") return
+        if (room.hostUid == uid) {
+            if (onlineActionsJob?.isActive != true) {
+                startHostOnlineActionObserver(room.roomCode)
+            }
+            ensureOnlineWatchdogRunning(room.roomCode)
+        } else {
+            ensureOnlineClientHeartbeatRunning(room)
+        }
+    }
+
+    private fun ensureOnlineClientHeartbeatRunning(room: OnlineRoomSummary) {
+        if (onlineHeartbeatJob?.isActive == true && latestOnlineRoom?.roomCode == room.roomCode) return
+        onlineHeartbeatJob?.cancel()
+        onlineHeartbeatJob = viewModelScope.launch {
+            while (true) {
+                val activeRoom = latestOnlineRoom ?: break
+                val state = _uiState.value.matchState
+                if (state != null && (_uiState.value.playMode != GuildPlayMode.ONLINE || state.phaseEnum() == MonopolyPhase.GAME_OVER)) break
+                firestoreRepo.submitRawRoomAction(
+                    room = activeRoom,
+                    actionType = "MONOPOLY_HEARTBEAT",
+                    payloadMap = mapOf("ts" to System.currentTimeMillis()),
+                )
+                delay(20_000L)
+            }
+        }
+    }
+
+    private fun ensureOnlineWatchdogRunning(roomCode: String) {
+        if (onlineWatchdogJob?.isActive == true) return
+        onlineWatchdogJob = viewModelScope.launch {
+            while (true) {
+                delay(5_000L)
+                val room = latestOnlineRoom ?: break
+                if (room.roomCode != roomCode || room.hostUid != currentUid()) break
+                val ui = _uiState.value
+                val state = ui.matchState ?: break
+                if (ui.playMode != GuildPlayMode.ONLINE || state.phaseEnum() == MonopolyPhase.GAME_OVER) break
+                val now = System.currentTimeMillis()
+                var records = onlineDisconnectRecords
+                for (player in state.players) {
+                    if (player.isBot || player.bankrupt || player.id == room.hostUid || player.disconnectedBotTakeover) continue
+                    val lastSeen = onlineMemberLastSeenMs[player.id]
+                    if (lastSeen != null && (now - lastSeen) >= 35_000L && player.id !in records) {
+                        records = MonopolyDisconnectSupport.markDisconnected(records, player.id, now)
+                    }
+                }
+                val (updated, nextRecords) = MonopolyDisconnectSupport.evaluateTimeouts(state, records, now)
+                onlineDisconnectRecords = nextRecords
+                if (nextRecords != ui.disconnectedRecords) {
+                    _uiState.update { it.copy(disconnectedRecords = nextRecords) }
+                }
+                if (updated.revision != state.revision) {
+                    commitAuthoritativeState(updated, _uiState.value)
+                }
+            }
+        }
+    }
+
+    fun reclaimLocalOnlineSeat() {
+        val room = latestOnlineRoom ?: return
+        val uid = currentUid() ?: return
+        if (room.hostUid == uid) return
+        viewModelScope.launch {
+            firestoreRepo.submitRawRoomAction(
+                room = room,
+                actionType = "MONOPOLY_RECLAIM_SEAT",
+                payloadMap = mapOf("ts" to System.currentTimeMillis()),
+            )
         }
     }
 
@@ -985,11 +1069,52 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
 
         var latest = activeMatch
         var changed = false
+        val nowMs = System.currentTimeMillis()
         for (envelope in pending) {
             processedOnlineActionIds.add(envelope.actionId)
-            if (envelope.action.actionType != "MONOPOLY_ACTION") {
-                firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
-                continue
+            when (envelope.action.actionType) {
+                "MONOPOLY_HEARTBEAT", "MONOPOLY_RECLAIM_SEAT" -> {
+                    onlineMemberLastSeenMs[envelope.senderUid] = nowMs
+                    val (restored, cleaned) = MonopolyDisconnectSupport.markReconnected(
+                        state = latest,
+                        records = onlineDisconnectRecords,
+                        playerId = envelope.senderUid,
+                    )
+                    onlineDisconnectRecords = cleaned
+                    if (restored.revision != latest.revision) {
+                        latest = restored
+                        changed = true
+                    }
+                    firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                    continue
+                }
+                "MONOPOLY_DISCONNECT" -> {
+                    onlineMemberLastSeenMs.remove(envelope.senderUid)
+                    onlineDisconnectRecords = MonopolyDisconnectSupport.markDisconnected(
+                        records = onlineDisconnectRecords,
+                        playerId = envelope.senderUid,
+                        nowMs = nowMs,
+                    )
+                    firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                    continue
+                }
+                "MONOPOLY_ACTION" -> {
+                    onlineMemberLastSeenMs[envelope.senderUid] = nowMs
+                    val (restored, cleaned) = MonopolyDisconnectSupport.markReconnected(
+                        state = latest,
+                        records = onlineDisconnectRecords,
+                        playerId = envelope.senderUid,
+                    )
+                    onlineDisconnectRecords = cleaned
+                    if (restored.revision != latest.revision) {
+                        latest = restored
+                        changed = true
+                    }
+                }
+                else -> {
+                    firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                    continue
+                }
             }
             @Suppress("UNCHECKED_CAST")
             val rawMap = envelope.rawPayload["action"] as? Map<String, Any?>
@@ -1004,14 +1129,23 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
             }
             firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
         }
+        if (onlineDisconnectRecords != _uiState.value.disconnectedRecords) {
+            _uiState.update { it.copy(disconnectedRecords = onlineDisconnectRecords) }
+        }
         if (changed) {
-            commitAuthoritativeState(latest, ui)
+            commitAuthoritativeState(latest, _uiState.value)
         }
     }
 
     private fun publishOnlineState(state: MonopolyGameState, roomCode: String) {
         val room = latestOnlineRoom ?: return
         val finished = state.phaseEnum() == MonopolyPhase.GAME_OVER
+        val memberUids = room.memberUids.ifEmpty { state.players.filter { !it.isBot }.map { it.id } }
+        val winnerUids = if (finished) {
+            listOfNotNull(state.winnerId).filter { it in memberUids }
+        } else {
+            null
+        }
         viewModelScope.launch {
             firestoreRepo.publishHostRawBoardState(
                 roomCode = roomCode,
@@ -1021,10 +1155,18 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
                 revision = state.revision,
                 boardMap = MonopolyStateCodec.toFirestoreBoardState(state),
                 updatedRoster = activeOnlineRoster.ifEmpty { room.roster },
+                gameId = GameCatalog.MONOPOLY_ID,
+                privateSeatPayloads = MonopolyStateCodec.encodePrivateSeatPayloads(state, memberUids, room.hostUid),
+                winnerUids = winnerUids,
+                finishedPlayerCount = if (finished) state.players.size else null,
             ).onSuccess {
                 if (finished) {
                     onlineActionsJob?.cancel()
                     onlineActionsJob = null
+                    onlineWatchdogJob?.cancel()
+                    onlineWatchdogJob = null
+                    onlineHeartbeatJob?.cancel()
+                    onlineHeartbeatJob = null
                 }
             }.onFailure { err ->
                 postError(err.message ?: "Failed to sync Monopoly state.", "همگام‌سازی وضعیت مونوپولی ناموفق بود.")
@@ -1035,8 +1177,15 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
     private fun detachOnlineRuntime() {
         onlineActionsJob?.cancel()
         onlineActionsJob = null
+        onlineHeartbeatJob?.cancel()
+        onlineHeartbeatJob = null
+        onlineWatchdogJob?.cancel()
+        onlineWatchdogJob = null
         latestOnlineRoom = null
         activeOnlineRoster = emptyList()
+        processedOnlineActionIds.clear()
+        onlineMemberLastSeenMs.clear()
+        onlineDisconnectRecords = emptyMap()
     }
 
     // -------------------------------------------------------------------------

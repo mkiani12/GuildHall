@@ -66,11 +66,36 @@ object HeartsStateCodec {
     }
 
     fun encodeBoardMap(state: HeartsMatchState): Map<String, Any> = mapOf(
-        "stateJson" to encodeState(state),
+        "stateJson" to encodeRedactedState(state, recipientSeat = null),
         "revision" to state.revision,
         "roundNumber" to state.roundNumber,
         "phase" to state.phase.name,
+        "publicRedacted" to true,
     )
+
+    fun encodePrivateSeatPayloads(
+        state: HeartsMatchState,
+        memberUids: List<String>,
+        hostUid: String,
+    ): Map<String, Map<String, Any>> {
+        val seatByUid = state.players.associate { it.id to it.seat }
+        return memberUids
+            .filter { it.isNotBlank() && !it.startsWith("bot_") }
+            .distinct()
+            .associateWith { uid ->
+                val json = if (uid == hostUid) {
+                    encodeState(state)
+                } else {
+                    encodeRedactedState(state, recipientSeat = seatByUid[uid])
+                }
+                mapOf(
+                    "stateJson" to json,
+                    "revision" to state.revision,
+                    "roundNumber" to state.roundNumber,
+                    "phase" to state.phase.name,
+                )
+            }
+    }
 
     fun decodeBoardMap(map: Map<String, Any?>?): HeartsMatchState? {
         val raw = map?.get("stateJson") as? String ?: return null

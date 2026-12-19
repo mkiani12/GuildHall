@@ -1110,9 +1110,7 @@ fun DowMapQuickActionBar(
 
             IconButton(
                 onClick = onDismiss,
-                modifier = Modifier
-                    .size(40.dp)
-                    .testTag("dow_map_quick_close_btn"),
+                modifier = Modifier.testTag("dow_map_quick_close_btn"),
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
@@ -1159,7 +1157,7 @@ fun DowMapLegendCard(
                     fontWeight = FontWeight.Black,
                     color = BurnishedGoldBright,
                 )
-                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                IconButton(onClick = onDismiss) {
                     Icon(Icons.Default.Close, contentDescription = strings.close, tint = p.GlacierIce, modifier = Modifier.size(14.dp))
                 }
             }

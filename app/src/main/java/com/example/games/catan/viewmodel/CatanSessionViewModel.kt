@@ -171,9 +171,13 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
     private var persistJob: Job? = null
     private var disconnectTickerJob: Job? = null
     private var onlineActionsJob: Job? = null
+    private var onlineHeartbeatJob: Job? = null
+    private var onlineWatchdogJob: Job? = null
     private var latestOnlineRoom: OnlineRoomSummary? = null
     private var activeOnlineRoster: List<LobbySeat> = emptyList()
     private val processedOnlineActionIds = mutableSetOf<String>()
+    private val onlineMemberLastSeenMs = mutableMapOf<String, Long>()
+    private var onlineDisconnectRecords: Map<String, CatanDisconnectSupport.DisconnectRecord> = emptyMap()
     private val completedMatchIds = mutableSetOf<String>()
     private val nearbyEndpointToPlayerId = mutableMapOf<String, String>()
     private val isStartingOnlineMatch = AtomicBoolean(false)
@@ -1072,8 +1076,12 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
     fun onAppForegrounded() {
         refreshSavedLocalMatch()
         val room = latestOnlineRoom
+        val uid = currentUid()
         if (room != null && _uiState.value.isOnline) {
             attachToOnlineRoom(room)
+            if (uid != null && room.status == "IN_PROGRESS" && room.hostUid != uid) {
+                reclaimLocalOnlineSeat()
+            }
         }
     }
 
@@ -1149,6 +1157,10 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
         )
         latestOnlineRoom = room
         activeOnlineRoster = deduped
+        onlineMemberLastSeenMs.clear()
+        onlineDisconnectRecords = emptyMap()
+        val nowMs = System.currentTimeMillis()
+        state.players.filter { !it.isBot && it.id != uid }.forEach { onlineMemberLastSeenMs[it.id] = nowMs }
         _uiState.update {
             it.copy(
                 playMode = GuildPlayMode.ONLINE,
@@ -1157,12 +1169,14 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
                 handoffPlayerName = null,
                 activeOnlineRoomCode = room.roomCode,
                 activeOnlineHostUid = room.hostUid,
+                disconnectedRecords = emptyMap(),
                 lastErrorEn = null,
                 lastErrorFa = null,
             )
         }
         viewModelScope.launch {
             try {
+                val memberUids = room.memberUids.ifEmpty { state.players.filter { !it.isBot }.map { it.id } }
                 firestoreRepo.publishHostRawBoardState(
                     roomCode = room.roomCode,
                     status = "IN_PROGRESS",
@@ -1171,10 +1185,13 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
                     revision = state.revision,
                     boardMap = CatanStateCodec.toFirestoreBoardState(state),
                     updatedRoster = deduped,
+                    gameId = GameCatalog.CATAN_ID,
+                    privateSeatPayloads = CatanStateCodec.encodePrivateSeatPayloads(state, memberUids, room.hostUid),
                 ).onFailure { err ->
                     postError(err.message ?: "Failed to publish Catan island.", "انتشار نقشه کاتان ناموفق بود.")
                 }
                 startHostOnlineActionObserver(room.roomCode)
+                ensureOnlineWatchdogRunning(room.roomCode)
                 playSfx(BoardSfx.MILESTONE_FANFARE)
                 scheduleBotsIfNeeded()
             } finally {
@@ -1184,9 +1201,76 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private fun ensureOnlineHostRuntime(room: OnlineRoomSummary, uid: String?) {
-        if (uid == null || room.hostUid != uid || room.status != "IN_PROGRESS") return
-        if (onlineActionsJob?.isActive != true) {
-            startHostOnlineActionObserver(room.roomCode)
+        if (uid == null || room.status != "IN_PROGRESS") return
+        if (room.hostUid == uid) {
+            if (onlineActionsJob?.isActive != true) {
+                startHostOnlineActionObserver(room.roomCode)
+            }
+            ensureOnlineWatchdogRunning(room.roomCode)
+        } else {
+            ensureOnlineClientHeartbeatRunning(room)
+        }
+    }
+
+    private fun ensureOnlineClientHeartbeatRunning(room: OnlineRoomSummary) {
+        if (onlineHeartbeatJob?.isActive == true && latestOnlineRoom?.roomCode == room.roomCode) return
+        onlineHeartbeatJob?.cancel()
+        onlineHeartbeatJob = viewModelScope.launch {
+            while (true) {
+                val activeRoom = latestOnlineRoom ?: break
+                val state = _uiState.value.matchState
+                if (state != null && (_uiState.value.playMode != GuildPlayMode.ONLINE || state.phase == CatanPhase.GAME_OVER)) break
+                firestoreRepo.submitRawRoomAction(
+                    room = activeRoom,
+                    actionType = "CATAN_HEARTBEAT",
+                    payloadMap = mapOf("ts" to System.currentTimeMillis()),
+                )
+                delay(20_000L)
+            }
+        }
+    }
+
+    private fun ensureOnlineWatchdogRunning(roomCode: String) {
+        if (onlineWatchdogJob?.isActive == true) return
+        onlineWatchdogJob = viewModelScope.launch {
+            while (true) {
+                delay(5_000L)
+                val room = latestOnlineRoom ?: break
+                if (room.roomCode != roomCode || room.hostUid != currentUid()) break
+                val ui = _uiState.value
+                val state = ui.matchState ?: break
+                if (ui.playMode != GuildPlayMode.ONLINE || state.phase == CatanPhase.GAME_OVER) break
+                val now = System.currentTimeMillis()
+                var records = onlineDisconnectRecords
+                for (player in state.players) {
+                    if (player.isBot || player.id == room.hostUid || player.disconnectedBotTakeover) continue
+                    val lastSeen = onlineMemberLastSeenMs[player.id]
+                    if (lastSeen != null && (now - lastSeen) >= 35_000L && player.id !in records) {
+                        records = CatanDisconnectSupport.markDisconnected(records, player.id, now)
+                    }
+                }
+                val (updated, nextRecords) = CatanDisconnectSupport.evaluateTimeouts(state, records, now)
+                onlineDisconnectRecords = nextRecords
+                if (nextRecords != ui.disconnectedRecords) {
+                    _uiState.update { it.copy(disconnectedRecords = nextRecords) }
+                }
+                if (updated.revision != state.revision) {
+                    commitAuthoritativeState(updated, _uiState.value)
+                }
+            }
+        }
+    }
+
+    fun reclaimLocalOnlineSeat() {
+        val room = latestOnlineRoom ?: return
+        val uid = currentUid() ?: return
+        if (room.hostUid == uid) return
+        viewModelScope.launch {
+            firestoreRepo.submitRawRoomAction(
+                room = room,
+                actionType = "CATAN_RECLAIM_SEAT",
+                payloadMap = mapOf("ts" to System.currentTimeMillis()),
+            )
         }
     }
 
@@ -1213,11 +1297,52 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
 
         var latest = activeMatch
         var changed = false
+        val nowMs = System.currentTimeMillis()
         for (envelope in pending) {
             processedOnlineActionIds.add(envelope.actionId)
-            if (envelope.action.actionType != "CATAN_ACTION") {
-                firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
-                continue
+            when (envelope.action.actionType) {
+                "CATAN_HEARTBEAT", "CATAN_RECLAIM_SEAT" -> {
+                    onlineMemberLastSeenMs[envelope.senderUid] = nowMs
+                    val (restored, cleaned) = CatanDisconnectSupport.markReconnected(
+                        state = latest,
+                        records = onlineDisconnectRecords,
+                        playerId = envelope.senderUid,
+                    )
+                    onlineDisconnectRecords = cleaned
+                    if (restored.revision != latest.revision) {
+                        latest = restored
+                        changed = true
+                    }
+                    firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                    continue
+                }
+                "CATAN_DISCONNECT" -> {
+                    onlineMemberLastSeenMs.remove(envelope.senderUid)
+                    onlineDisconnectRecords = CatanDisconnectSupport.markDisconnected(
+                        records = onlineDisconnectRecords,
+                        playerId = envelope.senderUid,
+                        nowMs = nowMs,
+                    )
+                    firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                    continue
+                }
+                "CATAN_ACTION" -> {
+                    onlineMemberLastSeenMs[envelope.senderUid] = nowMs
+                    val (restored, cleaned) = CatanDisconnectSupport.markReconnected(
+                        state = latest,
+                        records = onlineDisconnectRecords,
+                        playerId = envelope.senderUid,
+                    )
+                    onlineDisconnectRecords = cleaned
+                    if (restored.revision != latest.revision) {
+                        latest = restored
+                        changed = true
+                    }
+                }
+                else -> {
+                    firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                    continue
+                }
             }
             val rawJson = envelope.rawPayload["actionJson"] as? String
             val decoded = rawJson?.let { CatanStateCodec.decodeAction(it) }
@@ -1231,14 +1356,23 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
             }
             firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
         }
+        if (onlineDisconnectRecords != _uiState.value.disconnectedRecords) {
+            _uiState.update { it.copy(disconnectedRecords = onlineDisconnectRecords) }
+        }
         if (changed) {
-            commitAuthoritativeState(latest, ui)
+            commitAuthoritativeState(latest, _uiState.value)
         }
     }
 
     private fun publishOnlineState(state: CatanGameState, roomCode: String) {
         val room = latestOnlineRoom ?: return
         val finished = state.phase == CatanPhase.GAME_OVER
+        val memberUids = room.memberUids.ifEmpty { state.players.filter { !it.isBot }.map { it.id } }
+        val winnerUids = if (finished) {
+            listOfNotNull(state.winnerId).filter { it in memberUids }
+        } else {
+            null
+        }
         viewModelScope.launch {
             firestoreRepo.publishHostRawBoardState(
                 roomCode = roomCode,
@@ -1248,10 +1382,18 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
                 revision = state.revision,
                 boardMap = CatanStateCodec.toFirestoreBoardState(state),
                 updatedRoster = activeOnlineRoster.ifEmpty { room.roster },
+                gameId = GameCatalog.CATAN_ID,
+                privateSeatPayloads = CatanStateCodec.encodePrivateSeatPayloads(state, memberUids, room.hostUid),
+                winnerUids = winnerUids,
+                finishedPlayerCount = if (finished) state.players.size else null,
             ).onSuccess {
                 if (finished) {
                     onlineActionsJob?.cancel()
                     onlineActionsJob = null
+                    onlineWatchdogJob?.cancel()
+                    onlineWatchdogJob = null
+                    onlineHeartbeatJob?.cancel()
+                    onlineHeartbeatJob = null
                 }
             }.onFailure { err ->
                 postError(err.message ?: "Failed to sync Catan state.", "همگام‌سازی وضعیت کاتان ناموفق بود.")
@@ -1262,8 +1404,15 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
     private fun detachOnlineRuntime() {
         onlineActionsJob?.cancel()
         onlineActionsJob = null
+        onlineHeartbeatJob?.cancel()
+        onlineHeartbeatJob = null
+        onlineWatchdogJob?.cancel()
+        onlineWatchdogJob = null
         latestOnlineRoom = null
         activeOnlineRoster = emptyList()
+        processedOnlineActionIds.clear()
+        onlineMemberLastSeenMs.clear()
+        onlineDisconnectRecords = emptyMap()
     }
 
     // -------------------------------------------------------------------------
@@ -1664,5 +1813,13 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
                 )
             }
         }
+    }
+
+    override fun onCleared() {
+        botJob?.cancel()
+        persistJob?.cancel()
+        disconnectTickerJob?.cancel()
+        detachOnlineRuntime()
+        super.onCleared()
     }
 }

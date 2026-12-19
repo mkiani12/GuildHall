@@ -1,0 +1,139 @@
+package com.example
+
+import com.example.games.catan.engine.CatanEngine
+import com.example.games.catan.engine.CatanSeatSpec
+import com.example.games.catan.model.CatanAction
+import com.example.games.catan.model.CatanPhase
+import com.example.games.monopoly.engine.MonopolyDisconnectSupport
+import com.example.games.monopoly.engine.MonopolyEngine
+import com.example.games.monopoly.engine.MonopolySeatSpec
+import com.example.games.monopoly.model.MonopolyBoardData
+import com.example.games.monopoly.model.MonopolyDebtState
+import com.example.games.monopoly.model.MonopolyPhase
+import com.example.games.monopoly.model.MonopolyPropertyState
+import com.example.games.monopoly.model.MonopolyToken
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Unit tests verifying real bugs identified in REVIEW_REPORT:
+ * - GAME-08: Monopoly hotel downgrade proportional refund during bank house shortage.
+ * - GAME-09: Monopoly out-of-turn bankruptcy guard & preserving unrelated pendingDebt.
+ * - GAME-13: Bounded diceRollHistory in Catan.
+ * - GAME-04: MonopolyDisconnectSupport.markReconnected increments revision on reclaim.
+ */
+class VerifiedReviewFixesTest {
+
+    @Test
+    fun monopolyHotelSellRefundsAllLostBuildingLevelsWhenBankShortOnHouses() {
+        val base = MonopolyEngine.createMatch(
+            seats = listOf(
+                MonopolySeatSpec("p1", "Alice", 0, false, MonopolyToken.forSeat(0)),
+                MonopolySeatSpec("p2", "Bob", 1, false, MonopolyToken.forSeat(1)),
+            ),
+            matchId = "mono_hotel_shortage",
+            seed = 7L,
+        )
+        // Brown group is spaces 1 & 3 (houseCost = $50 -> half = $25 per level)
+        val houseCost = MonopolyBoardData.space(1).houseCost
+        val state = base.copy(
+            phase = MonopolyPhase.MANAGE_TURN.name,
+            bankHousesRemaining = 2,
+            bankHotelsRemaining = 10,
+            properties = base.properties + mapOf(
+                1 to MonopolyPropertyState(spaceIndex = 1, ownerId = "p1", buildingLevel = 5),
+                3 to MonopolyPropertyState(spaceIndex = 3, ownerId = "p1", buildingLevel = 5),
+            ),
+        )
+        val cashBefore = state.playerById("p1")!!.cash
+        val after = MonopolyEngine.sellHouse(state, "p1", 1)
+
+        // Bank only had 2 houses, so building dropped from 5 -> 2 (3 levels sold, not 1)
+        assertEquals(2, after.properties[1]?.buildingLevel)
+        assertEquals(0, after.bankHousesRemaining)
+        assertEquals(11, after.bankHotelsRemaining)
+        assertEquals(cashBefore + 3 * (houseCost / 2), after.playerById("p1")!!.cash)
+    }
+
+    @Test
+    fun monopolyDeclareBankruptcyRejectsOutOfTurnPlayerAndPreservesOtherDebt() {
+        val base = MonopolyEngine.createMatch(
+            seats = listOf(
+                MonopolySeatSpec("p1", "Alice", 0, false, MonopolyToken.forSeat(0)),
+                MonopolySeatSpec("p2", "Bob", 1, false, MonopolyToken.forSeat(1)),
+                MonopolySeatSpec("p3", "Cara", 2, false, MonopolyToken.forSeat(2)),
+            ),
+            matchId = "mono_bankrupt_guard",
+            seed = 9L,
+        )
+        val debt = MonopolyDebtState(
+            debtorId = "p1",
+            creditorId = "p2",
+            amount = 500,
+            reasonEn = "Rent",
+            reasonFa = "اجاره",
+            returnPhase = MonopolyPhase.MANAGE_TURN.name,
+        )
+        val state = base.copy(
+            activePlayerIndex = 0,
+            phase = MonopolyPhase.DEBT_RECOVERY.name,
+            pendingDebt = debt,
+        )
+
+        // Non-active player p3 cannot declare bankruptcy out of turn or wipe p1's debt
+        val blocked = MonopolyEngine.declareBankruptcy(state, "p3")
+        assertEquals(state, blocked)
+        assertNotNull(blocked.pendingDebt)
+        assertFalse(blocked.playerById("p3")!!.bankrupt)
+
+        // Actual debtor p1 CAN declare bankruptcy and clears their own debt
+        val resolved = MonopolyEngine.declareBankruptcy(state, "p1")
+        assertTrue(resolved.playerById("p1")!!.bankrupt)
+        assertEquals(null, resolved.pendingDebt)
+    }
+
+    @Test
+    fun monopolyDisconnectSupportIncrementsRevisionWhenReclaimingSeat() {
+        val base = MonopolyEngine.createMatch(
+            seats = listOf(
+                MonopolySeatSpec("p1", "Alice", 0, false, MonopolyToken.forSeat(0)),
+                MonopolySeatSpec("p2", "Bob", 1, false, MonopolyToken.forSeat(1)),
+            ),
+            matchId = "mono_reclaim",
+            seed = 11L,
+        )
+        val takenOver = base.copy(
+            players = base.players.map { if (it.id == "p2") it.copy(disconnectedBotTakeover = true) else it },
+            revision = 4,
+        )
+        val (restored, _) = MonopolyDisconnectSupport.markReconnected(takenOver, emptyMap(), "p2")
+        assertFalse(restored.playerById("p2")!!.disconnectedBotTakeover)
+        assertEquals(5, restored.revision)
+    }
+
+    @Test
+    fun catanDiceRollHistoryStaysBoundedAt120Rolls() {
+        val base = CatanEngine.createMatch(
+            seats = listOf(
+                CatanSeatSpec("p1", "Alice", 0, 0, false),
+                CatanSeatSpec("p2", "Bob", 1, 1, false),
+                CatanSeatSpec("p3", "Cara", 2, 2, false),
+            ),
+            matchId = "catan_history_cap",
+            seed = 42L,
+        )
+        val prefilled = base.copy(
+            phase = CatanPhase.PRE_ROLL,
+            diceRollHistory = List(120) { 6 },
+        )
+        val rolled = CatanEngine.applyAction(
+            prefilled,
+            CatanAction.RollDice(actorId = prefilled.activePlayer.id, forcedDieA = 4, forcedDieB = 4),
+        ).getOrThrow()
+        assertEquals(120, rolled.diceRollHistory.size)
+        assertEquals(8, rolled.diceRollHistory.last())
+    }
+}

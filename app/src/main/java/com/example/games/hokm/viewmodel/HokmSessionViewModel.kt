@@ -20,6 +20,8 @@ import com.example.core.storage.SavedLocalMatchRecord
 import com.example.core.storage.SavedLocalMatchSummary
 import com.example.games.hokm.engine.HokmAction
 import com.example.games.hokm.engine.HokmBotEngine
+import com.example.games.hokm.engine.HokmDisconnectRecord
+import com.example.games.hokm.engine.HokmDisconnectSupport
 import com.example.games.hokm.engine.HokmEngine
 import com.example.games.hokm.engine.HokmStateCodec
 import com.example.games.hokm.model.HokmDifficulty
@@ -145,8 +147,12 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
     private var botTurnJob: Job? = null
     private var trickHoldJob: Job? = null
     private var onlineActionsJob: Job? = null
+    private var onlineHeartbeatJob: Job? = null
+    private var onlineWatchdogJob: Job? = null
     private var latestOnlineRoom: OnlineRoomSummary? = null
     private var activeOnlineRoster: List<LobbySeat> = emptyList()
+    private val onlineMemberLastSeenMs = mutableMapOf<String, Long>()
+    private var onlineDisconnectRecords: Map<String, HokmDisconnectRecord> = emptyMap()
     private val processedOnlineActionIds = mutableSetOf<String>()
     private val completionEmittedSessions = mutableSetOf<String>()
     private val isStartingOnlineMatch = AtomicBoolean(false)
@@ -814,6 +820,10 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
         )
         latestOnlineRoom = room
         activeOnlineRoster = seats
+        onlineMemberLastSeenMs.clear()
+        onlineDisconnectRecords = emptyMap()
+        val nowMs = System.currentTimeMillis()
+        state.players.filter { !it.isBot && it.id != uid }.forEach { onlineMemberLastSeenMs[it.id] = nowMs }
         _uiState.update {
             it.copy(
                 matchState = state,
@@ -827,6 +837,7 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
         viewModelScope.launch {
             try {
+                val memberUids = room.memberUids.ifEmpty { state.players.filter { !it.isBot }.map { it.id } }
                 firestoreRepo.publishHostRawBoardState(
                     roomCode = room.roomCode,
                     status = "IN_PROGRESS",
@@ -835,10 +846,13 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
                     revision = state.revision,
                     boardMap = HokmStateCodec.encodeBoardMap(state),
                     updatedRoster = seats,
+                    gameId = GameCatalog.HOKM_ID,
+                    privateSeatPayloads = HokmStateCodec.encodePrivateSeatPayloads(state, memberUids, room.hostUid),
                 ).onFailure { err ->
                     postError(err.message ?: "Could not publish online Hokm table.", "انتشار میز آنلاین حکم ممکن نشد.")
                 }
                 startHostOnlineActionObserver(room.roomCode)
+                ensureOnlineWatchdogRunning(room.roomCode)
                 playSfx(BoardSfx.MILESTONE_FANFARE)
             } finally {
                 isStartingOnlineMatch.set(false)
@@ -847,9 +861,79 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun ensureOnlineHostRuntime(room: OnlineRoomSummary, uid: String?) {
-        if (uid == null || room.hostUid != uid || room.status != "IN_PROGRESS") return
-        if (onlineActionsJob?.isActive != true) {
-            startHostOnlineActionObserver(room.roomCode)
+        if (uid == null || room.status != "IN_PROGRESS") return
+        if (room.hostUid == uid) {
+            if (onlineActionsJob?.isActive != true) {
+                startHostOnlineActionObserver(room.roomCode)
+            }
+            ensureOnlineWatchdogRunning(room.roomCode)
+        } else {
+            ensureOnlineClientHeartbeatRunning(room)
+        }
+    }
+
+    private fun ensureOnlineClientHeartbeatRunning(room: OnlineRoomSummary) {
+        if (onlineHeartbeatJob?.isActive == true && latestOnlineRoom?.roomCode == room.roomCode) return
+        onlineHeartbeatJob?.cancel()
+        onlineHeartbeatJob = viewModelScope.launch {
+            while (true) {
+                val activeRoom = latestOnlineRoom ?: break
+                val state = _uiState.value.matchState
+                if (state != null && (state.mode != HokmPlayMode.ONLINE || state.phase == HokmPhase.MATCH_OVER)) break
+                firestoreRepo.submitRawRoomAction(
+                    room = activeRoom,
+                    actionType = "HOKM_HEARTBEAT",
+                    payloadMap = mapOf("ts" to System.currentTimeMillis()),
+                )
+                delay(20_000L)
+            }
+        }
+    }
+
+    private fun ensureOnlineWatchdogRunning(roomCode: String) {
+        if (onlineWatchdogJob?.isActive == true) return
+        onlineWatchdogJob = viewModelScope.launch {
+            while (true) {
+                delay(5_000L)
+                val room = latestOnlineRoom ?: break
+                if (room.roomCode != roomCode || room.hostUid != currentUid()) break
+                val state = _uiState.value.matchState ?: break
+                if (state.mode != HokmPlayMode.ONLINE || state.phase == HokmPhase.MATCH_OVER) break
+                val now = System.currentTimeMillis()
+                var records = onlineDisconnectRecords
+                for (player in state.players) {
+                    if (player.isBot || player.id == room.hostUid || player.disconnectedBotTakeover) continue
+                    val lastSeen = onlineMemberLastSeenMs[player.id]
+                    if (lastSeen != null && (now - lastSeen) >= 35_000L && player.id !in records) {
+                        records = HokmDisconnectSupport.markDisconnected(records, player.id, now)
+                    }
+                }
+                val (updated, nextRecords) = HokmDisconnectSupport.evaluateTimeouts(state, records, now)
+                onlineDisconnectRecords = nextRecords
+                if (updated.revision != state.revision) {
+                    _uiState.update {
+                        it.copy(
+                            matchState = updated,
+                            botThinking = actionableBotSeat(updated) != null,
+                        )
+                    }
+                    publishOnlineState(updated, roomCode)
+                    scheduleBotsIfNeeded()
+                }
+            }
+        }
+    }
+
+    fun reclaimLocalOnlineSeat() {
+        val room = latestOnlineRoom ?: return
+        val uid = currentUid() ?: return
+        if (room.hostUid == uid) return
+        viewModelScope.launch {
+            firestoreRepo.submitRawRoomAction(
+                room = room,
+                actionType = "HOKM_RECLAIM_SEAT",
+                payloadMap = mapOf("ts" to System.currentTimeMillis()),
+            )
         }
     }
 
@@ -875,11 +959,54 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
 
         var latest = activeMatch
         var changed = false
+        val nowMs = System.currentTimeMillis()
         for (envelope in pending) {
             processedOnlineActionIds.add(envelope.actionId)
-            if (envelope.action.actionType != "HOKM_ACTION") {
-                firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
-                continue
+            when (envelope.action.actionType) {
+                "HOKM_HEARTBEAT", "HOKM_RECLAIM_SEAT" -> {
+                    onlineMemberLastSeenMs[envelope.senderUid] = nowMs
+                    val (restored, cleaned) = HokmDisconnectSupport.markReconnected(
+                        state = latest,
+                        records = onlineDisconnectRecords,
+                        playerId = envelope.senderUid,
+                        nowMs = nowMs,
+                    )
+                    onlineDisconnectRecords = cleaned
+                    if (restored.revision != latest.revision) {
+                        latest = restored
+                        changed = true
+                    }
+                    firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                    continue
+                }
+                "HOKM_DISCONNECT" -> {
+                    onlineMemberLastSeenMs.remove(envelope.senderUid)
+                    onlineDisconnectRecords = HokmDisconnectSupport.markDisconnected(
+                        records = onlineDisconnectRecords,
+                        playerId = envelope.senderUid,
+                        nowMs = nowMs,
+                    )
+                    firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                    continue
+                }
+                "HOKM_ACTION" -> {
+                    onlineMemberLastSeenMs[envelope.senderUid] = nowMs
+                    val (restored, cleaned) = HokmDisconnectSupport.markReconnected(
+                        state = latest,
+                        records = onlineDisconnectRecords,
+                        playerId = envelope.senderUid,
+                        nowMs = nowMs,
+                    )
+                    onlineDisconnectRecords = cleaned
+                    if (restored.revision != latest.revision) {
+                        latest = restored
+                        changed = true
+                    }
+                }
+                else -> {
+                    firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                    continue
+                }
             }
             @Suppress("UNCHECKED_CAST")
             val payload = envelope.rawPayload["action"] as? Map<String, Any?>
@@ -918,6 +1045,14 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
     private fun publishOnlineState(state: HokmMatchState, roomCode: String) {
         val room = latestOnlineRoom ?: return
         val finished = state.phase == HokmPhase.MATCH_OVER
+        val memberUids = room.memberUids.ifEmpty { state.players.filter { !it.isBot }.map { it.id } }
+        val winnerUids = if (finished) {
+            val winTeam = state.winnerTeam
+            if (winTeam != null) {
+                state.players.filter { it.teamId == winTeam && !it.isBot && !it.id.startsWith("hokm_bot_") && !it.id.startsWith("bot_") }.map { it.id }
+            } else emptyList()
+        } else null
+        val finishedCount = if (finished) state.players.size else null
         viewModelScope.launch {
             firestoreRepo.publishHostRawBoardState(
                 roomCode = roomCode,
@@ -927,10 +1062,18 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
                 revision = state.revision,
                 boardMap = HokmStateCodec.encodeBoardMap(state),
                 updatedRoster = activeOnlineRoster.ifEmpty { room.roster },
+                gameId = GameCatalog.HOKM_ID,
+                privateSeatPayloads = HokmStateCodec.encodePrivateSeatPayloads(state, memberUids, room.hostUid),
+                winnerUids = winnerUids,
+                finishedPlayerCount = finishedCount,
             ).onSuccess {
                 if (finished) {
                     onlineActionsJob?.cancel()
                     onlineActionsJob = null
+                    onlineWatchdogJob?.cancel()
+                    onlineWatchdogJob = null
+                    onlineHeartbeatJob?.cancel()
+                    onlineHeartbeatJob = null
                 }
             }.onFailure { err ->
                 postError(err.message ?: "Could not publish Hokm state.", "انتشار وضعیت حکم ممکن نشد.")
@@ -941,6 +1084,12 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
     private fun detachOnlineRuntime() {
         onlineActionsJob?.cancel()
         onlineActionsJob = null
+        onlineHeartbeatJob?.cancel()
+        onlineHeartbeatJob = null
+        onlineWatchdogJob?.cancel()
+        onlineWatchdogJob = null
+        onlineMemberLastSeenMs.clear()
+        onlineDisconnectRecords = emptyMap()
         latestOnlineRoom = null
         activeOnlineRoster = emptyList()
     }

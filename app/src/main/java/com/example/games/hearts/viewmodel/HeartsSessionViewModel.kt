@@ -20,6 +20,8 @@ import com.example.core.storage.SavedLocalMatchRecord
 import com.example.core.storage.SavedLocalMatchSummary
 import com.example.games.hearts.engine.HeartsAction
 import com.example.games.hearts.engine.HeartsBotEngine
+import com.example.games.hearts.engine.HeartsDisconnectRecord
+import com.example.games.hearts.engine.HeartsDisconnectSupport
 import com.example.games.hearts.engine.HeartsEngine
 import com.example.games.hearts.engine.HeartsStateCodec
 import com.example.games.hearts.model.HeartsDifficulty
@@ -67,6 +69,7 @@ data class HeartsMatchCompletion(
     val dodgedQueenEntireMatch: Boolean,
     val capturedJackOfDiamonds: Boolean,
     val onlineRoomCode: String? = null,
+    val playerCount: Int = 4,
 )
 
 enum class HeartsDramaticCueKind {
@@ -179,8 +182,12 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
     private var trickHoldJob: Job? = null
     private var passSwapJob: Job? = null
     private var onlineActionsJob: Job? = null
+    private var onlineHeartbeatJob: Job? = null
+    private var onlineWatchdogJob: Job? = null
     private var latestOnlineRoom: OnlineRoomSummary? = null
     private var activeOnlineRoster: List<LobbySeat> = emptyList()
+    private val onlineMemberLastSeenMs = mutableMapOf<String, Long>()
+    private var onlineDisconnectRecords: Map<String, HeartsDisconnectRecord> = emptyMap()
     private val processedOnlineActionIds = mutableSetOf<String>()
     private val completionEmittedSessions = mutableSetOf<String>()
     private val isStartingOnlineMatch = AtomicBoolean(false)
@@ -1121,6 +1128,10 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
         )
         latestOnlineRoom = room
         activeOnlineRoster = seats
+        onlineMemberLastSeenMs.clear()
+        onlineDisconnectRecords = emptyMap()
+        val nowMs = System.currentTimeMillis()
+        state.players.filter { !it.isBot && it.id != uid }.forEach { onlineMemberLastSeenMs[it.id] = nowMs }
         _uiState.update {
             it.copy(
                 matchState = state,
@@ -1135,6 +1146,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
         }
         viewModelScope.launch {
             try {
+                val memberUids = room.memberUids.ifEmpty { state.players.filter { !it.isBot }.map { it.id } }
                 firestoreRepo.publishHostRawBoardState(
                     roomCode = room.roomCode,
                     status = "IN_PROGRESS",
@@ -1143,10 +1155,13 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
                     revision = state.revision,
                     boardMap = HeartsStateCodec.encodeBoardMap(state),
                     updatedRoster = seats,
+                    gameId = GameCatalog.HEARTS_ID,
+                    privateSeatPayloads = HeartsStateCodec.encodePrivateSeatPayloads(state, memberUids, room.hostUid),
                 ).onFailure { err ->
                     postError(err.message ?: "Could not publish online Hearts table.", "انتشار میز آنلاین هارتس ممکن نشد.")
                 }
                 startHostOnlineActionObserver(room.roomCode)
+                ensureOnlineWatchdogRunning(room.roomCode)
                 playSfx(BoardSfx.MILESTONE_FANFARE)
                 scheduleBotsIfNeeded()
             } finally {
@@ -1156,9 +1171,79 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
     }
 
     private fun ensureOnlineHostRuntime(room: OnlineRoomSummary, uid: String?) {
-        if (uid == null || room.hostUid != uid || room.status != "IN_PROGRESS") return
-        if (onlineActionsJob?.isActive != true) {
-            startHostOnlineActionObserver(room.roomCode)
+        if (uid == null || room.status != "IN_PROGRESS") return
+        if (room.hostUid == uid) {
+            if (onlineActionsJob?.isActive != true) {
+                startHostOnlineActionObserver(room.roomCode)
+            }
+            ensureOnlineWatchdogRunning(room.roomCode)
+        } else {
+            ensureOnlineClientHeartbeatRunning(room)
+        }
+    }
+
+    private fun ensureOnlineClientHeartbeatRunning(room: OnlineRoomSummary) {
+        if (onlineHeartbeatJob?.isActive == true && latestOnlineRoom?.roomCode == room.roomCode) return
+        onlineHeartbeatJob?.cancel()
+        onlineHeartbeatJob = viewModelScope.launch {
+            while (true) {
+                val activeRoom = latestOnlineRoom ?: break
+                val state = _uiState.value.matchState
+                if (state != null && (state.mode != HeartsPlayMode.ONLINE || state.phase == HeartsPhase.MATCH_OVER)) break
+                firestoreRepo.submitRawRoomAction(
+                    room = activeRoom,
+                    actionType = "HEARTS_HEARTBEAT",
+                    payloadMap = mapOf("ts" to System.currentTimeMillis()),
+                )
+                delay(20_000L)
+            }
+        }
+    }
+
+    private fun ensureOnlineWatchdogRunning(roomCode: String) {
+        if (onlineWatchdogJob?.isActive == true) return
+        onlineWatchdogJob = viewModelScope.launch {
+            while (true) {
+                delay(5_000L)
+                val room = latestOnlineRoom ?: break
+                if (room.roomCode != roomCode || room.hostUid != currentUid()) break
+                val state = _uiState.value.matchState ?: break
+                if (state.mode != HeartsPlayMode.ONLINE || state.phase == HeartsPhase.MATCH_OVER) break
+                val now = System.currentTimeMillis()
+                var records = onlineDisconnectRecords
+                for (player in state.players) {
+                    if (player.isBot || player.id == room.hostUid || player.disconnectedBotTakeover) continue
+                    val lastSeen = onlineMemberLastSeenMs[player.id]
+                    if (lastSeen != null && (now - lastSeen) >= 35_000L && player.id !in records) {
+                        records = HeartsDisconnectSupport.markDisconnected(records, player.id, now)
+                    }
+                }
+                val (updated, nextRecords) = HeartsDisconnectSupport.evaluateTimeouts(state, records, now)
+                onlineDisconnectRecords = nextRecords
+                if (updated.revision != state.revision) {
+                    _uiState.update {
+                        it.copy(
+                            matchState = updated,
+                            botThinking = actionableBotSeat(updated) != null,
+                        )
+                    }
+                    publishOnlineState(updated, roomCode)
+                    scheduleBotsIfNeeded()
+                }
+            }
+        }
+    }
+
+    fun reclaimLocalOnlineSeat() {
+        val room = latestOnlineRoom ?: return
+        val uid = currentUid() ?: return
+        if (room.hostUid == uid) return
+        viewModelScope.launch {
+            firestoreRepo.submitRawRoomAction(
+                room = room,
+                actionType = "HEARTS_RECLAIM_SEAT",
+                payloadMap = mapOf("ts" to System.currentTimeMillis()),
+            )
         }
     }
 
@@ -1184,11 +1269,54 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
 
         var latest = activeMatch
         var changed = false
+        val nowMs = System.currentTimeMillis()
         for (envelope in pending) {
             processedOnlineActionIds.add(envelope.actionId)
-            if (envelope.action.actionType != "HEARTS_ACTION") {
-                firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
-                continue
+            when (envelope.action.actionType) {
+                "HEARTS_HEARTBEAT", "HEARTS_RECLAIM_SEAT" -> {
+                    onlineMemberLastSeenMs[envelope.senderUid] = nowMs
+                    val (restored, cleaned) = HeartsDisconnectSupport.markReconnected(
+                        state = latest,
+                        records = onlineDisconnectRecords,
+                        playerId = envelope.senderUid,
+                        nowMs = nowMs,
+                    )
+                    onlineDisconnectRecords = cleaned
+                    if (restored.revision != latest.revision) {
+                        latest = restored
+                        changed = true
+                    }
+                    firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                    continue
+                }
+                "HEARTS_DISCONNECT" -> {
+                    onlineMemberLastSeenMs.remove(envelope.senderUid)
+                    onlineDisconnectRecords = HeartsDisconnectSupport.markDisconnected(
+                        records = onlineDisconnectRecords,
+                        playerId = envelope.senderUid,
+                        nowMs = nowMs,
+                    )
+                    firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                    continue
+                }
+                "HEARTS_ACTION" -> {
+                    onlineMemberLastSeenMs[envelope.senderUid] = nowMs
+                    val (restored, cleaned) = HeartsDisconnectSupport.markReconnected(
+                        state = latest,
+                        records = onlineDisconnectRecords,
+                        playerId = envelope.senderUid,
+                        nowMs = nowMs,
+                    )
+                    onlineDisconnectRecords = cleaned
+                    if (restored.revision != latest.revision) {
+                        latest = restored
+                        changed = true
+                    }
+                }
+                else -> {
+                    firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                    continue
+                }
             }
             @Suppress("UNCHECKED_CAST")
             val payload = envelope.rawPayload["action"] as? Map<String, Any?>
@@ -1230,6 +1358,15 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
     private fun publishOnlineState(state: HeartsMatchState, roomCode: String) {
         val room = latestOnlineRoom ?: return
         val finished = state.phase == HeartsPhase.MATCH_OVER
+        val memberUids = room.memberUids.ifEmpty { state.players.filter { !it.isBot }.map { it.id } }
+        val winnerUids = if (finished) {
+            val winSeat = state.winnerSeat ?: state.standingsOrder().firstOrNull()?.seat
+            val winner = winSeat?.let { state.playerAt(it) }
+            if (winner != null && !winner.isBot && !winner.id.startsWith("hearts_bot_") && !winner.id.startsWith("bot_")) {
+                listOf(winner.id)
+            } else emptyList()
+        } else null
+        val finishedCount = if (finished) state.players.size else null
         viewModelScope.launch {
             firestoreRepo.publishHostRawBoardState(
                 roomCode = roomCode,
@@ -1239,10 +1376,18 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
                 revision = state.revision,
                 boardMap = HeartsStateCodec.encodeBoardMap(state),
                 updatedRoster = activeOnlineRoster.ifEmpty { room.roster },
+                gameId = GameCatalog.HEARTS_ID,
+                privateSeatPayloads = HeartsStateCodec.encodePrivateSeatPayloads(state, memberUids, room.hostUid),
+                winnerUids = winnerUids,
+                finishedPlayerCount = finishedCount,
             ).onSuccess {
                 if (finished) {
                     onlineActionsJob?.cancel()
                     onlineActionsJob = null
+                    onlineWatchdogJob?.cancel()
+                    onlineWatchdogJob = null
+                    onlineHeartbeatJob?.cancel()
+                    onlineHeartbeatJob = null
                 }
             }.onFailure { err ->
                 postError(err.message ?: "Could not publish Hearts state.", "انتشار وضعیت هارتس ممکن نشد.")
@@ -1253,6 +1398,12 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
     private fun detachOnlineRuntime() {
         onlineActionsJob?.cancel()
         onlineActionsJob = null
+        onlineHeartbeatJob?.cancel()
+        onlineHeartbeatJob = null
+        onlineWatchdogJob?.cancel()
+        onlineWatchdogJob = null
+        onlineMemberLastSeenMs.clear()
+        onlineDisconnectRecords = emptyMap()
         latestOnlineRoom = null
         activeOnlineRoster = emptyList()
     }
@@ -1555,6 +1706,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
                 dodgedQueenEntireMatch = dodgedQueenEntireMatch,
                 capturedJackOfDiamonds = capturedJackOfDiamonds,
                 onlineRoomCode = state.sessionId.takeIf { state.mode == HeartsPlayMode.ONLINE },
+                playerCount = state.seatCount.coerceIn(2, 6),
             ),
         )
         _missionEvents.tryEmit(

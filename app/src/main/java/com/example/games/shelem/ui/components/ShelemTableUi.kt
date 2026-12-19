@@ -1648,15 +1648,12 @@ private fun ShelemThresholdPopover(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clickable {
-                                        haptics.cardTap()
-                                        onDismiss()
-                                    }
-                                    .testTag("${testTag}_close"),
-                                contentAlignment = Alignment.Center,
+                            IconButton(
+                                onClick = {
+                                    haptics.cardTap()
+                                    onDismiss()
+                                },
+                                modifier = Modifier.testTag("${testTag}_close"),
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,

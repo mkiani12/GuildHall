@@ -90,7 +90,7 @@ object ShelemStateCodec {
         runCatching { stateAdapter.fromJson(json) }.getOrNull()
 
     fun encodeBoardMap(state: ShelemMatchState): Map<String, Any> = mapOf(
-        "stateJson" to encodeJson(state),
+        "stateJson" to encodeRedactedJson(state, viewerSeat = null),
         "round" to state.roundNumber,
         "phase" to state.phase.name,
         "revision" to state.revision,
@@ -98,7 +98,36 @@ object ShelemStateCodec {
         "currentSeat" to (state.currentSeat ?: -1),
         "team0" to state.teamScores.getOrElse(0) { 0 },
         "team1" to state.teamScores.getOrElse(1) { 0 },
+        "publicRedacted" to true,
     )
+
+    fun encodePrivateSeatPayloads(
+        state: ShelemMatchState,
+        memberUids: List<String>,
+        hostUid: String,
+    ): Map<String, Map<String, Any>> {
+        val seatByUid = state.players.associate { it.id to it.seat }
+        return memberUids
+            .filter { it.isNotBlank() && !it.startsWith("bot_") }
+            .distinct()
+            .associateWith { uid ->
+                val json = if (uid == hostUid) {
+                    encodeJson(state)
+                } else {
+                    encodeRedactedJson(state, viewerSeat = seatByUid[uid])
+                }
+                mapOf(
+                    "stateJson" to json,
+                    "round" to state.roundNumber,
+                    "phase" to state.phase.name,
+                    "revision" to state.revision,
+                    "declarerSeat" to (state.declarerSeat ?: -1),
+                    "currentSeat" to (state.currentSeat ?: -1),
+                    "team0" to state.teamScores.getOrElse(0) { 0 },
+                    "team1" to state.teamScores.getOrElse(1) { 0 },
+                )
+            }
+    }
 
     fun decodeBoardMap(map: Map<String, Any?>): ShelemMatchState? {
         val json = map["stateJson"] as? String ?: return null

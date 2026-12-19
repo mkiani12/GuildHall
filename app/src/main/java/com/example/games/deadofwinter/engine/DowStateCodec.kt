@@ -25,13 +25,89 @@ object DowStateCodec {
     fun actionToJson(action: DowAction): String = actionAdapter.toJson(action)
     fun actionFromJson(json: String): DowAction? = runCatching { actionAdapter.fromJson(json) }.getOrNull()
 
+    fun stateToRedactedJson(state: DowGameState, viewerPlayerId: String?): String {
+        val isGameOver = state.isOver()
+        val redactedPlayers = state.players.map { p ->
+            val canSeePrivate = isGameOver || (viewerPlayerId != null && p.id == viewerPlayerId)
+            if (canSeePrivate) {
+                p
+            } else {
+                p.copy(
+                    hand = List(p.hand.size) { idx -> "HIDDEN_${p.id}_$idx" },
+                    secretObjectiveId = null,
+                    exileObjectiveId = if (p.isExiled) p.exileObjectiveId else null,
+                    isBetrayer = false,
+                    privateIntel = emptyList(),
+                )
+            }
+        }
+        val redactedLocations = state.locations.mapValues { (locId, loc) ->
+            loc.copy(itemDeck = List(loc.itemDeck.size) { idx -> "HIDDEN_${locId}_$idx" })
+        }
+        val redactedCrisis = if (isGameOver) {
+            state.crisisContributions
+        } else {
+            state.crisisContributions.mapIndexed { idx, contrib ->
+                if (viewerPlayerId != null && contrib.playerId == viewerPlayerId) {
+                    contrib
+                } else {
+                    contrib.copy(
+                        playerId = "HIDDEN_$idx",
+                        itemIds = List(contrib.itemIds.size) { i -> "HIDDEN_CRISIS_${idx}_$i" },
+                    )
+                }
+            }
+        }
+        val redacted = state.copy(
+            players = redactedPlayers,
+            locations = redactedLocations,
+            survivorDeck = emptyList(),
+            crisisDeck = emptyList(),
+            crossroadsDeck = emptyList(),
+            exiledObjectiveDeck = emptyList(),
+            panicDeck = emptyList(),
+            scavengerDeck = emptyList(),
+            drawnCrossroadsId = null,
+            crisisContributions = redactedCrisis,
+            pendingSearch = state.pendingSearch?.takeIf { isGameOver || (viewerPlayerId != null && it.playerId == viewerPlayerId) },
+            pendingScavenge = state.pendingScavenge?.takeIf { isGameOver || (viewerPlayerId != null && it.playerId == viewerPlayerId) },
+            botMinds = emptyMap(),
+            rng = com.example.games.deadofwinter.model.DowRngState(),
+            raxxon = state.raxxon?.copy(experimentDeck = emptyList()),
+        )
+        return stateToJson(redacted)
+    }
+
     fun encodeStateToFirestoreMap(state: DowGameState): Map<String, Any> = mapOf(
-        "dowStateJson" to stateToJson(state),
+        "dowStateJson" to stateToRedactedJson(state, viewerPlayerId = null),
         "sessionId" to state.sessionId,
         "round" to state.round,
         "phase" to state.phase,
         "revision" to state.revision,
+        "publicRedacted" to true,
     )
+
+    fun encodePrivateSeatPayloads(
+        state: DowGameState,
+        memberUids: List<String>,
+        hostUid: String,
+    ): Map<String, Map<String, Any>> = memberUids
+        .filter { it.isNotBlank() && !it.startsWith("bot_") }
+        .distinct()
+        .associateWith { uid ->
+            val json = if (uid == hostUid) {
+                stateToJson(state)
+            } else {
+                stateToRedactedJson(state, viewerPlayerId = uid)
+            }
+            mapOf(
+                "dowStateJson" to json,
+                "sessionId" to state.sessionId,
+                "round" to state.round,
+                "phase" to state.phase,
+                "revision" to state.revision,
+            )
+        }
 
     fun decodeStateFromFirestoreMap(
         sessionId: String,

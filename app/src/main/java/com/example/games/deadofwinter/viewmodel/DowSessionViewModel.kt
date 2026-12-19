@@ -1682,17 +1682,37 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         }
         if (onlineRoomCode != null && latestOnlineRoom?.hostUid == currentOnlineUser()?.uid) {
             viewModelScope.launch {
-                getFirestoreRepo()?.publishHostRawBoardState(
-                    roomCode = onlineRoomCode,
-                    status = if (next.isOver()) "FINISHED" else "IN_PROGRESS",
-                    turnNumber = next.round,
-                    phase = next.phase,
-                    revision = next.revision,
-                    boardMap = DowStateCodec.encodeStateToFirestoreMap(next),
-                )
+                publishDowOnlineState(onlineRoomCode, next)
             }
         }
         maybeScheduleBotTurn()
+    }
+
+    private suspend fun publishDowOnlineState(
+        roomCode: String,
+        state: DowGameState,
+        updatedRoster: List<LobbySeat>? = null,
+    ) {
+        val room = latestOnlineRoom
+        val hostUid = room?.hostUid ?: _uiState.value.activeOnlineHostUid ?: currentOnlineUser()?.uid.orEmpty()
+        val memberUids = room?.memberUids?.takeIf { it.isNotEmpty() }
+            ?: state.players.filter { !it.isBot || it.originalHumanSeat }.map { it.id }
+        val status = if (state.isOver()) "FINISHED" else "IN_PROGRESS"
+        val winnerUids = if (status == "FINISHED") state.winnerIds.filter { !it.startsWith("bot_") } else null
+        val finishedCount = if (status == "FINISHED") state.players.size else null
+        getFirestoreRepo()?.publishHostRawBoardState(
+            roomCode = roomCode,
+            status = status,
+            turnNumber = state.round,
+            phase = state.phase,
+            revision = state.revision,
+            boardMap = DowStateCodec.encodeStateToFirestoreMap(state),
+            updatedRoster = updatedRoster,
+            gameId = GameCatalog.DEAD_OF_WINTER_ID,
+            privateSeatPayloads = DowStateCodec.encodePrivateSeatPayloads(state, memberUids, hostUid),
+            winnerUids = winnerUids,
+            finishedPlayerCount = finishedCount,
+        )
     }
 
     private data class AutoCrossroadsResult(
@@ -1806,14 +1826,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         latestOnlineRoom?.let { room ->
             if (room.hostUid == currentOnlineUser()?.uid) {
                 viewModelScope.launch {
-                    getFirestoreRepo()?.publishHostRawBoardState(
-                        roomCode = room.roomCode,
-                        status = "IN_PROGRESS",
-                        turnNumber = updated.round,
-                        phase = updated.phase,
-                        revision = updated.revision,
-                        boardMap = DowStateCodec.encodeStateToFirestoreMap(updated),
-                    )
+                    publishDowOnlineState(room.roomCode, updated)
                 }
             }
         }
@@ -2255,15 +2268,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 )
                 latestOnlineRoom = room.copy(status = "IN_PROGRESS", revision = match.revision, roster = seats)
                 val initial = maybeAdvanceCrossroadsAuto(match, null).state
-                repo.publishHostRawBoardState(
-                    roomCode = room.roomCode,
-                    status = "IN_PROGRESS",
-                    turnNumber = initial.round,
-                    phase = initial.phase,
-                    revision = initial.revision,
-                    boardMap = DowStateCodec.encodeStateToFirestoreMap(initial),
-                    updatedRoster = seats,
-                )
+                publishDowOnlineState(room.roomCode, initial, updatedRoster = seats)
                 latestOnlineRoom = room.copy(status = "IN_PROGRESS", revision = initial.revision, roster = seats)
                 onlineMemberLastSeenMs.clear()
                 val now = System.currentTimeMillis()
@@ -2414,14 +2419,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 if (current != null) {
                     val disconnected = DowEngine.markPlayerDisconnected(current, envelope.senderUid, System.currentTimeMillis())
                     _uiState.update { it.copy(gameState = disconnected) }
-                    getFirestoreRepo()?.publishHostRawBoardState(
-                        roomCode = room.roomCode,
-                        status = "IN_PROGRESS",
-                        turnNumber = disconnected.round,
-                        phase = disconnected.phase,
-                        revision = disconnected.revision,
-                        boardMap = DowStateCodec.encodeStateToFirestoreMap(disconnected),
-                    )
+                    publishDowOnlineState(room.roomCode, disconnected)
                 }
                 getFirestoreRepo()?.markActionProcessed(room.roomCode, envelope.actionId)
                 return@forEach
@@ -2431,14 +2429,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 if (current != null) {
                     val restored = DowEngine.reclaimSeatFromBot(current, envelope.senderUid)
                     _uiState.update { it.copy(gameState = restored) }
-                    getFirestoreRepo()?.publishHostRawBoardState(
-                        roomCode = room.roomCode,
-                        status = "IN_PROGRESS",
-                        turnNumber = restored.round,
-                        phase = restored.phase,
-                        revision = restored.revision,
-                        boardMap = DowStateCodec.encodeStateToFirestoreMap(restored),
-                    )
+                    publishDowOnlineState(room.roomCode, restored)
                 }
                 getFirestoreRepo()?.markActionProcessed(room.roomCode, envelope.actionId)
                 return@forEach
@@ -2476,14 +2467,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 next = DowEngine.processExpiredDisconnects(next, now)
                 if (next != current) {
                     _uiState.update { it.copy(gameState = next) }
-                    getFirestoreRepo()?.publishHostRawBoardState(
-                        roomCode = roomCode,
-                        status = "IN_PROGRESS",
-                        turnNumber = next.round,
-                        phase = next.phase,
-                        revision = next.revision,
-                        boardMap = DowStateCodec.encodeStateToFirestoreMap(next),
-                    )
+                    publishDowOnlineState(roomCode, next)
                     maybeScheduleBotTurn()
                 }
             }

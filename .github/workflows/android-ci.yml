@@ -11,11 +11,39 @@ on:
       - master
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: android-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  firestore-rules:
+    name: Validate Firestore Security Rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Set up JDK 21 (for Firestore Emulator)
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Check firestore.test.js syntax
+        run: node --check firestore.test.js
+
+      - name: Run Firestore security rules emulator tests
+        run: npx --yes firebase-tools@13 emulators:exec --only firestore --project demo-no-project "node --test firestore.test.js"
+
   build-and-test:
     name: Test, Lint & Build Ready-to-Install APK
     runs-on: ubuntu-latest
@@ -101,7 +129,8 @@ jobs:
         run: |
           rm -f debug.keystore my-upload-key.jks
 
-          # Keep CI APKs on a monotonic versionCode above legacy 10000-scale releases
+          # Keep CI APKs in the 100,000+ band (below the 1,000,000+ tagged release band in release.yml)
+          # so tagged releases never collide with CI builds and always upgrade cleanly over CI APKs.
           CI_VERSION_CODE=$(( 100000 + ${{ github.run_number }} ))
           echo "APP_VERSION_CODE=${CI_VERSION_CODE}" >> "$GITHUB_ENV"
           echo "APP_VERSION_NAME=ci-${{ github.run_number }}" >> "$GITHUB_ENV"

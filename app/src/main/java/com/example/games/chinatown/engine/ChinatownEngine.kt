@@ -511,7 +511,7 @@ object ChinatownEngine {
         return Result.success(
             state.copy(
                 players = updatedPlayers,
-                tradeOffers = updatedExistingOffers + offer,
+                tradeOffers = (updatedExistingOffers + offer).takeLast(40),
                 ledger = (state.ledger + event).takeLast(60),
             )
         )

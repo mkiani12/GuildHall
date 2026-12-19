@@ -485,11 +485,16 @@ fun GuildHallHomeScreen(
                                     .verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                // 1. Ultra-Slim Candlelit Top Bar + On-Demand Expandable Search
+                                // 1. Ultra-Slim Candlelit Top Bar + On-Demand Expandable Search + 1-Tap Language Toggle
                                 GuildHallStreamlinedHeader(
                                     avatarId = avatarId,
                                     displayName = displayName,
                                     friendCode = localProfile?.cachedFriendCode?.takeIf { it.length == 6 },
+                                    appLanguage = appLanguage,
+                                    onSelectLanguage = { lang ->
+                                        haptics.cardTap()
+                                        onSelectLanguage(lang)
+                                    },
                                     hasUpdateAvailable = hasUpdateAvailable,
                                     searchExpanded = searchExpanded,
                                     onToggleSearchExpanded = {
