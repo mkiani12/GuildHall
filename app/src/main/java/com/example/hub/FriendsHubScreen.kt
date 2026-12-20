@@ -57,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -109,6 +110,7 @@ import com.example.core.ui.LiveBeaconDot
 import com.example.core.multiplayer.model.OnlineUiState
 import com.example.games.chinatown.viewmodel.FriendsUiSnapshot
 import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 
 /**
@@ -170,6 +172,16 @@ fun FriendsHubTabContent(
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var currentUser by remember { mutableStateOf(runCatching { Firebase.auth.currentUser }.getOrNull()) }
+    DisposableEffect(Unit) {
+        val auth = runCatching { Firebase.auth }.getOrNull()
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            currentUser = firebaseAuth.currentUser
+        }
+        runCatching { auth?.addAuthStateListener(listener) }
+        onDispose {
+            runCatching { auth?.removeAuthStateListener(listener) }
+        }
+    }
     var authCheckDone by remember { mutableStateOf(currentUser != null) }
     var isAuthLoading by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }

@@ -71,6 +71,7 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import com.example.core.audio.rememberBoardHaptics
+import com.example.core.i18n.LocalAppStrings
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
@@ -187,7 +188,7 @@ private fun ShelemModalDialogFrame(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Close",
+                                contentDescription = if (LocalAppStrings.current.isPersian) "بستن" else "Close",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }

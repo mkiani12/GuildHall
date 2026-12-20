@@ -69,6 +69,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -101,6 +102,7 @@ import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
 import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.delay
 
@@ -139,7 +141,18 @@ fun DailyMissionsTabScreen(
     var isAuthLoading by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
 
-    // Keep auth snapshot synced if user signed in via Friends or Online Lounge
+    // Keep auth snapshot synced reactively across sign-in, sign-out, or token revocation
+    DisposableEffect(Unit) {
+        val auth = runCatching { Firebase.auth }.getOrNull()
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            currentUser = firebaseAuth.currentUser
+        }
+        runCatching { auth?.addAuthStateListener(listener) }
+        onDispose {
+            runCatching { auth?.removeAuthStateListener(listener) }
+        }
+    }
+
     LaunchedEffect(isCloudSynced) {
         currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
     }

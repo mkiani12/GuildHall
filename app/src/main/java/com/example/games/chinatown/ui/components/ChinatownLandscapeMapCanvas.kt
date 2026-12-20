@@ -1002,7 +1002,12 @@ fun ChinatownLandscapeMapCanvas(
                             if (manualScaleDelta <= 1.02f) manualPanDelta = Offset.Zero
                         },
                     ) {
-                        Icon(Icons.Default.Remove, contentDescription = "Zoom out", tint = IvoryCardSurface, modifier = Modifier.size(15.dp))
+                        Icon(
+                            Icons.Default.Remove,
+                            contentDescription = if (strings.isPersian) "کوچک‌نمایی" else "Zoom out",
+                            tint = IvoryCardSurface,
+                            modifier = Modifier.size(15.dp),
+                        )
                     }
                     Box(
                         modifier = Modifier
@@ -1032,7 +1037,12 @@ fun ChinatownLandscapeMapCanvas(
                             manualScaleDelta = (manualScaleDelta * 1.25f).coerceIn(1f, 2.4f)
                         },
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = "Zoom in", tint = IvoryCardSurface, modifier = Modifier.size(15.dp))
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = if (strings.isPersian) "بزرگ‌نمایی" else "Zoom in",
+                            tint = IvoryCardSurface,
+                            modifier = Modifier.size(15.dp),
+                        )
                     }
                 }
             }

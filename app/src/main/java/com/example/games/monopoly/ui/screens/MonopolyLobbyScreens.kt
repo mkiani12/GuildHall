@@ -183,7 +183,10 @@ fun MonopolyPassAndPlayLobbyScreen(
                                     onDiscardSavedMatch()
                                 },
                             ) {
-                                Icon(Icons.Default.DeleteOutline, contentDescription = "Discard saved match")
+                                Icon(
+                                    Icons.Default.DeleteOutline,
+                                    contentDescription = if (isPersian) "حذف بازی ذخیره‌شده" else "Discard saved match",
+                                )
                             }
                         }
                     }

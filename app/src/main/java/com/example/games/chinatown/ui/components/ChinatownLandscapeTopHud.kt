@@ -386,7 +386,7 @@ fun ChinatownLandscapeTopHud(
                     )
                     GuildTopHudIconButton(
                         icon = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                        contentDescription = "Sound",
+                        contentDescription = if (strings.isPersian) "صدا" else "Sound",
                         iconTint = if (soundEnabled) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.45f),
                         onClick = onToggleSound,
                         testTag = "chinatown_hud_sound_btn",

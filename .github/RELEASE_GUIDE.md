@@ -9,12 +9,12 @@
 
 1. Push this project to your GitHub repository (via **AI Studio -> Push to GitHub** or local git push).
 2. Trigger a release using **either** method:
-   - **Git CLI**:
+   - **Git CLI (recommended — signed release tag)**:
      ```bash
-     git tag -a v1.1.0 -m "Release v1.1.0 — GuildHall"
+     git tag -s v1.1.0 -m "Release v1.1.0 — GuildHall"
      git push origin v1.1.0
      ```
-   - **GitHub Web UI (one-click)**: Open **Actions -> Release GuildHall -> Run workflow**, enter your semantic tag (e.g. `v1.1.0`), and click **Run workflow**.
+   - **GitHub Web UI (rebuild/republish an existing tag)**: Open **Actions -> Release GuildHall -> Run workflow**, enter an existing semantic tag on `origin` (e.g. `v1.1.0`), and click **Run workflow**.
 
 ## Guaranteeing Seamless In-Place Android Updates
 

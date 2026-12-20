@@ -142,7 +142,11 @@ fun CatanTacticalAnalyticsDialog(
                         },
                         modifier = Modifier.testTag("catan_tactical_analytics_close_btn"),
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = CatanPalette.ParlorInk)
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = if (isPersian) "بستن" else "Close",
+                            tint = CatanPalette.ParlorInk,
+                        )
                     }
                 }
 
@@ -622,7 +626,11 @@ fun CatanGoldHarvestDialog(
                                     enabled = count > 0,
                                     modifier = Modifier.testTag("catan_gold_minus_${res.name.lowercase()}"),
                                 ) {
-                                    Icon(Icons.Default.Remove, contentDescription = "Decrease", tint = CatanPalette.ParlorInk)
+                                    Icon(
+                                        Icons.Default.Remove,
+                                        contentDescription = if (isPersian) "کاهش" else "Decrease",
+                                        tint = CatanPalette.ParlorInk,
+                                    )
                                 }
                                 Text(
                                     text = count.toString(),
@@ -639,7 +647,11 @@ fun CatanGoldHarvestDialog(
                                     enabled = canInc,
                                     modifier = Modifier.testTag("catan_gold_plus_${res.name.lowercase()}"),
                                 ) {
-                                    Icon(Icons.Default.Add, contentDescription = "Increase", tint = CatanPalette.ParlorInk)
+                                    Icon(
+                                        Icons.Default.Add,
+                                        contentDescription = if (isPersian) "افزایش" else "Increase",
+                                        tint = CatanPalette.ParlorInk,
+                                    )
                                 }
                             }
                         }

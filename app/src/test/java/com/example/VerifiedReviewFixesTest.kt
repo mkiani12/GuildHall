@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.core.multiplayer.firebase.redactFirestorePathPii
 import com.example.games.catan.engine.CatanEngine
 import com.example.games.catan.engine.CatanSeatSpec
 import com.example.games.catan.model.CatanAction
@@ -219,5 +220,97 @@ class VerifiedReviewFixesTest {
         assertEquals(CatanPhase.MAIN_TURN, valid.phase)
         assertEquals(1, valid.playerById("p1")!!.resourceCount(CatanResource.ORE))
         assertEquals(1, valid.playerById("p1")!!.resourceCount(CatanResource.LUMBER))
+    }
+
+    @Test
+    fun firestoreErrorHandlerRedactsUserScopedPathsAndCurrentUid() {
+        val uid = "uid_secret_12345"
+        assertEquals(
+            "users/<redacted>/dailyMissions/current",
+            redactFirestorePathPii("users/$uid/dailyMissions/current", uid),
+        )
+        assertEquals(
+            "onlineRooms/ABC123/privateSeats/<redacted>",
+            redactFirestorePathPii("onlineRooms/ABC123/privateSeats/seat_uid_other", uid),
+        )
+        assertEquals(
+            "leaderboard/<redacted>",
+            redactFirestorePathPii("leaderboard/uid_other_999", uid),
+        )
+        assertEquals(
+            "onlineRooms/ABC123/actions/act_1",
+            redactFirestorePathPii("onlineRooms/ABC123/actions/act_1", uid),
+        )
+        assertEquals(
+            "custom/<redacted>/doc",
+            redactFirestorePathPii("custom/$uid/doc", uid),
+        )
+        assertEquals(null, redactFirestorePathPii(null, uid))
+    }
+
+    @Test
+    fun releaseVersionCodeFormulaOrdersSemverAndPreReleasesMonotonically() {
+        val strictTagRegex = Regex("""^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$""")
+
+        fun computeReleaseVersionCode(tag: String): Int {
+            require(strictTagRegex.matches(tag)) { "Invalid release tag: $tag" }
+            val cleanVer = tag.removePrefix("v").removePrefix("V")
+            val coreVer = cleanVer.substringBefore('-').substringBefore('+')
+            val preRaw = if ('-' in cleanVer) cleanVer.substringAfter('-').substringBefore('+') else ""
+            val parts = coreVer.split('.')
+            val major = parts[0].toInt()
+            val minor = parts[1].toInt()
+            val patch = parts[2].toInt()
+
+            val preRank = if (preRaw.isEmpty()) {
+                99
+            } else {
+                val preNum = Regex("""[0-9]+""").findAll(preRaw).lastOrNull()?.value?.toInt() ?: 1
+                val preOff = (preNum - 1).coerceAtLeast(0)
+                val lower = preRaw.lowercase()
+                when {
+                    lower.startsWith("rc") -> 60 + preOff.coerceAtMost(38)
+                    lower.startsWith("beta") -> 30 + preOff.coerceAtMost(29)
+                    else -> preOff.coerceAtMost(29)
+                }
+            }
+            return (major * 1_000_000 + minor * 10_000 + patch * 100 + preRank).coerceAtLeast(1_000_000)
+        }
+
+        // Strict semver rejects two-part tags or unprefixed versions
+        assertFalse(strictTagRegex.matches("v1.7"))
+        assertFalse(strictTagRegex.matches("1.8.0"))
+        assertFalse(strictTagRegex.matches("release-1.8.0"))
+
+        val orderedTags = listOf(
+            "v1.7.9",
+            "v1.8.0-alpha1",
+            "v1.8.0-alpha2",
+            "v1.8.0-beta1",
+            "v1.8.0-beta2",
+            "v1.8.0-rc1",
+            "v1.8.0-rc2",
+            "v1.8.0-rc39",
+            "v1.8.0",
+            "v1.8.1-alpha1",
+            "v1.8.1",
+            "v1.9.0",
+            "v2.0.0-alpha1",
+            "v2.0.0",
+        )
+        val codes = orderedTags.map(::computeReleaseVersionCode)
+
+        // All release versionCodes sit strictly above the 100,000+ CI band
+        assertTrue(codes.all { it >= 1_000_000 })
+        // Strictly monotonic ordering with zero collisions across pre-release and release versions
+        for (i in 0 until codes.lastIndex) {
+            assertTrue(
+                "Expected ${orderedTags[i]} (${codes[i]}) < ${orderedTags[i + 1]} (${codes[i + 1]})",
+                codes[i] < codes[i + 1],
+            )
+        }
+        assertEquals(1_080_099, computeReleaseVersionCode("v1.8.0"))
+        assertEquals(1_080_060, computeReleaseVersionCode("v1.8.0-rc1"))
+        assertEquals(1_080_098, computeReleaseVersionCode("v1.8.0-rc39"))
     }
 }

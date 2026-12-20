@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.i18n.LocalAppStrings
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
@@ -282,10 +283,11 @@ fun DowSurvivorStandeeChip(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            val isPersian = LocalAppStrings.current.isPersian
             if (wounds > 0) {
                 Icon(
                     imageVector = Icons.Default.Favorite,
-                    contentDescription = "Wounds",
+                    contentDescription = if (isPersian) "زخم‌ها" else "Wounds",
                     tint = DeadOfWinterPalette.BiohazardCrimson,
                     modifier = Modifier.size(11.dp),
                 )
@@ -293,7 +295,7 @@ fun DowSurvivorStandeeChip(
             if (frostbite > 0) {
                 Icon(
                     imageVector = Icons.Default.AcUnit,
-                    contentDescription = "Frostbite",
+                    contentDescription = if (isPersian) "سرمازدگی" else "Frostbite",
                     tint = DeadOfWinterPalette.FrostbiteCyan,
                     modifier = Modifier.size(11.dp),
                 )
@@ -340,9 +342,10 @@ fun DowEntranceSocketRow(
                 contentAlignment = Alignment.Center,
             ) {
                 if (isZombie) {
+                    val isPersian = LocalAppStrings.current.isPersian
                     Icon(
                         imageVector = Icons.Default.Warning,
-                        contentDescription = "Zombie",
+                        contentDescription = if (isPersian) "زامبی" else "Zombie",
                         tint = DeadOfWinterPalette.SnowdriftPaper,
                         modifier = Modifier.size(10.dp),
                     )

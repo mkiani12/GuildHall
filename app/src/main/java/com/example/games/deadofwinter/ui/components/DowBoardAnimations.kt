@@ -78,6 +78,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.core.i18n.LocalAppStrings
 import androidx.compose.ui.unit.sp
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
@@ -509,9 +510,10 @@ fun DowAnimatedGateSockets(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (isZombie) {
+                        val isPersian = LocalAppStrings.current.isPersian
                         Icon(
                             imageVector = Icons.Default.Warning,
-                            contentDescription = "Zombie",
+                            contentDescription = if (isPersian) "زامبی" else "Zombie",
                             tint = DeadOfWinterPalette.SnowdriftPaper,
                             modifier = Modifier.size(slotSize * 0.62f),
                         )
@@ -856,6 +858,7 @@ fun DowAnimatedBoardStandee(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (wounds > 0 || frostbite > 0 || isResting) {
+                        val isPersian = LocalAppStrings.current.isPersian
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -863,7 +866,7 @@ fun DowAnimatedBoardStandee(
                             repeat(wounds.coerceAtMost(3)) {
                                 Icon(
                                     imageVector = Icons.Default.Favorite,
-                                    contentDescription = "Wound",
+                                    contentDescription = if (isPersian) "زخم" else "Wound",
                                     tint = DeadOfWinterPalette.BiohazardCrimson,
                                     modifier = Modifier.size(10.dp),
                                 )
@@ -871,7 +874,7 @@ fun DowAnimatedBoardStandee(
                             repeat(frostbite.coerceAtMost(3)) {
                                 Icon(
                                     imageVector = Icons.Default.AcUnit,
-                                    contentDescription = "Frostbite",
+                                    contentDescription = if (isPersian) "سرمازدگی" else "Frostbite",
                                     tint = DeadOfWinterPalette.FrostbiteCyan,
                                     modifier = Modifier.size(10.dp),
                                 )
@@ -879,7 +882,7 @@ fun DowAnimatedBoardStandee(
                             if (isResting) {
                                 Icon(
                                     imageVector = Icons.Default.Bedtime,
-                                    contentDescription = "Resting",
+                                    contentDescription = if (isPersian) "در حال استراحت" else "Resting",
                                     tint = DeadOfWinterPalette.GlacierIceDeep,
                                     modifier = Modifier.size(10.dp),
                                 )

@@ -184,7 +184,7 @@ fun CatanLandscapeTopHud(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Casino,
-                                        contentDescription = "Last Roll",
+                                        contentDescription = if (isPersian) "آخرین پرتاب تاس" else "Last Roll",
                                         tint = diceAccent,
                                         modifier = Modifier.size(14.dp),
                                     )

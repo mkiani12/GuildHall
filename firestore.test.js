@@ -3723,6 +3723,112 @@ test("SEC-02 & SEC-03 hardening: Mission slot bounds/unclaim lock + terminal gam
   );
 });
 
+test("Online Room Chat Messages (SEC-13): member access, anti-spoofing, immutability, and cleanup", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+
+  const roomCode = "CHAT01";
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(roomCode).set(
+      makeRoomPayload({
+        gameId: "catan_classic",
+        roomCode,
+        phase: "SETUP_SETTLEMENT_1",
+      })
+    )
+  );
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(roomCode).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(450),
+    })
+  );
+
+  const aliceMsgRef = aliceDb.collection("onlineRooms").doc(roomCode).collection("messages").doc("msg_1");
+  const bobMsgRef = bobDb.collection("onlineRooms").doc(roomCode).collection("messages").doc("msg_2");
+  const carolMsgRef = carolDb.collection("onlineRooms").doc(roomCode).collection("messages").doc("msg_3");
+
+  // 1. Valid member messages SUCCEED
+  await assertSucceeds(
+    aliceMsgRef.set({
+      roomId: roomCode,
+      senderUid: ALICE_UID,
+      senderName: "Alice",
+      senderAvatarId: 0,
+      text: "Good luck everyone!",
+      createdAt: nowPast(400),
+    })
+  );
+  await assertSucceeds(
+    bobMsgRef.set({
+      roomId: roomCode,
+      senderUid: BOB_UID,
+      senderName: "Bob",
+      senderAvatarId: 1,
+      text: "Ready to trade sheep for ore.",
+      createdAt: nowPast(350),
+    })
+  );
+
+  // 2. Members can get and list (with limit <= 100); unbounded or >100 list REJECTED
+  await assertSucceeds(bobDb.collection("onlineRooms").doc(roomCode).collection("messages").doc("msg_1").get());
+  await assertSucceeds(bobDb.collection("onlineRooms").doc(roomCode).collection("messages").limit(50).get());
+  await assertFails(bobDb.collection("onlineRooms").doc(roomCode).collection("messages").get());
+  await assertFails(bobDb.collection("onlineRooms").doc(roomCode).collection("messages").limit(101).get());
+
+  // 3. Non-member (Carol) CANNOT read, list, or create messages
+  await assertFails(carolDb.collection("onlineRooms").doc(roomCode).collection("messages").doc("msg_1").get());
+  await assertFails(carolDb.collection("onlineRooms").doc(roomCode).collection("messages").limit(20).get());
+  await assertFails(
+    carolMsgRef.set({
+      roomId: roomCode,
+      senderUid: CAROL_UID,
+      senderName: "Carol",
+      senderAvatarId: 2,
+      text: "Sneaking into room chat",
+      createdAt: nowPast(300),
+    })
+  );
+
+  // 4. Forged senderUid or mismatched roomId REJECTED
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(roomCode).collection("messages").doc("msg_spoof").set({
+      roomId: roomCode,
+      senderUid: ALICE_UID,
+      senderName: "Alice",
+      senderAvatarId: 0,
+      text: "Impersonating host",
+      createdAt: nowPast(250),
+    })
+  );
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(roomCode).collection("messages").doc("msg_badroom").set({
+      roomId: "OTHER1",
+      senderUid: BOB_UID,
+      senderName: "Bob",
+      senderAvatarId: 1,
+      text: "Wrong roomId",
+      createdAt: nowPast(250),
+    })
+  );
+
+  // 5. Messages are immutable (updates always REJECTED even by sender/host)
+  await assertFails(aliceMsgRef.update({ text: "Edited after sending" }));
+  await assertFails(bobMsgRef.update({ text: "Edited by Bob" }));
+
+  // 6. Delete: non-host member CANNOT delete host's message; sender can delete own; host can moderate
+  await assertFails(bobDb.collection("onlineRooms").doc(roomCode).collection("messages").doc("msg_1").delete());
+  await assertSucceeds(bobMsgRef.delete());
+  await assertSucceeds(aliceMsgRef.delete());
+});
+
+
 
 
 

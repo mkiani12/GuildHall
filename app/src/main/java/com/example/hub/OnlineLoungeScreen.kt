@@ -60,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -115,6 +116,7 @@ import com.example.games.risk.ui.RiskStringBundle
 import com.example.games.risk.ui.components.RiskMatchOptionsPanel
 import com.example.games.risk.ui.components.RiskOptionsTagMode
 import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 
 /**
@@ -200,6 +202,16 @@ fun OnlineLoungeScreen(
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var currentUser by remember { mutableStateOf(runCatching { Firebase.auth.currentUser }.getOrNull()) }
+    DisposableEffect(Unit) {
+        val auth = runCatching { Firebase.auth }.getOrNull()
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            currentUser = firebaseAuth.currentUser
+        }
+        runCatching { auth?.addAuthStateListener(listener) }
+        onDispose {
+            runCatching { auth?.removeAuthStateListener(listener) }
+        }
+    }
     val effectiveUid = currentUser?.uid ?: uiState.signedInUid?.takeIf { uiState.isGoogleSignedIn }
     var authCheckDone by remember { mutableStateOf(effectiveUid != null) }
     var authError by remember { mutableStateOf<String?>(null) }
