@@ -829,7 +829,11 @@ fun HokmLastTrickDialog(
                             .size(48.dp)
                             .testTag("hokm_last_trick_close_btn"),
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = null, tint = IvoryCardSurface)
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = if (strings.isPersian) "بستن" else "Close",
+                            tint = IvoryCardSurface,
+                        )
                     }
                 }
                 HokmLastTrickSpatialTable(
@@ -1181,7 +1185,10 @@ fun HokmDeckStudioDialog(
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = null)
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = if (strings.isPersian) "بستن" else "Close",
+                        )
                     }
                 }
                 ShelemDeckSkin.entries.forEach { skin ->
@@ -1258,7 +1265,10 @@ fun HokmRulesCodexDialog(
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = null)
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = if (strings.isPersian) "بستن" else "Close",
+                        )
                     }
                 }
 

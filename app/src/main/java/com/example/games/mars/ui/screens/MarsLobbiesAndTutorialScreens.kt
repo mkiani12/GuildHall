@@ -1290,7 +1290,7 @@ fun MarsRulesCodexDialog(
                         }
 
                         else -> {
-                            items(MarsCorpCatalog.allCorporations) { corp ->
+                            items(items = MarsCorpCatalog.allCorporations, key = { it.id }) { corp ->
                                 val accent = Color(corp.accentHex)
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),

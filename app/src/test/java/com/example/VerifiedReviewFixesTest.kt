@@ -4,6 +4,7 @@ import com.example.games.catan.engine.CatanEngine
 import com.example.games.catan.engine.CatanSeatSpec
 import com.example.games.catan.model.CatanAction
 import com.example.games.catan.model.CatanPhase
+import com.example.games.catan.model.CatanResource
 import com.example.games.hearts.engine.HeartsDisconnectSupport
 import com.example.games.hearts.engine.HeartsEngine
 import com.example.games.hearts.model.HeartsLobbyConfig
@@ -174,5 +175,49 @@ class VerifiedReviewFixesTest {
         ).getOrThrow()
         assertEquals(120, rolled.diceRollHistory.size)
         assertEquals(8, rolled.diceRollHistory.last())
+    }
+
+    @Test
+    fun catanGoldHarvestRejectsOverdraftingDepletedResourceInsteadOfUnderGranting() {
+        val base = CatanEngine.createMatch(
+            seats = listOf(
+                CatanSeatSpec("p1", "Alice", 0, 0, false),
+                CatanSeatSpec("p2", "Bob", 1, 1, false),
+                CatanSeatSpec("p3", "Cara", 2, 2, false),
+            ),
+            matchId = "catan_gold_shortage",
+            seed = 99L,
+        )
+        // Drain Ore so only 1 Ore remains in the 19-card bank (p2 holds 18 Ore)
+        val players = base.players.map { p ->
+            if (p.id == "p2") p.copy(resources = p.resources + (CatanResource.ORE to 18)) else p
+        }
+        val state = base.copy(
+            players = players,
+            phase = CatanPhase.GOLD_HARVEST_CHOICE,
+            pendingGoldPicks = mapOf("p1" to 2),
+        )
+
+        // Requesting 2 Ore when bank only has 1 Ore must be rejected rather than silently granting 1
+        val overdraft = CatanEngine.applyAction(
+            state,
+            CatanAction.ClaimGoldResources(
+                actorId = "p1",
+                chosen = mapOf(CatanResource.ORE to 2),
+            ),
+        )
+        assertTrue(overdraft.isFailure)
+
+        // Picking 1 Ore + 1 Lumber succeeds and grants both resources cleanly
+        val valid = CatanEngine.applyAction(
+            state,
+            CatanAction.ClaimGoldResources(
+                actorId = "p1",
+                chosen = mapOf(CatanResource.ORE to 1, CatanResource.LUMBER to 1),
+            ),
+        ).getOrThrow()
+        assertEquals(CatanPhase.MAIN_TURN, valid.phase)
+        assertEquals(1, valid.playerById("p1")!!.resourceCount(CatanResource.ORE))
+        assertEquals(1, valid.playerById("p1")!!.resourceCount(CatanResource.LUMBER))
     }
 }

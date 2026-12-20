@@ -216,12 +216,15 @@ class FirestoreWalkieTransport(
                                 ?: continue
                             val frames = decodeFrameBatch(rawBytes)
                             for (frame in frames) {
+                                // Enforce sender identity matches Firestore-authenticated senderUid
+                                if (frame.senderPlayerId != senderUid) continue
                                 onIncomingFrame(frame)
                             }
                         }
                         "SIGNAL" -> {
                             val signal = decodeSignalJson(payload) ?: continue
-                            if (signal.fromPlayerId !in blocked) {
+                            // Enforce signal identity matches Firestore-authenticated senderUid
+                            if (signal.fromPlayerId == senderUid && signal.fromPlayerId !in blocked) {
                                 onIncomingSignal(signal)
                             }
                         }

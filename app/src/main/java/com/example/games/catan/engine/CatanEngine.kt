@@ -821,10 +821,20 @@ object CatanEngine {
         val player = state.playerById(action.actorId)
             ?: return Result.failure(IllegalArgumentException("Unknown player."))
         val chosen = action.chosen.filterValues { it > 0 }
-        if (chosen.values.sum() != owed) {
-            return Result.failure(IllegalArgumentException("Must choose exactly $owed resource(s)."))
+        val totalBankAvailable = CatanResource.entries.sumOf { bankRemaining(state, it) }
+        val effectiveOwed = owed.coerceAtMost(totalBankAvailable)
+        if (chosen.values.sum() != effectiveOwed) {
+            return Result.failure(IllegalArgumentException("Must choose exactly $effectiveOwed resource(s)."))
         }
-        val granted = chosen.mapValues { (res, amt) -> amt.coerceAtMost(bankRemaining(state, res)) }
+        for ((res, amt) in chosen) {
+            val available = bankRemaining(state, res)
+            if (amt > available) {
+                return Result.failure(
+                    IllegalArgumentException("Bank only has $available ${res.name} remaining."),
+                )
+            }
+        }
+        val granted = chosen
         val updatedPlayer = addResources(player, granted, countHarvest = true)
         val remaining = state.pendingGoldPicks - action.actorId
         val nextPhase = if (remaining.isEmpty()) CatanPhase.MAIN_TURN else CatanPhase.GOLD_HARVEST_CHOICE

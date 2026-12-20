@@ -10,31 +10,26 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Release tag to create and publish (e.g. v1.0.0)"
+        description: "Release tag to create and publish (e.g. v1.8.0)"
         required: true
-        default: "v1.0.0"
-      allow_ephemeral_key:
-        description: "Allow a one-off ephemeral key if RELEASE_KEYSTORE_BASE64 secret is not configured (breaks in-place updates)"
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: write
 
 concurrency:
   group: release-guildhall-${{ github.event.release.tag_name || github.event.inputs.tag_name || github.ref_name }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   release:
     name: Test, Build Signed Binaries & Publish Release
+    if: github.event_name != 'release' || github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 35
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
@@ -52,6 +47,18 @@ jobs:
               echo "tag_name input cannot be empty" >&2
               exit 1
             fi
+          elif [ "$EVENT_NAME" = "release" ]; then
+            TAG="$RELEASE_TAG_NAME"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid release tag '${TAG}'. Use full semantic versioning vMAJOR.MINOR.PATCH (e.g. v1.8.0 or v1.8.0-rc1) so versionCodes never collide." >&2
+            exit 1
+          fi
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             REMOTE_TAG="$(git ls-remote --tags origin "refs/tags/${TAG}")"
             if [ -z "$REMOTE_TAG" ]; then
               git config user.name "github-actions[bot]"
@@ -61,10 +68,6 @@ jobs:
               fi
               git push origin "refs/tags/${TAG}"
             fi
-          elif [ "$EVENT_NAME" = "release" ]; then
-            TAG="$RELEASE_TAG_NAME"
-          else
-            TAG="${GITHUB_REF_NAME}"
           fi
 
           # Derive versionName (e.g. v1.2.3 -> 1.2.3) and strictly monotonic versionCode.
@@ -118,7 +121,7 @@ jobs:
           echo "Resolved release tag=${TAG}, versionName=${CLEAN_VER}, versionCode=${VERSION_CODE}"
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: "21"
@@ -171,12 +174,12 @@ jobs:
           fi
 
       - name: Set up Gradle 9.3.1
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: "9.3.1"
 
       - name: Cache Robolectric Android SDK jars
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.m2/repository/org/robolectric
           key: ${{ runner.os }}-robolectric-4.16.1-api36
@@ -190,8 +193,6 @@ jobs:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          EVENT_NAME: ${{ github.event_name }}
-          ALLOW_EPHEMERAL_KEY: ${{ github.event.inputs.allow_ephemeral_key }}
           WORKSPACE_DIR: ${{ github.workspace }}
         run: |
           rm -f debug.keystore my-upload-key.jks
@@ -238,35 +239,8 @@ jobs:
             echo "::add-mask::${EFFECTIVE_KEY_PASS}"
             echo "STORE_PASSWORD=$EFFECTIVE_STORE_PASS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$EFFECTIVE_KEY_PASS" >> "$GITHUB_ENV"
-          elif [ -f debug.keystore.base64 ] && [ -s debug.keystore ]; then
-            # Deterministic fallback using committed debug.keystore.base64 re-aliased as 'upload'.
-            cp debug.keystore my-upload-key.jks
-            keytool -changealias \
-              -keystore my-upload-key.jks \
-              -storepass android \
-              -keypass android \
-              -alias androiddebugkey \
-              -destalias upload
-            EFFECTIVE_STORE_PASS="android"
-            echo "signing_mode=consistent_repo_key" >> "$GITHUB_OUTPUT"
-            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
-            echo "::warning::Signing release with committed debug.keystore.base64 fallback. Set RELEASE_KEYSTORE_BASE64 secret to lock a permanent upload key across repo pushes."
-          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$ALLOW_EPHEMERAL_KEY" = "true" ]; then
-            cp debug.keystore my-upload-key.jks
-            keytool -changealias \
-              -keystore my-upload-key.jks \
-              -storepass android \
-              -keypass android \
-              -alias androiddebugkey \
-              -destalias upload
-            EFFECTIVE_STORE_PASS="android"
-            echo "signing_mode=ephemeral_override" >> "$GITHUB_OUTPUT"
-            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
-            echo "::warning::Using ephemeral signing key per allow_ephemeral_key=true. This APK will NOT update in-place over previous releases."
           else
-            echo "::error::No persistent signing keystore found! Add a RELEASE_KEYSTORE_BASE64 secret in GitHub Repo Settings -> Secrets -> Actions (with STORE_PASSWORD & KEY_PASSWORD) so every GitHub Release APK updates cleanly in place without uninstalling." >&2
+            echo "::error::RELEASE_KEYSTORE_BASE64 secret is required for production releases! Configure a dedicated upload keystore in GitHub Repo Settings -> Secrets -> Actions (with STORE_PASSWORD & KEY_PASSWORD) so every GitHub Release APK updates cleanly in place." >&2
             exit 1
           fi
 
@@ -354,14 +328,14 @@ jobs:
           ls -lh release-dist
 
       - name: Upload release binaries as workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: guildhall-release-${{ steps.meta.outputs.tag }}
           path: release-dist/*
           retention-days: 90
 
       - name: Publish GitHub Release with ready-to-install APK
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: GuildHall ${{ steps.meta.outputs.tag }}

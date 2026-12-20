@@ -608,7 +608,7 @@ fun CatanDiscardSevenDialog(
                                         ) {
                                             Icon(
                                                 Icons.Default.Remove,
-                                                contentDescription = "Less",
+                                                contentDescription = if (isPersian) "کاهش" else "Less",
                                                 tint = if (cur > 0) CatanPalette.WarmIvory else CatanPalette.WarmSubtext.copy(alpha = 0.3f),
                                             )
                                         }
@@ -629,7 +629,7 @@ fun CatanDiscardSevenDialog(
                                         ) {
                                             Icon(
                                                 Icons.Default.Add,
-                                                contentDescription = "More",
+                                                contentDescription = if (isPersian) "افزایش" else "More",
                                                 tint = if (cur < have && chosenTotal < required) CatanPalette.WarmIvory else CatanPalette.WarmSubtext.copy(alpha = 0.3f),
                                             )
                                         }
@@ -1045,6 +1045,8 @@ private fun CatanGildedModalCard(
                         fontWeight = FontWeight.ExtraBold,
                         color = CatanPalette.CompassGold,
                     )
+                    val isRtlLocale = androidx.compose.ui.platform.LocalLayoutDirection.current ==
+                        androidx.compose.ui.unit.LayoutDirection.Rtl
                     IconButton(
                         onClick = {
                             haptics.cardTap()
@@ -1053,7 +1055,7 @@ private fun CatanGildedModalCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close",
+                            contentDescription = if (isRtlLocale) "بستن" else "Close",
                             tint = CatanPalette.WarmIvory,
                         )
                     }

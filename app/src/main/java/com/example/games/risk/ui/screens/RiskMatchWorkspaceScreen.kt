@@ -210,7 +210,19 @@ fun RiskMatchWorkspaceScreen(
         return
     }
 
-    val currentOnlineUid = remember { runCatching { Firebase.auth.currentUser?.uid }.getOrNull() }
+    var currentOnlineUid by remember {
+        mutableStateOf(runCatching { Firebase.auth.currentUser?.uid }.getOrNull())
+    }
+    DisposableEffect(Unit) {
+        val auth = runCatching { Firebase.auth }.getOrNull()
+        val listener = com.google.firebase.auth.FirebaseAuth.AuthStateListener { firebaseAuth ->
+            currentOnlineUid = firebaseAuth.currentUser?.uid
+        }
+        runCatching { auth?.addAuthStateListener(listener) }
+        onDispose {
+            runCatching { auth?.removeAuthStateListener(listener) }
+        }
+    }
     val isOnlineMatch = state.modeEnum() == GameMode.ONLINE && uiState.activeOnlineRoomCode != null
     val activePlayer = state.activePlayer()
     val viewingPlayer = state.playerById(uiState.viewingPlayerId) ?: activePlayer

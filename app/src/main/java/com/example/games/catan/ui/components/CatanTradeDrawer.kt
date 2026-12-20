@@ -174,7 +174,7 @@ fun CatanTradeDrawer(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
-                            contentDescription = "Close Trade",
+                            contentDescription = if (isPersian) "بستن معامله" else "Close Trade",
                             tint = CatanPalette.WarmIvory,
                         )
                     }
@@ -762,7 +762,7 @@ private fun CatanResourceStepperRow(
                 ) {
                     Icon(
                         Icons.Default.Remove,
-                        contentDescription = "Decrease",
+                        contentDescription = if (isPersian) "کاهش" else "Decrease",
                         tint = if (canDecrement) CatanPalette.WarmIvory else CatanPalette.WarmSubtext.copy(alpha = 0.3f),
                     )
                 }
@@ -780,7 +780,7 @@ private fun CatanResourceStepperRow(
                 ) {
                     Icon(
                         Icons.Default.Add,
-                        contentDescription = "Increase",
+                        contentDescription = if (isPersian) "افزایش" else "Increase",
                         tint = if (canIncrement) CatanPalette.WarmIvory else CatanPalette.WarmSubtext.copy(alpha = 0.3f),
                     )
                 }
