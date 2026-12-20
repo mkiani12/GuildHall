@@ -1,6 +1,7 @@
 package com.example.games.deadofwinter.ui.components
 
 import android.animation.ValueAnimator
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -91,6 +92,14 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.sin
 
+/** API 26+ system animator setting with a safe fallback for Android 7.x (minSdk 24). */
+internal fun areDowAnimatorsEnabled(): Boolean =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        ValueAnimator.areAnimatorsEnabled()
+    } else {
+        true
+    }
+
 private data class SnowFlakeSeed(
     val xFraction: Float,
     val yOffset: Float,
@@ -122,7 +131,7 @@ fun DowWinterAtmosphereCanvas(
     morale: Int,
     modifier: Modifier = Modifier,
 ) {
-    val systemAnimators = remember { ValueAnimator.areAnimatorsEnabled() }
+    val systemAnimators = remember { areDowAnimatorsEnabled() }
     val animate = animationsEnabled && systemAnimators
 
     val snowPhase = if (animate) {
@@ -237,7 +246,7 @@ fun DowMoraleSlideTrack(
     modifier: Modifier = Modifier,
 ) {
     val clamped = morale.coerceIn(0, 10)
-    val systemAnimators = remember { ValueAnimator.areAnimatorsEnabled() }
+    val systemAnimators = remember { areDowAnimatorsEnabled() }
     val animate = animationsEnabled && systemAnimators
 
     var prevMorale by remember { mutableIntStateOf(clamped) }
@@ -412,7 +421,7 @@ fun DowAnimatedGateSockets(
     modifier: Modifier = Modifier,
     slotSize: Dp = 17.dp,
 ) {
-    val systemAnimators = remember { ValueAnimator.areAnimatorsEnabled() }
+    val systemAnimators = remember { areDowAnimatorsEnabled() }
     val animate = animationsEnabled && systemAnimators
 
     var prevZombies by remember { mutableIntStateOf(zombies) }
@@ -573,7 +582,7 @@ fun DowAnimatedNoiseRadar(
     animationsEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val systemAnimators = remember { ValueAnimator.areAnimatorsEnabled() }
+    val systemAnimators = remember { areDowAnimatorsEnabled() }
     val animate = animationsEnabled && systemAnimators
 
     var prevNoise by remember { mutableIntStateOf(noise) }
@@ -664,7 +673,7 @@ fun DowAnimatedDeckStack(
     animationsEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val systemAnimators = remember { ValueAnimator.areAnimatorsEnabled() }
+    val systemAnimators = remember { areDowAnimatorsEnabled() }
     val animate = animationsEnabled && systemAnimators
 
     var prevCount by remember { mutableIntStateOf(deckCount) }
@@ -743,7 +752,7 @@ fun DowAnimatedBoardStandee(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val systemAnimators = remember { ValueAnimator.areAnimatorsEnabled() }
+    val systemAnimators = remember { areDowAnimatorsEnabled() }
     val animate = animationsEnabled && systemAnimators
 
     val standeeColor = DeadOfWinterPalette.standeeColor(playerColorIndex)
@@ -911,7 +920,7 @@ fun DowAnimatedActionDie(
     dieSize: Dp = 44.dp,
     onClick: (() -> Unit)? = null,
 ) {
-    val systemAnimators = remember { ValueAnimator.areAnimatorsEnabled() }
+    val systemAnimators = remember { areDowAnimatorsEnabled() }
     val animate = animationsEnabled && systemAnimators
 
     val tumbleRotation = remember(dieKey) { Animatable(if (animate && !spent) -165f else 0f) }
@@ -1039,7 +1048,7 @@ fun DowBoardInstrumentChip(
     testTagName: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
-    val systemAnimators = remember { ValueAnimator.areAnimatorsEnabled() }
+    val systemAnimators = remember { areDowAnimatorsEnabled() }
     val animate = animationsEnabled && systemAnimators
 
     var prevCount by remember { mutableIntStateOf(count) }
@@ -1166,7 +1175,7 @@ fun DowAnimatedCrisisSeal(
     animationsEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val systemAnimators = remember { ValueAnimator.areAnimatorsEnabled() }
+    val systemAnimators = remember { areDowAnimatorsEnabled() }
     val animate = animationsEnabled && systemAnimators
 
     var prevCount by remember { mutableIntStateOf(contributedCount) }
@@ -1240,7 +1249,7 @@ fun dowBoardSpotlightAlpha(
     highlighted: Boolean,
     animationsEnabled: Boolean,
 ): Float {
-    val systemAnimators = remember { ValueAnimator.areAnimatorsEnabled() }
+    val systemAnimators = remember { areDowAnimatorsEnabled() }
     if (!highlighted) return 0f
     if (!animationsEnabled || !systemAnimators) return 0.9f
     val inf = rememberInfiniteTransition(label = "dow_tile_spotlight")

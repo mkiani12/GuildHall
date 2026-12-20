@@ -1,6 +1,5 @@
 package com.example.games.deadofwinter.ui.components
 
-import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
@@ -85,7 +84,7 @@ fun DowActionFocusPulse(
 ) {
     val isDark = LocalIsDarkTheme.current
     val pulseScale = remember { Animatable(0.96f) }
-    val animationsEnabled = remember { ValueAnimator.areAnimatorsEnabled() }
+    val animationsEnabled = remember { areDowAnimatorsEnabled() }
     val ringPulse = if (animationsEnabled) {
         val ringTransition = rememberInfiniteTransition(label = "dow_action_focus_ring")
         ringTransition.animateFloat(

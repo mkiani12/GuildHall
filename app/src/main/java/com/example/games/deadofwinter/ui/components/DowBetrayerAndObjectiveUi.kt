@@ -347,72 +347,72 @@ fun DowHiddenObjectiveFlipCard(
                                 val ratio = if (evaluation.target > 0) {
                                     (evaluation.progress.toFloat() / evaluation.target.toFloat()).coerceIn(0f, 1f)
                                 } else 0f
-                                    LinearProgressIndicator(
-                                        progress = { ratio },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(7.dp)
-                                            .clip(RoundedCornerShape(999.dp)),
-                                        color = if (evaluation.complete) ImperialJade else headerBg,
-                                        trackColor = DeadOfWinterPalette.SnowdriftPaper,
+                                LinearProgressIndicator(
+                                    progress = { ratio },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(7.dp)
+                                        .clip(RoundedCornerShape(999.dp)),
+                                    color = if (evaluation.complete) ImperialJade else headerBg,
+                                    trackColor = DeadOfWinterPalette.SnowdriftPaper,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = "${strings.progress}: ${strings.ratio(evaluation.progress, evaluation.target)}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = headerBg,
                                     )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text(
-                                            text = "${strings.progress}: ${strings.ratio(evaluation.progress, evaluation.target)}",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = headerBg,
-                                        )
-                                        Text(
-                                            text = if (evaluation.complete) {
-                                                strings.t("CONDITION MET", "شرط محقق شد")
-                                            } else {
-                                                strings.t("IN PROGRESS", "در جریان")
-                                            },
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = if (evaluation.complete) ImperialJade else DeadOfWinterPalette.WeatheredInkMuted,
-                                        )
-                                    }
+                                    Text(
+                                        text = if (evaluation.complete) {
+                                            strings.t("CONDITION MET", "شرط محقق شد")
+                                        } else {
+                                            strings.t("IN PROGRESS", "در جریان")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = if (evaluation.complete) ImperialJade else DeadOfWinterPalette.WeatheredInkMuted,
+                                    )
+                                }
 
-                                    // Dual-condition checklist matching physical board game rules
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        if (objective.isBetrayal) {
-                                            ObjectiveCheckBadge(
-                                                label = strings.t("Morale = 0", "روحیه = ۰"),
-                                                met = state.colony.morale <= 0,
-                                                accent = DeadOfWinterPalette.BetrayerCrimson,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            ObjectiveCheckBadge(
-                                                label = strings.t("Sabotage Goal", "هدف خرابکاری"),
-                                                met = evaluation.progress >= evaluation.target &&
-                                                    (objective.id != "betray_colony_fails" || viewer.livingSurvivors().size >= 2),
-                                                accent = DeadOfWinterPalette.BetrayerCrimson,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                        } else if (objective.requiresMainObjective) {
-                                            ObjectiveCheckBadge(
-                                                label = strings.t("Main Objective", "هدف اصلی"),
-                                                met = evaluation.mainObjectiveComplete,
-                                                accent = ImperialJade,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            ObjectiveCheckBadge(
-                                                label = strings.t("Personal Goal", "هدف شخصی"),
-                                                met = evaluation.complete || (evaluation.progress >= evaluation.target),
-                                                accent = DeadOfWinterPalette.SurvivorHeaderSlate,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                        }
+                                // Dual-condition checklist matching physical board game rules
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (objective.isBetrayal) {
+                                        ObjectiveCheckBadge(
+                                            label = strings.t("Morale = 0", "روحیه = ۰"),
+                                            met = state.colony.morale <= 0,
+                                            accent = DeadOfWinterPalette.BetrayerCrimson,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        ObjectiveCheckBadge(
+                                            label = strings.t("Sabotage Goal", "هدف خرابکاری"),
+                                            met = evaluation.progress >= evaluation.target &&
+                                                (objective.id != "betray_colony_fails" || viewer.livingSurvivors().size >= 2),
+                                            accent = DeadOfWinterPalette.BetrayerCrimson,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    } else if (objective.requiresMainObjective) {
+                                        ObjectiveCheckBadge(
+                                            label = strings.t("Main Objective", "هدف اصلی"),
+                                            met = evaluation.mainObjectiveComplete,
+                                            accent = ImperialJade,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        ObjectiveCheckBadge(
+                                            label = strings.t("Personal Goal", "هدف شخصی"),
+                                            met = evaluation.complete || (evaluation.progress >= evaluation.target),
+                                            accent = DeadOfWinterPalette.SurvivorHeaderSlate,
+                                            modifier = Modifier.weight(1f),
+                                        )
                                     }
                                 }
                             }
                         }
+                    }
 
                     // EXCLUSIVE TO BETRAYER: Direct entry into Secret Sabotage Panel
                     if (canAccessBetrayer) {
