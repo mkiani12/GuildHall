@@ -602,9 +602,11 @@ class ContributingGuideComplianceTest {
         val crossGameImportRegex = Regex("""^import\s+com\.example\.games\.([a-z0-9_]+)\.""", RegexOption.MULTILINE)
         val duplicateFindActivityRegex = Regex("""fun\s+Context\.find\w*Activity\s*\(""")
         val rawOrientationRegex = Regex("""requestedOrientation\s*=""")
+        val rawDialogCallRegex = Regex("""(^|[^A-Za-z0-9_])Dialog\s*\(""")
 
         val hexViolations = mutableListOf<String>()
         val alertDialogViolations = mutableListOf<String>()
+        val dialogWidthViolations = mutableListOf<String>()
         val crossGameImportViolations = mutableListOf<String>()
         val findActivityViolations = mutableListOf<String>()
         val orientationViolations = mutableListOf<String>()
@@ -645,6 +647,21 @@ class ContributingGuideComplianceTest {
                     if (rawOrientationRegex.containsMatchIn(src)) {
                         orientationViolations.add(rel)
                     }
+
+                    val lines = src.lines()
+                    lines.forEachIndexed { idx, line ->
+                        val trimmed = line.trimStart()
+                        if (!trimmed.startsWith("//") &&
+                            !trimmed.startsWith("*") &&
+                            !trimmed.startsWith("/*") &&
+                            rawDialogCallRegex.containsMatchIn(line)
+                        ) {
+                            val window = lines.subList(idx, (idx + 8).coerceAtMost(lines.size)).joinToString("\n")
+                            if (!window.contains("usePlatformDefaultWidth = false")) {
+                                dialogWidthViolations.add("$rel:${idx + 1}")
+                            }
+                        }
+                    }
                 }
             }
 
@@ -655,6 +672,10 @@ class ContributingGuideComplianceTest {
         assertTrue(
             "Raw AlertDialog( found inside games/ (use GuildEdgeToEdgeDialog): $alertDialogViolations",
             alertDialogViolations.isEmpty(),
+        )
+        assertTrue(
+            "Raw Dialog( inside games/ missing DialogProperties(usePlatformDefaultWidth = false): $dialogWidthViolations",
+            dialogWidthViolations.isEmpty(),
         )
         assertTrue(
             "Cross-game imports found (promote shared code to core/): $crossGameImportViolations",

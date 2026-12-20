@@ -147,9 +147,14 @@ jobs:
         run: |
           rm -f debug.keystore my-upload-key.jks
 
-          # Keep CI APKs in the 100,000+ band (below the 1,000,000+ tagged release band in release.yml)
+          # Keep CI APKs in the 200,000..999,999 band (strictly above legacy 100k release codes like
+          # v1.6.0/v1.7.0 and strictly below the 1,000,000+ tagged release band in release.yml)
           # so tagged releases never collide with CI builds and always upgrade cleanly over CI APKs.
-          CI_VERSION_CODE=$(( 100000 + GITHUB_RUN_NUMBER ))
+          CI_VERSION_CODE=$(( 200000 + GITHUB_RUN_NUMBER ))
+          if [ "$CI_VERSION_CODE" -ge 1000000 ]; then
+            echo "::error::CI versionCode ${CI_VERSION_CODE} reached the 1,000,000 tagged release band." >&2
+            exit 1
+          fi
           echo "APP_VERSION_CODE=${CI_VERSION_CODE}" >> "$GITHUB_ENV"
           echo "APP_VERSION_NAME=ci-${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
 

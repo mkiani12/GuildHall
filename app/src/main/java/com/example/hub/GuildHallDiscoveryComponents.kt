@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -63,6 +64,7 @@ import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -601,58 +603,82 @@ internal fun GuildHallStreamlinedHeader(
                         )
 
                         val filterActive = filtersExpanded || activeAdvancedFilterCount > 0
-                        Surface(
-                            onClick = onToggleFilters,
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (filterActive) LacquerRed else BurnishedGold.copy(alpha = 0.14f),
-                            border = BorderStroke(
-                                width = 0.9.dp,
-                                color = if (filterActive) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.42f),
-                            ),
+                        val filterLabel = if (strings.isPersian) "فیلترها" else "Filters"
+                        Box(
                             modifier = Modifier
-                                .height(32.dp)
-                                .testTag("guildhall_header_filter_btn"),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Tune,
-                                    contentDescription = if (strings.isPersian) "فیلترها" else "Filters",
-                                    tint = if (filterActive) IvoryCardSurface else BurnishedGoldBright,
-                                    modifier = Modifier.size(15.dp),
+                                .minimumInteractiveComponentSize()
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(
+                                    role = androidx.compose.ui.semantics.Role.Button,
+                                    onClickLabel = filterLabel,
+                                    onClick = onToggleFilters,
                                 )
-                                if (activeAdvancedFilterCount > 0) {
-                                    Text(
-                                        text = strings.digits(activeAdvancedFilterCount),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 10.sp,
-                                        ),
-                                        color = IvoryCardSurface,
+                                .testTag("guildhall_header_filter_btn"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (filterActive) LacquerRed else BurnishedGold.copy(alpha = 0.14f),
+                                border = BorderStroke(
+                                    width = 0.9.dp,
+                                    color = if (filterActive) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.42f),
+                                ),
+                                modifier = Modifier.height(32.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Tune,
+                                        contentDescription = filterLabel,
+                                        tint = if (filterActive) IvoryCardSurface else BurnishedGoldBright,
+                                        modifier = Modifier.size(15.dp),
                                     )
+                                    if (activeAdvancedFilterCount > 0) {
+                                        Text(
+                                            text = strings.digits(activeAdvancedFilterCount),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 10.sp,
+                                            ),
+                                            color = IvoryCardSurface,
+                                        )
+                                    }
                                 }
                             }
                         }
 
-                        Surface(
-                            onClick = onSurpriseMe,
-                            shape = RoundedCornerShape(10.dp),
-                            color = BurnishedGold.copy(alpha = 0.22f),
-                            border = BorderStroke(0.9.dp, BurnishedGoldBright.copy(alpha = 0.68f)),
+                        val surpriseLabel = if (strings.isPersian) "پیشنهاد تصادفی بازی" else "Pick a random game"
+                        Box(
                             modifier = Modifier
-                                .size(32.dp)
-                                .testTag("guildhall_surprise_me_btn"),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Casino,
-                                    contentDescription = if (strings.isPersian) "پیشنهاد تصادفی بازی" else "Pick a random game",
-                                    tint = BurnishedGoldBright,
-                                    modifier = Modifier.size(16.dp),
+                                .minimumInteractiveComponentSize()
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(
+                                    role = androidx.compose.ui.semantics.Role.Button,
+                                    onClickLabel = surpriseLabel,
+                                    onClick = onSurpriseMe,
                                 )
+                                .testTag("guildhall_surprise_me_btn"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = BurnishedGold.copy(alpha = 0.22f),
+                                border = BorderStroke(0.9.dp, BurnishedGoldBright.copy(alpha = 0.68f)),
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Casino,
+                                        contentDescription = surpriseLabel,
+                                        tint = BurnishedGoldBright,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -1273,18 +1299,30 @@ private fun ViewModeSegmentButton(
 
     Box(
         modifier = modifier
-            .size(32.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(bgColor)
-            .clickable(onClick = onClick),
+            .minimumInteractiveComponentSize()
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(
+                role = androidx.compose.ui.semantics.Role.Tab,
+                onClickLabel = contentDescription,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = iconTint,
-            modifier = Modifier.size(17.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(bgColor),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = iconTint,
+                modifier = Modifier.size(17.dp),
+            )
+        }
     }
 }
 

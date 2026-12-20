@@ -212,15 +212,16 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             ?: throw IllegalStateException("Please sign in with Google to use Live Online multiplayer.")
     }
 
-    fun generateRoomCode(): String {
-        val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-        val rng = java.security.SecureRandom()
-        return buildString(6) {
-            repeat(6) { append(alphabet[rng.nextInt(alphabet.length)]) }
-        }
-    }
+    fun generateRoomCode(): String = generateSecureRoomCode()
 
     companion object {
+        private val ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        private val roomCodeRandom = java.security.SecureRandom()
+
+        fun generateSecureRoomCode(): String = buildString(6) {
+            repeat(6) { append(ROOM_CODE_ALPHABET[roomCodeRandom.nextInt(ROOM_CODE_ALPHABET.length)]) }
+        }
+
         fun deduplicateLobbyRoster(roster: List<LobbySeat>): List<LobbySeat> =
             PlayerNameUtils.deduplicateNames(
                 items = roster,

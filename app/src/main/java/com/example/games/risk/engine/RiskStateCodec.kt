@@ -114,6 +114,15 @@ object RiskStateCodec {
         )
     }
 
+    fun sanitizeNetworkAction(
+        action: RiskAction,
+        boundSenderId: String = action.senderId,
+    ): RiskAction = action.copy(
+        senderId = boundSenderId,
+        manualAttackerDice = emptyList(),
+        manualDefenderDice = emptyList(),
+    )
+
     fun encodeStateToFirestoreMap(
         state: RiskGameState,
         viewerPlayerId: String? = null,

@@ -1342,11 +1342,7 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
             }
             val rawJson = envelope.rawPayload["actionJson"] as? String
             val decoded = rawJson?.let { CatanStateCodec.decodeAction(it) }
-            val sanitized = if (decoded is CatanAction.RollDice) {
-                decoded.copy(forcedDieA = null, forcedDieB = null)
-            } else {
-                decoded
-            }
+            val sanitized = decoded?.let(CatanStateCodec::sanitizeNetworkAction)
             if (sanitized != null && sanitized.actorId == envelope.senderUid && latest.players.any { it.id == envelope.senderUid }) {
                 CatanEngine.applyAction(latest, sanitized).onSuccess { reduced ->
                     if (reduced != latest) {
@@ -1559,11 +1555,7 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
                         if (nearbyState.value.role != NearbyRole.HOST) return@collect
                         val decoded = packet.actionJson?.let { CatanStateCodec.decodeAction(it) } ?: return@collect
                         val senderId = nearbyEndpointToPlayerId[endpointId] ?: return@collect
-                        val sanitized = if (decoded is CatanAction.RollDice) {
-                            decoded.copy(forcedDieA = null, forcedDieB = null)
-                        } else {
-                            decoded
-                        }
+                        val sanitized = CatanStateCodec.sanitizeNetworkAction(decoded)
                         if (senderId == sanitized.actorId) {
                             applyAuthoritativeAction(sanitized)
                         }

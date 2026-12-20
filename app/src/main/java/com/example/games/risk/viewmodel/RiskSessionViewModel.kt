@@ -1160,11 +1160,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                         val boundSenderId = nearbyEndpointToPlayerId[endpointId] ?: return@collect
                         val actionJson = packet.riskActionJson ?: return@collect
                         val decodedAction = RiskStateCodec.actionFromJson(actionJson) ?: return@collect
-                        val action = decodedAction.copy(
-                            senderId = boundSenderId,
-                            manualAttackerDice = emptyList(),
-                            manualDefenderDice = emptyList(),
-                        )
+                        val action = RiskStateCodec.sanitizeNetworkAction(decodedAction, boundSenderId = boundSenderId)
                         val currentState = _uiState.value.gameState ?: return@collect
                         if (action.actionType == RiskActionTypes.RECLAIM_SEAT) {
                             val reclaimed = RiskEngine.reclaimSeatFromBot(currentState, boundSenderId)
@@ -1535,14 +1531,13 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                         latest = reconnected
                         seatStateChanged = true
                     }
-                    val action = RiskStateCodec.decodeAction(
-                        actionId = env.actionId,
-                        senderUid = env.senderUid,
-                        actionType = actionType,
-                        payload = env.rawPayload,
-                    ).copy(
-                        manualAttackerDice = emptyList(),
-                        manualDefenderDice = emptyList(),
+                    val action = RiskStateCodec.sanitizeNetworkAction(
+                        RiskStateCodec.decodeAction(
+                            actionId = env.actionId,
+                            senderUid = env.senderUid,
+                            actionType = actionType,
+                            payload = env.rawPayload,
+                        ),
                     )
                     val outcome = RiskEngine.applyAction(latest, action)
                     if (outcome.accepted) {

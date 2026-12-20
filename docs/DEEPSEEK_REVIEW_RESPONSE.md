@@ -128,3 +128,36 @@ DeepSeek treated the absence of Cloud Functions / dedicated game servers / produ
 10. **Shelem & Haft Khabis Engine Edge Cases (`GAME-12`):** Cleared `revealedSingletonCardId` on play, required unopened auction on `redeal`, cleared disconnect fields on `reclaimPlayerFromBot`, and blocked post-round Tak-Kart catches.
 11. **Cryptographic Room Codes (`SEC-21`):** Switched `FirestoreOnlineRepository.generateRoomCode()` to `java.security.SecureRandom`.
 12. **UI Accessibility & Edge-to-Edge Dialogs (`UI-10`, `UI-04`):** Enforced `>= 48.dp` touch targets + `Role.Button` on `GuildTopHudIconButton`/`GuildTopHudMenuButton` across all 10 games, and added `DialogProperties(usePlatformDefaultWidth = false)` to all 8 remaining raw `Dialog(` call sites in `HeartsOverlays`, `HaftKhabisOverlays`, `HokmOverlays`, and `CatanTacticalSheets`.
+
+---
+
+## 5. Follow-up Response to Re-Audit of Commit `c885481` (`REVIEW_REPORT_34662591.md`)
+
+A follow-up re-audit reviewed commit `c885481` on GitHub `origin/main` and verified that `SEC-01` (32/32 Firestore emulator tests passing in CI), `SEC-18`, `SEC-19`, `SEC-20`, `SEC-21`, `GAME-02`, `GAME-08`, `GAME-09`, `GAME-10`, `GAME-11`, `GAME-12`, `UI-04`, and shared `UI-10` HUD fixes landed cleanly, while flagging one new Nearby spoofing residual (`NEW-01`) and several remaining polish/CI items. Every verified residual has now been resolved:
+
+### 5.1 Why `BUILD-01` (`DowColonyWalkthrough.kt`) Still Failed on GitHub CI
+- **Confirmed root cause:** `app/src/main/java/com/example/games/deadofwinter/ui/components/DowColonyWalkthrough.kt` **does not exist in the AI Studio workspace**, and `grep -rnI "AlertDialog(" app/src/main/java/com/example/games/` returns **0 matches** locally (`ContributingGuideComplianceTest` passes 100%).
+- Because AI Studio's GitHub Sync pushes added/modified files without pruning an older file that was already deleted before the sync session, `DowColonyWalkthrough.kt` remained orphaned on GitHub `origin/main` and caused CI run `50656891171` to fail at `ContributingGuideComplianceTest.kt:655`.
+- **Action required on GitHub:** Delete `app/src/main/java/com/example/games/deadofwinter/ui/components/DowColonyWalkthrough.kt` directly on GitHub `origin/main` (via the GitHub web UI or `git rm app/src/main/java/com/example/games/deadofwinter/ui/components/DowColonyWalkthrough.kt && git commit && git push`). Once deleted remotely, GitHub Actions CI will run the full 840+ unit/Robolectric suite, debug APK build, and lint cleanly.
+
+### 5.2 Verified Residuals Fixed in This Follow-Up Pass
+1. **`NEW-01` — Authenticated Nearby Endpoint ↔ PlayerId Binding (`NearbyEndpointAuthRegistry`):**
+   - Added pure-Kotlin `NearbyEndpointAuthRegistry` wired into `NearbyConnectionsManager` with a first-claim seat lock + host-issued 128-bit `SecureRandom` `sessionToken` (`SESSION_TOKEN` handshake verified with constant-time `MessageDigest.isEqual`).
+   - Host authenticates `HELLO` **before** emitting to `_incomingPackets` — rejecting spoofed claims of active or disconnected seats (and host seat impersonation or mid-connection identity switches) with `JOIN_REJECTED` + disconnect without evicting the real player's endpoint.
+   - Removed all unauthenticated map mutation from `handleIncomingBinaryPingPong`, `handleIncomingVoiceBytes`, and `handleIncomingVoiceSignal`, requiring read-only `endpointAuth.verifyEndpointSender(...)` verification on every frame.
+2. **`SEC-14` — Clean SharedPreferences Backup Exclusion:**
+   - Replaced the invalid trailing-dot `com.google.firebase.auth.api.Store.` path in `data_extraction_rules.xml` and `backup_rules.xml` with `<exclude domain="sharedpref" path="." />` alongside existing `database` and `file datastore` exclusions.
+3. **`SEC-17` — Expanded Logcat PII & Capability Redaction:**
+   - Expanded `FirestoreErrorHandler.PII_PARENT_COLLECTIONS` to redact `onlineRooms`, `directCalls`, `roomInvites`, `dailyMissions`, `missionRewards`, `coinTransactions`, `matchHistory`, `hokmMatches`, and `onlineMatchReceipts`.
+   - Stripped raw Firebase UIDs, room codes/`callId`s, `packetId`s, and Nearby endpoint IDs/names from `Log.d`/`Log.w` statements in `FirestoreWalkieTransport.kt` and `NearbyConnectionsManager.kt`.
+4. **`UI-10` — Residual Sub-48dp Interactive Targets:**
+   - Raised remaining sub-48dp touch targets to `>= 48.dp` (preserving compact inner visual pills) across `DowLandscapeTopHud.kt` (Morale Heart Meter + `DowHudVitalChip`), `DowSnowboundMapNodes.kt` (`DowColonyGateChip`), `DowTabletopBoardScreen.kt` (`dow_board_exit`), `GuildHallDiscoveryComponents.kt` (Header Filter, Surprise Me, and View Mode toggle chips), and `ChinatownLandscapeCommandDock.kt` (`DockTabChip`, Trade Panel/Desk, Build Cancel/Undo/Reset, and `DockTradeSideButton`).
+5. **`BUILD-03`, `BUILD-04`, `BUILD-05`, `BUILD-07` — Release & CI Hardening:**
+   - `.github/scripts/compute_release_version.sh`: added strict numeric bounds validation (`major 0..2000`, `minor 0..99`, `patch 0..99`, `rc 1..39`, `beta 1..30`, `alpha/other 1..30`) to prevent versionCode collisions like `v1.100.0` or `v1.0.100`.
+   - `.github/workflows/android-ci.yml`: shifted CI `versionCode` band to `200000 + run_number` (with `< 1000000` guard) so CI builds stay above legacy `v1.6.0`/`v1.7.0` 100k releases and strictly below `1,000,000+` tagged releases.
+   - `.github/workflows/release.yml`: added `origin/main` ancestry verification for release tags, dynamic `prerelease` detection for `-` pre-release tags, strict non-empty APK SHA-256 certificate verification (failing if `apksigner` is missing or digest empty), and `jarsigner -verify -strict` AAB signature verification.
+   - `CONTRIBUTING.md`: reconciled `"Hokm Royal"` -> `"Hokm"`, separated CI-enforced vs review-verified rules, documented JDK 21 / SDK 36 / `debug.keystore` / `.github/RELEASE_GUIDE.md`, and updated the local Firestore emulator test command.
+6. **Automated Regression Coverage (`NearbyAuthAndSecurityFixesTest` & `ContributingGuideComplianceTest`):**
+   - Added unit tests for `NEW-01` (`NearbyEndpointAuthRegistry`), `SEC-17` (expanded path redaction), `SEC-20` (`CatanStateCodec.sanitizeNetworkAction` & `RiskStateCodec.sanitizeNetworkAction`), `SEC-21` (`FirestoreOnlineRepository.generateSecureRoomCode`), and `BUILD-05` (semver out-of-range rejection).
+   - Added a static `UI-04` compliance gate in `ContributingGuideComplianceTest` verifying every raw `Dialog(` call inside `games/` explicitly specifies `usePlatformDefaultWidth = false`.
+

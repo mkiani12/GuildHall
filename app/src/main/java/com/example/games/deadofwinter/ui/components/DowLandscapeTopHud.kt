@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -191,24 +193,33 @@ fun DowLandscapeTopHud(
                         snapshot.isWarningMorale -> p.NoiseAmber
                         else -> p.MoraleSafeJade
                     }
-                    Surface(
-                        shape = RoundedCornerShape(9.dp),
-                        color = moraleColor.copy(alpha = 0.2f),
-                        border = BorderStroke(1.2.dp, moraleColor.copy(alpha = 0.88f)),
+                    Box(
                         modifier = Modifier
-                            .height(34.dp)
-                            .graphicsLayer {
-                                val s = if (snapshot.isCriticalMorale) dangerScale else 1f
-                                scaleX = s
-                                scaleY = s
-                            }
-                            .clip(RoundedCornerShape(9.dp))
-                            .clickable {
+                            .minimumInteractiveComponentSize()
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(
+                                role = androidx.compose.ui.semantics.Role.Button,
+                                onClickLabel = strings.morale,
+                            ) {
                                 haptics.cardTap()
                                 onOpenCrisisLog()
                             }
                             .testTag("dow_hud_morale_meter"),
+                        contentAlignment = Alignment.Center,
                     ) {
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = moraleColor.copy(alpha = 0.2f),
+                            border = BorderStroke(1.2.dp, moraleColor.copy(alpha = 0.88f)),
+                            modifier = Modifier
+                                .height(34.dp)
+                                .graphicsLayer {
+                                    val s = if (snapshot.isCriticalMorale) dangerScale else 1f
+                                    scaleX = s
+                                    scaleY = s
+                                },
+                        ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -259,6 +270,7 @@ fun DowLandscapeTopHud(
                             }
                         }
                     }
+                }
 
                     // Active Crisis Chip (tap -> Crisis Board Overlay)
                     if (crisis != null) {
@@ -561,50 +573,60 @@ private fun DowHudVitalChip(
     scaleModifier: Modifier = Modifier,
 ) {
     val p = DeadOfWinterPalette
-    Surface(
-        shape = RoundedCornerShape(9.dp),
-        color = if (highlighted) accent.copy(alpha = 0.24f) else p.FrostTableSlate.copy(alpha = 0.92f),
-        border = BorderStroke(if (highlighted) 1.2.dp else 0.9.dp, accent.copy(alpha = if (highlighted) 0.95f else 0.55f)),
-        modifier = scaleModifier
-            .height(34.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .clickable(onClick = onClick)
-            .testTag(testTag),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = accent,
-                modifier = Modifier.size(14.dp),
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(
+                role = androidx.compose.ui.semantics.Role.Button,
+                onClickLabel = label,
+                onClick = onClick,
             )
-            Column(verticalArrangement = Arrangement.Center) {
-                Text(
-                    text = label,
-                    style = TextStyle(
-                        fontSize = 7.5.sp,
-                        lineHeight = 9.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    ),
-                    color = p.GlacierIce,
-                    maxLines = 1,
+            .testTag(testTag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(9.dp),
+            color = if (highlighted) accent.copy(alpha = 0.24f) else p.FrostTableSlate.copy(alpha = 0.92f),
+            border = BorderStroke(if (highlighted) 1.2.dp else 0.9.dp, accent.copy(alpha = if (highlighted) 0.95f else 0.55f)),
+            modifier = scaleModifier.height(34.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = accent,
+                    modifier = Modifier.size(14.dp),
                 )
-                Text(
-                    text = value,
-                    style = TextStyle(
-                        fontSize = 10.5.sp,
-                        lineHeight = 12.sp,
-                        fontWeight = FontWeight.Black,
-                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    ),
-                    color = p.SnowdriftPaper,
-                    maxLines = 1,
-                )
+                Column(verticalArrangement = Arrangement.Center) {
+                    Text(
+                        text = label,
+                        style = TextStyle(
+                            fontSize = 7.5.sp,
+                            lineHeight = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
+                        color = p.GlacierIce,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = value,
+                        style = TextStyle(
+                            fontSize = 10.5.sp,
+                            lineHeight = 12.sp,
+                            fontWeight = FontWeight.Black,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
+                        color = p.SnowdriftPaper,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

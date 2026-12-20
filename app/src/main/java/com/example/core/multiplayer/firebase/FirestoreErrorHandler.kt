@@ -25,6 +25,15 @@ private val PII_PARENT_COLLECTIONS = setOf(
     "blockedUsers",
     "callExceptions",
     "friendships",
+    "onlineRooms",
+    "directCalls",
+    "roomInvites",
+    "dailyMissions",
+    "missionRewards",
+    "coinTransactions",
+    "matchHistory",
+    "hokmMatches",
+    "onlineMatchReceipts",
 )
 
 internal fun redactFirestorePathPii(path: String?, currentUid: String? = null): String? {

@@ -128,6 +128,11 @@ object CatanStateCodec {
         return actionWireAdapter.toJson(wire)
     }
 
+    fun sanitizeNetworkAction(action: CatanAction): CatanAction = when (action) {
+        is CatanAction.RollDice -> action.copy(forcedDieA = null, forcedDieB = null)
+        else -> action
+    }
+
     fun decodeAction(json: String): CatanAction? {
         val w = runCatching { actionWireAdapter.fromJson(json) }.getOrNull() ?: return null
         return when (w.type) {

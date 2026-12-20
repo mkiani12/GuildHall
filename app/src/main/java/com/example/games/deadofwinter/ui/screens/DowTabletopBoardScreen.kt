@@ -278,8 +278,12 @@ fun DowTabletopBoardScreen(
         ) {
             Surface(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clickable(onClick = onExit)
+                    .size(48.dp)
+                    .clickable(
+                        role = androidx.compose.ui.semantics.Role.Button,
+                        onClickLabel = strings.close,
+                        onClick = onExit,
+                    )
                     .testTag("dow_board_exit"),
                 shape = RoundedCornerShape(10.dp),
                 color = p.FrostTableSlate.copy(alpha = 0.92f),

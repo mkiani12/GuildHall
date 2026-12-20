@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,6 +56,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -329,19 +331,26 @@ private fun DowColonyGateChip(
         else -> p.FrostTableSlate.copy(alpha = 0.92f)
     }
 
-    Surface(
+    Box(
         modifier = modifier
-            .height(26.dp)
-            .clip(RoundedCornerShape(7.dp))
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
             .testTag("dow_map_colony_gate_${gate.gateIndex}")
             .semantics {
                 contentDescription = "${strings.doorLabel(gate.gateIndex)}: ${gate.zombies} ${strings.zombies}, ${gate.barricades} ${strings.barricade}"
             },
-        shape = RoundedCornerShape(7.dp),
-        color = bgColor,
-        border = BorderStroke(if (selected || gate.isOverrunRisk) 1.4.dp else 0.9.dp, borderColor),
+        contentAlignment = Alignment.Center,
     ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(26.dp),
+            shape = RoundedCornerShape(7.dp),
+            color = bgColor,
+            border = BorderStroke(if (selected || gate.isOverrunRisk) 1.4.dp else 0.9.dp, borderColor),
+        ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -389,6 +398,7 @@ private fun DowColonyGateChip(
                             .clip(CircleShape)
                             .border(0.8.dp, p.FrostTableBorder, CircleShape),
                     )
+                    }
                 }
             }
         }

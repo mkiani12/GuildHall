@@ -1,0 +1,217 @@
+package com.example.core.multiplayer.nearby
+
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Host-side authenticated endpoint <-> playerId binding registry for Nearby Connections.
+ *
+ * Security invariants enforced:
+ * 1. First-claim seat lock + host-issued 128-bit cryptographic session token:
+ *    - When a guest claims a previously unseen `playerId` in `HELLO`, the host locks that
+ *      `playerId` to a fresh 128-bit [SecureRandom] token and returns it via `SESSION_TOKEN`.
+ *    - Any later `HELLO` claiming an already-known `playerId` (whether active or disconnected)
+ *      MUST present the matching token (verified via constant-time [MessageDigest.isEqual]),
+ *      blocking seat hijacking and unauthorized endpoint eviction.
+ * 2. Host impersonation & identity-switching prevention:
+ *    - No guest endpoint may claim `hostPlayerId`.
+ *    - An already-bound endpoint cannot rebind itself to a different `playerId` via a second `HELLO`.
+ * 3. Non-authoritative transport packets (binary PING/PONG, voice frames, VOICE_SIGNAL) may NEVER
+ *    mutate endpoint <-> playerId mappings; they are validated strictly against the existing binding.
+ */
+class NearbyEndpointAuthRegistry(
+    private val tokenGenerator: () -> String = ::generateSecureSessionToken,
+) {
+    sealed class HelloAuthResult {
+        data class Accepted(
+            val playerId: String,
+            val sessionToken: String,
+            val replacedEndpointId: String?,
+        ) : HelloAuthResult()
+
+        data class Rejected(val reason: String) : HelloAuthResult()
+    }
+
+    data class AuthoritativeRebindResult(
+        val playerId: String,
+        val sessionToken: String,
+        val replacedEndpointId: String?,
+    )
+
+    data class DisconnectResult(
+        val playerId: String?,
+        val wasStaleReplacedEndpoint: Boolean,
+    )
+
+    private val lock = Any()
+    private val endpointToPlayerId = ConcurrentHashMap<String, String>()
+    private val playerIdToEndpoint = ConcurrentHashMap<String, String>()
+    private val issuedTokensByPlayerId = ConcurrentHashMap<String, String>()
+
+    @Volatile
+    private var hostPlayerId: String = ""
+
+    fun reset(hostPlayerId: String = "") {
+        synchronized(lock) {
+            this.hostPlayerId = hostPlayerId.trim()
+            endpointToPlayerId.clear()
+            playerIdToEndpoint.clear()
+            issuedTokensByPlayerId.clear()
+        }
+    }
+
+    fun authenticateHello(
+        endpointId: String,
+        claimedPlayerId: String,
+        presentedToken: String?,
+    ): HelloAuthResult {
+        val cleanEndpoint = endpointId.trim()
+        val cleanPid = claimedPlayerId.trim().take(64)
+        if (cleanEndpoint.isBlank() || cleanPid.isBlank()) {
+            return HelloAuthResult.Rejected("Missing endpoint or player identity.")
+        }
+        synchronized(lock) {
+            if (hostPlayerId.isNotBlank() && cleanPid == hostPlayerId) {
+                return HelloAuthResult.Rejected("Cannot claim host seat identity.")
+            }
+
+            val existingPidForEndpoint = endpointToPlayerId[cleanEndpoint]
+            if (existingPidForEndpoint != null && existingPidForEndpoint != cleanPid) {
+                return HelloAuthResult.Rejected("Endpoint is already bound to another player.")
+            }
+
+            val requiredToken = issuedTokensByPlayerId[cleanPid]
+            if (requiredToken != null) {
+                if (!constantTimeEquals(presentedToken, requiredToken)) {
+                    return HelloAuthResult.Rejected("Seat identity token mismatch.")
+                }
+                val previousEndpoint = playerIdToEndpoint.put(cleanPid, cleanEndpoint)
+                if (previousEndpoint != null && previousEndpoint != cleanEndpoint) {
+                    endpointToPlayerId.remove(previousEndpoint, cleanPid)
+                }
+                endpointToPlayerId[cleanEndpoint] = cleanPid
+                return HelloAuthResult.Accepted(
+                    playerId = cleanPid,
+                    sessionToken = requiredToken,
+                    replacedEndpointId = previousEndpoint?.takeIf { it != cleanEndpoint },
+                )
+            }
+
+            val freshToken = tokenGenerator()
+            issuedTokensByPlayerId[cleanPid] = freshToken
+            playerIdToEndpoint[cleanPid] = cleanEndpoint
+            endpointToPlayerId[cleanEndpoint] = cleanPid
+            return HelloAuthResult.Accepted(
+                playerId = cleanPid,
+                sessionToken = freshToken,
+                replacedEndpointId = null,
+            )
+        }
+    }
+
+    /**
+     * Trusted host-VM rebind used when a game lobby assigns a canonical seat ID to an already
+     * connected endpoint (e.g., matching by online UID or deduplicated seat slot).
+     */
+    fun rebindAuthoritativeSeat(
+        canonicalPlayerId: String,
+        endpointId: String,
+    ): AuthoritativeRebindResult? {
+        val cleanPid = canonicalPlayerId.trim().take(64)
+        val cleanEndpoint = endpointId.trim()
+        if (cleanPid.isBlank() || cleanEndpoint.isBlank()) return null
+
+        synchronized(lock) {
+            val previousPidOnEndpoint = endpointToPlayerId[cleanEndpoint]
+            val previousEndpointForCanonical = playerIdToEndpoint.put(cleanPid, cleanEndpoint)
+            endpointToPlayerId[cleanEndpoint] = cleanPid
+
+            if (previousPidOnEndpoint != null && previousPidOnEndpoint != cleanPid) {
+                playerIdToEndpoint.remove(previousPidOnEndpoint, cleanEndpoint)
+            }
+            if (previousEndpointForCanonical != null && previousEndpointForCanonical != cleanEndpoint) {
+                endpointToPlayerId.remove(previousEndpointForCanonical, cleanPid)
+            }
+
+            val token = issuedTokensByPlayerId[cleanPid]
+                ?: previousPidOnEndpoint?.let { issuedTokensByPlayerId[it] }
+                ?: tokenGenerator()
+            issuedTokensByPlayerId[cleanPid] = token
+            return AuthoritativeRebindResult(
+                playerId = cleanPid,
+                sessionToken = token,
+                replacedEndpointId = previousEndpointForCanonical?.takeIf { it != cleanEndpoint },
+            )
+        }
+    }
+
+    /**
+     * Verifies that [endpointId] has completed authenticated HELLO and, if [claimedPlayerId]
+     * is provided on a voice/ping payload, that it matches the endpoint's bound seat ID.
+     * Never mutates any mapping.
+     */
+    fun verifyEndpointSender(endpointId: String, claimedPlayerId: String?): String? {
+        val boundPid = endpointToPlayerId[endpointId] ?: return null
+        if (!claimedPlayerId.isNullOrBlank() && claimedPlayerId != boundPid) {
+            return null
+        }
+        return boundPid
+    }
+
+    fun playerForEndpoint(endpointId: String): String? = endpointToPlayerId[endpointId]
+
+    fun endpointForPlayer(playerId: String): String? = playerIdToEndpoint[playerId]
+
+    fun onEndpointDisconnected(endpointId: String): DisconnectResult {
+        synchronized(lock) {
+            val removedPid = endpointToPlayerId.remove(endpointId)
+            val wasStaleReplacedEndpoint = removedPid != null && playerIdToEndpoint[removedPid] != endpointId
+            if (removedPid != null && !wasStaleReplacedEndpoint) {
+                playerIdToEndpoint.remove(removedPid, endpointId)
+            }
+            // Deliberately keep issuedTokensByPlayerId[removedPid] intact for the session so only
+            // the authentic returning player holding the host-issued token can reclaim this seat.
+            return DisconnectResult(
+                playerId = removedPid,
+                wasStaleReplacedEndpoint = wasStaleReplacedEndpoint,
+            )
+        }
+    }
+
+    fun removeEndpoint(endpointId: String): String? {
+        synchronized(lock) {
+            val removedPid = endpointToPlayerId.remove(endpointId)
+            if (removedPid != null) {
+                playerIdToEndpoint.remove(removedPid, endpointId)
+            }
+            return removedPid
+        }
+    }
+
+    companion object {
+        private val secureRandom = SecureRandom()
+        private val hexChars = "0123456789abcdef".toCharArray()
+
+        fun generateSecureSessionToken(): String {
+            val bytes = ByteArray(16)
+            secureRandom.nextBytes(bytes)
+            val chars = CharArray(bytes.size * 2)
+            for (i in bytes.indices) {
+                val v = bytes[i].toInt() and 0xFF
+                chars[i * 2] = hexChars[v ushr 4]
+                chars[i * 2 + 1] = hexChars[v and 0x0F]
+            }
+            return String(chars)
+        }
+
+        private fun constantTimeEquals(a: String?, b: String?): Boolean {
+            if (a.isNullOrEmpty() || b.isNullOrEmpty()) return false
+            return MessageDigest.isEqual(
+                a.toByteArray(StandardCharsets.UTF_8),
+                b.toByteArray(StandardCharsets.UTF_8),
+            )
+        }
+    }
+}

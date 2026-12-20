@@ -227,11 +227,11 @@ class VerifiedReviewFixesTest {
     fun firestoreErrorHandlerRedactsUserScopedPathsAndCurrentUid() {
         val uid = "uid_secret_12345"
         assertEquals(
-            "users/<redacted>/dailyMissions/current",
+            "users/<redacted>/dailyMissions/<redacted>",
             redactFirestorePathPii("users/$uid/dailyMissions/current", uid),
         )
         assertEquals(
-            "onlineRooms/ABC123/privateSeats/<redacted>",
+            "onlineRooms/<redacted>/privateSeats/<redacted>",
             redactFirestorePathPii("onlineRooms/ABC123/privateSeats/seat_uid_other", uid),
         )
         assertEquals(
@@ -239,7 +239,7 @@ class VerifiedReviewFixesTest {
             redactFirestorePathPii("leaderboard/uid_other_999", uid),
         )
         assertEquals(
-            "onlineRooms/ABC123/actions/act_1",
+            "onlineRooms/<redacted>/actions/act_1",
             redactFirestorePathPii("onlineRooms/ABC123/actions/act_1", uid),
         )
         assertEquals(
@@ -279,8 +279,20 @@ class VerifiedReviewFixesTest {
             return kv.getValue("APP_VERSION_NAME") to kv.getValue("APP_VERSION_CODE").toInt()
         }
 
-        // Strict semver rejects two-part tags or unprefixed versions
-        for (invalid in listOf("v1.7", "1.8.0", "release-1.8.0", "v1.8.0 ")) {
+        // Strict semver rejects two-part tags, unprefixed versions, or out-of-bounds components
+        for (invalid in listOf(
+            "v1.7",
+            "1.8.0",
+            "release-1.8.0",
+            "v1.8.0 ",
+            "v1.100.0",
+            "v1.0.100",
+            "v2001.0.0",
+            "v1.8.0-rc40",
+            "v1.8.0-beta31",
+            "v1.8.0-alpha31",
+            "v1.8.0-rc0",
+        )) {
             val (exitCode, _) = runScript(invalid)
             assertTrue("Expected non-zero exit for invalid tag '$invalid'", exitCode != 0)
         }
