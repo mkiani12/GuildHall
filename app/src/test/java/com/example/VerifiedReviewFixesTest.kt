@@ -24,6 +24,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /**
  * Unit tests verifying real bugs identified in REVIEW_REPORT:
@@ -249,38 +250,40 @@ class VerifiedReviewFixesTest {
     }
 
     @Test
-    fun releaseVersionCodeFormulaOrdersSemverAndPreReleasesMonotonically() {
-        val strictTagRegex = Regex("""^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$""")
+    fun releaseVersionCodeScriptOrdersSemverAndPreReleasesMonotonically() {
+        val cwd = File(System.getProperty("user.dir") ?: ".")
+        val script = sequenceOf(
+            File(cwd, ".github/scripts/compute_release_version.sh"),
+            File(cwd.parentFile ?: cwd, ".github/scripts/compute_release_version.sh"),
+        ).firstOrNull { it.isFile }
+        assertNotNull("Expected .github/scripts/compute_release_version.sh to exist", script)
 
-        fun computeReleaseVersionCode(tag: String): Int {
-            require(strictTagRegex.matches(tag)) { "Invalid release tag: $tag" }
-            val cleanVer = tag.removePrefix("v").removePrefix("V")
-            val coreVer = cleanVer.substringBefore('-').substringBefore('+')
-            val preRaw = if ('-' in cleanVer) cleanVer.substringAfter('-').substringBefore('+') else ""
-            val parts = coreVer.split('.')
-            val major = parts[0].toInt()
-            val minor = parts[1].toInt()
-            val patch = parts[2].toInt()
+        fun runScript(tag: String): Pair<Int, String> {
+            val proc = ProcessBuilder("bash", script!!.absolutePath, tag)
+                .redirectErrorStream(true)
+                .start()
+            val output = proc.inputStream.bufferedReader().readText()
+            val exitCode = proc.waitFor()
+            return exitCode to output
+        }
 
-            val preRank = if (preRaw.isEmpty()) {
-                99
-            } else {
-                val preNum = Regex("""[0-9]+""").findAll(preRaw).lastOrNull()?.value?.toInt() ?: 1
-                val preOff = (preNum - 1).coerceAtLeast(0)
-                val lower = preRaw.lowercase()
-                when {
-                    lower.startsWith("rc") -> 60 + preOff.coerceAtMost(38)
-                    lower.startsWith("beta") -> 30 + preOff.coerceAtMost(29)
-                    else -> preOff.coerceAtMost(29)
+        fun computeReleaseVersionCode(tag: String): Pair<String, Int> {
+            val (exitCode, output) = runScript(tag)
+            assertEquals("Script failed for tag $tag: $output", 0, exitCode)
+            val kv = output.lineSequence()
+                .mapNotNull { line ->
+                    val idx = line.indexOf('=')
+                    if (idx > 0) line.substring(0, idx) to line.substring(idx + 1).trim() else null
                 }
-            }
-            return (major * 1_000_000 + minor * 10_000 + patch * 100 + preRank).coerceAtLeast(1_000_000)
+                .toMap()
+            return kv.getValue("APP_VERSION_NAME") to kv.getValue("APP_VERSION_CODE").toInt()
         }
 
         // Strict semver rejects two-part tags or unprefixed versions
-        assertFalse(strictTagRegex.matches("v1.7"))
-        assertFalse(strictTagRegex.matches("1.8.0"))
-        assertFalse(strictTagRegex.matches("release-1.8.0"))
+        for (invalid in listOf("v1.7", "1.8.0", "release-1.8.0", "v1.8.0 ")) {
+            val (exitCode, _) = runScript(invalid)
+            assertTrue("Expected non-zero exit for invalid tag '$invalid'", exitCode != 0)
+        }
 
         val orderedTags = listOf(
             "v1.7.9",
@@ -298,7 +301,8 @@ class VerifiedReviewFixesTest {
             "v2.0.0-alpha1",
             "v2.0.0",
         )
-        val codes = orderedTags.map(::computeReleaseVersionCode)
+        val results = orderedTags.map(::computeReleaseVersionCode)
+        val codes = results.map { it.second }
 
         // All release versionCodes sit strictly above the 100,000+ CI band
         assertTrue(codes.all { it >= 1_000_000 })
@@ -309,8 +313,112 @@ class VerifiedReviewFixesTest {
                 codes[i] < codes[i + 1],
             )
         }
-        assertEquals(1_080_099, computeReleaseVersionCode("v1.8.0"))
-        assertEquals(1_080_060, computeReleaseVersionCode("v1.8.0-rc1"))
-        assertEquals(1_080_098, computeReleaseVersionCode("v1.8.0-rc39"))
+        assertEquals("1.8.0" to 1_080_099, computeReleaseVersionCode("v1.8.0"))
+        assertEquals("1.8.0-rc1" to 1_080_060, computeReleaseVersionCode("v1.8.0-rc1"))
+        assertEquals("1.8.0-rc39" to 1_080_098, computeReleaseVersionCode("v1.8.0-rc39"))
+    }
+
+    @Test
+    fun catanCatalogSupportsUpToSixOnlinePlayers() {
+        val catan = com.example.core.registry.GameCatalog.gameById(com.example.core.registry.GameCatalog.CATAN_ID)
+        assertEquals(3, catan?.minPlayers)
+        assertEquals(6, catan?.maxPlayers)
+    }
+
+    @Test
+    fun chinatownUnredactedHostEncodingPreservesFullHistoryAndDeterministicFallbackIds() {
+        val base = com.example.games.chinatown.engine.ChinatownEngine.createNewGame(
+            sessionId = "ROOMCTH",
+            mode = com.example.games.chinatown.model.GameMode.ONLINE,
+            seats = listOf(
+                com.example.core.multiplayer.model.LobbySeat(id = "u1", name = "Host", colorIndex = 0, host = true),
+                com.example.core.multiplayer.model.LobbySeat(id = "u2", name = "Guest", colorIndex = 1),
+                com.example.core.multiplayer.model.LobbySeat(id = "u3", name = "Bot", colorIndex = 2, isBot = true),
+            ),
+            seed = 7L,
+        )
+        val manyLedger = (1..55).map { idx ->
+            com.example.games.chinatown.model.LedgerEvent(
+                id = "ev_$idx",
+                year = 1,
+                summary = "Event $idx",
+                category = "INFO",
+            )
+        }
+        val state = base.copy(ledger = manyLedger)
+        val hostMap = com.example.core.multiplayer.firebase.FirestoreOnlineRepository.encodeChinatownStateMap(
+            state = state,
+            viewerUid = "u1",
+            redactSecrets = false,
+        )
+        val publicMap = com.example.core.multiplayer.firebase.FirestoreOnlineRepository.encodeChinatownStateMap(
+            state = state,
+            viewerUid = null,
+            redactSecrets = true,
+        )
+        assertEquals(55, (hostMap["ledger"] as List<*>).size)
+        assertEquals(40, (publicMap["ledger"] as List<*>).size)
+    }
+
+    @Test
+    fun haftKhabisCatchTakKartRejectedAfterRoundSummary() {
+        val state = com.example.games.haftkhabis.engine.HaftKhabisEngine.createMatch(
+            config = com.example.games.haftkhabis.model.HaftKhabisLobbyConfig(
+                mode = com.example.games.haftkhabis.model.HaftKhabisPlayMode.PASS_AND_PLAY,
+                rules = com.example.games.haftkhabis.model.HaftKhabisRules.DEFAULT.copy(playerCount = 3),
+                seats = listOf(
+                    com.example.games.haftkhabis.model.HaftKhabisSeatDraft(0, "p0", "A"),
+                    com.example.games.haftkhabis.model.HaftKhabisSeatDraft(1, "p1", "B"),
+                    com.example.games.haftkhabis.model.HaftKhabisSeatDraft(2, "p2", "C"),
+                ),
+            ),
+            seed = 11L,
+            sessionId = "HK_CATCH",
+        ).let { s ->
+            s.copy(
+                phase = com.example.games.haftkhabis.model.HaftKhabisPhase.ROUND_SUMMARY,
+                players = s.players.mapIndexed { idx, p ->
+                    if (idx == 1) p.copy(hand = p.hand.take(1), takKartVulnerable = true, takKartDeclared = false) else p
+                },
+            )
+        }
+        val result = com.example.games.haftkhabis.engine.HaftKhabisEngine.applyAction(
+            state,
+            com.example.games.haftkhabis.engine.HaftKhabisAction.CatchTakKart(catcherSeat = 0, targetSeat = 1),
+            kotlin.random.Random(1),
+        )
+        assertTrue(result is com.example.games.haftkhabis.engine.HaftKhabisMoveResult.Rejected)
+    }
+
+    @Test
+    fun shelemRedealRequiresUnopenedAuctionAndReclaimClearsDisconnectFlags() {
+        val state = com.example.games.shelem.engine.ShelemEngine.createMatch(
+            config = com.example.games.shelem.model.ShelemLobbyConfig(
+                mode = com.example.games.shelem.model.ShelemPlayMode.ONLINE,
+                seats = listOf(
+                    com.example.games.shelem.model.ShelemSeatDraft(id = "u0", name = "A"),
+                    com.example.games.shelem.model.ShelemSeatDraft(id = "u1", name = "B"),
+                    com.example.games.shelem.model.ShelemSeatDraft(id = "u2", name = "C"),
+                    com.example.games.shelem.model.ShelemSeatDraft(id = "u3", name = "D"),
+                ),
+            ),
+            sessionId = "SH_EDGE",
+            random = kotlin.random.Random(5),
+        )
+        val opened = state.copy(bidding = state.bidding?.copy(highestBid = 100, highestBidderSeat = 0))
+        val redealRes = com.example.games.shelem.engine.ShelemEngine.redeal(opened, random = kotlin.random.Random(6))
+        assertFalse(redealRes.accepted)
+
+        val takenOver = state.copy(
+            players = state.players.map {
+                if (it.seat == 1) it.copy(isBot = true, disconnectedAtEpochMs = 12345L, replacedByBotFromHuman = true) else it
+            },
+        )
+        val reclaimed = com.example.games.shelem.engine.ShelemEngine.reclaimPlayerFromBot(takenOver, seat = 1, name = "B", avatarId = 2)
+        val p1 = reclaimed.playerAt(1)!!
+        assertFalse(p1.isBot)
+        assertEquals(null, p1.disconnectedAtEpochMs)
+        assertFalse(p1.replacedByBotFromHuman)
     }
 }
+

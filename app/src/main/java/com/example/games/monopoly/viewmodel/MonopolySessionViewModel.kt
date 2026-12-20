@@ -774,7 +774,7 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
         if (prevUi.playMode == GuildPlayMode.NEARBY_LOCAL && nearbyState.value.role == NearbyRole.HOST) {
             nearbyManager.broadcastGameStateJson(
                 gameId = GameCatalog.MONOPOLY_ID,
-                stateJson = MonopolyStateCodec.toJson(next),
+                stateJson = MonopolyStateCodec.toRedactedJson(next),
                 voiceChatEnabled = prevUi.nearbyVoiceChatEnabled,
             )
             if (next.phaseEnum() == MonopolyPhase.GAME_OVER) {
@@ -1270,7 +1270,7 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
         nearbyManager.broadcastRoster(roster = deduped, voiceChatEnabled = ui.nearbyVoiceChatEnabled)
         nearbyManager.broadcastGameStateJson(
             gameId = GameCatalog.MONOPOLY_ID,
-            stateJson = MonopolyStateCodec.toJson(state),
+            stateJson = MonopolyStateCodec.toRedactedJson(state),
             voiceChatEnabled = ui.nearbyVoiceChatEnabled,
         )
         playSfx(BoardSfx.MILESTONE_FANFARE)
@@ -1297,9 +1297,12 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
                         }
                     }
                     "STATE_SYNC" -> {
+                        if (nearbyState.value.role == NearbyRole.HOST) return@collect
+                        val hostEp = nearbyState.value.hostEndpointId
+                        if (hostEp != null && endpointId != hostEp) return@collect
                         val remote = MonopolyStateCodec.fromJson(packet.stateJson) ?: return@collect
                         val prev = _uiState.value.matchState
-                        if (prev != null && prev.matchId == remote.matchId && remote.revision < prev.revision) return@collect
+                        if (prev != null && prev.matchId == remote.matchId && remote.revision <= prev.revision) return@collect
                         val localId = _uiState.value.localPlayerId
                         playTransitionAudioCues(prev, remote)
                         _uiState.update {
@@ -1318,9 +1321,7 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
                     "PLAYER_ACTION" -> {
                         if (nearbyState.value.role != NearbyRole.HOST) return@collect
                         val action = MonopolyPlayerAction.fromJson(packet.actionJson) ?: return@collect
-                        val senderId = packet.senderPlayerId?.takeIf { it.isNotBlank() }
-                            ?: nearbyEndpointToPlayerId[endpointId]
-                            ?: return@collect
+                        val senderId = nearbyEndpointToPlayerId[endpointId] ?: return@collect
                         applyAuthoritativeAction(action.copy(playerId = senderId))
                     }
                 }
@@ -1351,7 +1352,7 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
                 nearbyManager.sendGameStateJsonToEndpoint(
                     endpointId = endpointId,
                     gameId = GameCatalog.MONOPOLY_ID,
-                    stateJson = MonopolyStateCodec.toJson(restored),
+                    stateJson = MonopolyStateCodec.toRedactedJson(restored),
                     voiceChatEnabled = current.nearbyVoiceChatEnabled,
                 )
                 return

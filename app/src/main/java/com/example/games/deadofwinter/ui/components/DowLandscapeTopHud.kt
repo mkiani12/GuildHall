@@ -17,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.displayCutoutPadding
@@ -163,7 +164,7 @@ fun DowLandscapeTopHud(
         color = p.FrostTableNight,
         shadowElevation = 6.dp,
     ) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
@@ -177,81 +178,10 @@ fun DowLandscapeTopHud(
                 .statusBarsPadding()
                 .displayCutoutPadding(),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 42.dp)
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                // 1. Framed Back / Leave button matching Chinatown Top HUD standard
-                GuildTopHudIconButton(
-                    icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = strings.back,
-                    iconTint = BurnishedGoldBright,
-                    containerColor = p.FrostTableSlate.copy(alpha = 0.94f),
-                    borderColor = BurnishedGold.copy(alpha = 0.55f),
-                    badgeBorderColor = p.FrostTableNight,
-                    onClick = onBackPressed,
-                    testTag = "dow_hud_back_btn",
-                )
-
-                // 2. Active Player Turn + Round Pill
-                Surface(
-                    shape = RoundedCornerShape(9.dp),
-                    color = p.FrostTableSlate.copy(alpha = 0.94f),
-                    border = BorderStroke(1.dp, activeDotColor.copy(alpha = 0.8f)),
-                    modifier = Modifier
-                        .height(34.dp)
-                        .widthIn(min = 68.dp, max = 144.dp)
-                        .testTag("dow_hud_turn_pill"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(activeDotColor),
-                        )
-                        Column(verticalArrangement = Arrangement.Center) {
-                            Text(
-                                text = phaseText,
-                                style = TextStyle(
-                                    fontSize = 11.sp,
-                                    lineHeight = 12.sp,
-                                    fontWeight = FontWeight.Black,
-                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                ),
-                                color = p.SnowdriftPaper,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "${strings.round} ${strings.ratio(state.round, state.maxRounds)}",
-                                style = TextStyle(
-                                    fontSize = 9.sp,
-                                    lineHeight = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                ),
-                                color = BurnishedGoldBright,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-
-                // 3. Center Survival Vitals Strip (Horizontally scrollable on narrow phones)
+            val compactWidth = maxWidth < 600.dp
+            val vitalsContent: @Composable (Modifier) -> Unit = { stripModifier ->
                 Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .horizontalScroll(rememberScrollState()),
+                    modifier = stripModifier.horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                 ) {
@@ -402,15 +332,97 @@ fun DowLandscapeTopHud(
                         testTag = "dow_hud_panic_chip",
                     )
                 }
+            }
 
-                // Subtle brass hairline divider between Vitals and Utility Tools
-                GuildTopHudDivider()
-
-                // 4. Right Quick Utility Tools (Chinatown-unified 34dp framed tools + Menu)
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 42.dp)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    // 1. Framed Back / Leave button matching Chinatown Top HUD standard
+                    GuildTopHudIconButton(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = strings.back,
+                        iconTint = BurnishedGoldBright,
+                        containerColor = p.FrostTableSlate.copy(alpha = 0.94f),
+                        borderColor = BurnishedGold.copy(alpha = 0.55f),
+                        badgeBorderColor = p.FrostTableNight,
+                        onClick = onBackPressed,
+                        testTag = "dow_hud_back_btn",
+                    )
+
+                    // 2. Active Player Turn + Round Pill
+                    Surface(
+                        shape = RoundedCornerShape(9.dp),
+                        color = p.FrostTableSlate.copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, activeDotColor.copy(alpha = 0.8f)),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .widthIn(min = 68.dp, max = 144.dp)
+                            .testTag("dow_hud_turn_pill"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(activeDotColor),
+                            )
+                            Column(verticalArrangement = Arrangement.Center) {
+                                Text(
+                                    text = phaseText,
+                                    style = TextStyle(
+                                        fontSize = 11.sp,
+                                        lineHeight = 12.sp,
+                                        fontWeight = FontWeight.Black,
+                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                    ),
+                                    color = p.SnowdriftPaper,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${strings.round} ${strings.ratio(state.round, state.maxRounds)}",
+                                    style = TextStyle(
+                                        fontSize = 9.sp,
+                                        lineHeight = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                    ),
+                                    color = BurnishedGoldBright,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+
+                    // 3. Center Survival Vitals Strip (inline on wide landscape, dedicated row on compact width)
+                    if (!compactWidth) {
+                        vitalsContent(Modifier.weight(1f))
+                        GuildTopHudDivider()
+                    }
+
+                    // 4. Right Quick Utility Tools (48dp touch targets around 34dp visual pills)
+                    Row(
+                        modifier = if (compactWidth) {
+                            Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState())
+                        } else {
+                            Modifier
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(0.dp, Alignment.End),
+                    ) {
                     // Crossroads Watch Deck button with remaining deck badge
                     GuildTopHudIconButton(
                         icon = Icons.Default.Explore,
@@ -517,13 +529,22 @@ fun DowLandscapeTopHud(
                 }
             }
 
-            // Bottom burnished gold accent hairline matching Chinatown Top HUD
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.2.dp)
-                    .background(BurnishedGold.copy(alpha = 0.62f)),
-            )
+                if (compactWidth) {
+                    vitalsContent(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 6.dp, end = 6.dp, bottom = 4.dp),
+                    )
+                }
+
+                // Bottom burnished gold accent hairline matching Chinatown Top HUD
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.2.dp)
+                        .background(BurnishedGold.copy(alpha = 0.62f)),
+                )
+            }
         }
     }
 }

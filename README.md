@@ -32,10 +32,10 @@ Inspired by social game halls, GuildHall gives every game a unified player ident
 | **Dead of Winter** | `dead_of_winter` | Board Games | 2–5 | Nearby, Pass-and-Play, Online | Semi-cooperative colony survival with Secret Objectives & Betrayer mechanic, Crossroads narrative cards, exposure dice, morale/crisis management, snowbound town map, and Smart Bots |
 | **Monopoly Classic** | `monopoly_classic` | Board Games | 2–6 | Nearby, Pass-and-Play, Online | Classic 40-space board with auctions, mortgages, houses/hotels with bank pool scarcity, Chance/Community Chest decks, player-to-player trade offers, bankruptcy handling, and Smart Bots |
 | **Catan Classic** | `catan_classic` | Board Games | 3–6 | Nearby, Pass-and-Play, Online | Procedural 3–4P and expanded 5–6P island hexes, animated dice & harvest flights, Longest Road / Largest Army / Harbor Master / Gold Hex variants, maritime & counter-offer trading, live production forecast, and Smart Bots |
-| **Shelem** | `shelem` | Cards | 4 (2v2) | Nearby, Pass-and-Play, Online | Classic Persian 4-player partnership trick-taking with 100–165 bidding, widow exchange, optional Jokers/Sarsa, 120Hz card throws, table themes, and Smart Bots |
-| **Hokm** | `hokm` | Cards | 4 (2v2) | Nearby, Pass-and-Play, Online | Classic Persian trump trick-taking with Hakem rotation, Kot/Baam scoring, 5-card trump declaration, 120Hz shared card physics, and Smart Bots |
-| **Hearts** | `hearts` | Cards | 4 | Nearby, Pass-and-Play, Online | Classic 4-player Hearts with 3-card passing rotation, Shooting the Moon, Queen of Spades & breaking-Hearts enforcement, and Smart Bots |
-| **Haft Khabis** | `haft_khabis` | Cards | 2–6 | Nearby, Pass-and-Play, Online | Classic Persian Crazy Eights / Mau-Mau variant with 7-penalty stacking, suit-changing Aces, Jacks, Kings, Queens, 2s/10s special rules, and Smart Bots |
+| **Shelem** | `shelem_classic` | Cards | 3–5 | Nearby, Pass-and-Play, Online | Classic Persian 3-, 4- (2v2), and 5-player trick-taking with bidding, widow exchange, optional Jokers/Barcode, 120Hz card throws, table themes, and Smart Bots |
+| **Hokm** | `hokm_classic` | Cards | 4 (2v2) | Nearby, Pass-and-Play, Online | Classic Persian trump trick-taking with Hakem rotation, Kot/Baam scoring, 5-card trump declaration, 120Hz shared card physics, and Smart Bots |
+| **Hearts** | `hearts_classic` | Cards | 2–5 (4–10 Cancelling) | Nearby, Pass-and-Play, Online | Classic 2–5P Hearts (and 4–10P Cancelling Hearts) with 2P Draw Stock, 3-card passing rotation, Shooting the Moon, Queen of Spades, optional J♦ (-10), and Smart Bots |
+| **Haft Khabis** | `haft_khabis` | Cards | 2–5 | Nearby, Pass-and-Play, Online | Classic Persian 2–5 player shedding game with stackable Evil 7 (+2), targeted 2, 8 bonus, 10 reverse, Ace skip, wild Jack, Tak-Kart!, and Smart Bots |
 
 ---
 

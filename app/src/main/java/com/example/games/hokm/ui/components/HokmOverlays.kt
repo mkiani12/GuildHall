@@ -1159,13 +1159,18 @@ fun HokmDeckStudioDialog(
     onSelectDeck: (ShelemDeckSkin) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.3.dp, BurnishedGold),
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .widthIn(max = 520.dp)
                 .testTag("hokm_deck_studio_dialog"),
         ) {
             Column(

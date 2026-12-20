@@ -521,7 +521,11 @@ fun CatanGoldHarvestDialog(
 
     Dialog(
         onDismissRequest = {},
-        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+        ),
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
@@ -529,6 +533,7 @@ fun CatanGoldHarvestDialog(
             border = BorderStroke(2.dp, CatanPalette.GoldRiverHighlight),
             shadowElevation = 18.dp,
             modifier = Modifier
+                .padding(horizontal = 16.dp)
                 .widthIn(min = 340.dp, max = 460.dp)
                 .testTag("catan_gold_harvest_dialog"),
         ) {

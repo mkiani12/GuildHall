@@ -794,7 +794,14 @@ object ShelemEngine {
 
         val remainingHand = player.hand.filterNot { it.id == card.id }
         val updatedPlayers = state.players.map {
-            if (it.seat == seat) it.copy(hand = remainingHand) else it
+            if (it.seat == seat) {
+                it.copy(
+                    hand = remainingHand,
+                    revealedSingletonCardId = if (it.revealedSingletonCardId == card.id) null else it.revealedSingletonCardId,
+                )
+            } else {
+                it
+            }
         }
 
         var trumpSuit = state.trumpSuit
@@ -958,7 +965,7 @@ object ShelemEngine {
         nowEpochMs: Long = System.currentTimeMillis(),
         random: Random = Random.Default,
     ): ShelemMoveResult {
-        if (state.phase != ShelemPhase.BIDDING) {
+        if (state.phase != ShelemPhase.BIDDING || (state.bidding?.highestBid ?: 0) > 0) {
             return reject(state, "Only an unopened auction can be redealt.", "فقط حراج بازنشده دوباره پخش می‌شود.")
         }
         val redealt = dealHand(
@@ -1009,6 +1016,8 @@ object ShelemEngine {
                             name = name.ifBlank { it.name },
                             avatarId = avatarId,
                             isBot = false,
+                            disconnectedAtEpochMs = null,
+                            replacedByBotFromHuman = false,
                         )
                     } else {
                         it

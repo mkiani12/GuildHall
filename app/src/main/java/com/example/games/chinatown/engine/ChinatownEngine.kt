@@ -1061,4 +1061,32 @@ object ChinatownEngine {
             .reversed()
         return if (amount < 0) "-$$absStr" else "$$absStr"
     }
+
+    /**
+     * Strips hidden decks, bot internals, and non-viewer hands/dealt lots so Nearby P2P
+     * broadcasts never leak opponents' private tiles or undealt lot/shop order.
+     */
+    fun redactStateForViewer(state: GameState, viewerPlayerId: String?): GameState {
+        val isGameOver = state.phaseEnum() == GamePhase.GAME_OVER
+        val redactedPlayers = state.players.map { p ->
+            val canSeePrivate = isGameOver || (viewerPlayerId != null && p.id == viewerPlayerId)
+            if (canSeePrivate) {
+                p.copy(botPersona = null, diplomacyTrust = emptyMap())
+            } else {
+                p.copy(
+                    botPersona = null,
+                    diplomacyTrust = emptyMap(),
+                    dealtLotIds = emptyList(),
+                    pendingKeptLotIds = emptyList(),
+                    shopHand = emptyList(),
+                )
+            }
+        }
+        return state.copy(
+            players = redactedPlayers,
+            lotDeck = emptyList(),
+            discardLotDeck = emptyList(),
+            shopBag = emptyList(),
+        )
+    }
 }

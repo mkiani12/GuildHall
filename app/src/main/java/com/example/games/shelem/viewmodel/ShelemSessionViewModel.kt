@@ -189,7 +189,13 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
     private val recordedTrickMissionKeys = mutableSetOf<String>()
     private val contractBrokenAlertedHands = mutableSetOf<String>()
     private val doublePenaltyAlertedHands = mutableSetOf<String>()
-    private var isPersianLanguage: Boolean = Locale.getDefault().language.equals("fa", ignoreCase = true)
+    private var isPersianLanguage: Boolean = resolveSystemIsPersian()
+
+    private fun resolveSystemIsPersian(): Boolean {
+        val locales = getApplication<Application>().resources.configuration.locales
+        val systemLang = if (!locales.isEmpty) locales[0]?.language else null
+        return (systemLang ?: Locale.getDefault().language).equals("fa", ignoreCase = true)
+    }
 
     init {
         viewModelScope.launch {
@@ -197,7 +203,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                 val isPersian = when (language) {
                     AppLanguage.PERSIAN -> true
                     AppLanguage.ENGLISH -> false
-                    AppLanguage.SYSTEM -> Locale.getDefault().language.equals("fa", ignoreCase = true)
+                    AppLanguage.SYSTEM -> resolveSystemIsPersian()
                 }
                 isPersianLanguage = isPersian
                 _uiState.update { current ->

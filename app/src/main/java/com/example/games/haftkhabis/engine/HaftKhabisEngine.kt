@@ -751,6 +751,12 @@ object HaftKhabisEngine {
         targetSeat: Int,
         rng: Random,
     ): HaftKhabisMoveResult {
+        if (state.phase == HaftKhabisPhase.ROUND_SUMMARY || state.phase == HaftKhabisPhase.MATCH_OVER) {
+            return HaftKhabisMoveResult.Rejected(
+                "The round has already ended.",
+                "این دور به پایان رسیده است.",
+            )
+        }
         if (catcherSeat == targetSeat) {
             return HaftKhabisMoveResult.Rejected("You cannot catch yourself.", "نمی‌توانید مچ خودتان را بگیرید.")
         }

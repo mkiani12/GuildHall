@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Existing signed release tag to build and publish (e.g. v1.8.0)"
+        description: "Existing release tag on origin to build and publish (e.g. v1.8.0)"
         required: true
 
 permissions:
@@ -40,6 +40,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG_NAME: ${{ github.event.inputs.tag_name }}
           RELEASE_TAG_NAME: ${{ github.event.release.tag_name }}
+          RELEASE_TAG_GPG_PUBLIC_KEY: ${{ secrets.RELEASE_TAG_GPG_PUBLIC_KEY }}
+          RELEASE_TAG_ALLOWED_SIGNERS: ${{ secrets.RELEASE_TAG_ALLOWED_SIGNERS }}
         run: |
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             TAG="$(printf '%s' "$INPUT_TAG_NAME" | xargs)"
@@ -53,70 +55,42 @@ jobs:
             TAG="${GITHUB_REF_NAME}"
           fi
 
-          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::Invalid release tag '${TAG}'. Use full semantic versioning vMAJOR.MINOR.PATCH (e.g. v1.8.0 or v1.8.0-rc1) so versionCodes never collide." >&2
-            exit 1
-          fi
+          # Validate tag format and derive versionName / monotonic versionCode using the
+          # shared script tested by VerifiedReviewFixesTest (single source of truth).
+          VERSION_OUTPUT="$(bash .github/scripts/compute_release_version.sh "$TAG")"
+          eval "$VERSION_OUTPUT"
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             REMOTE_TAG="$(git ls-remote --tags origin "refs/tags/${TAG}")"
             if [ -z "$REMOTE_TAG" ]; then
-              echo "::error::Release tag '${TAG}' does not exist on origin. Create and push a signed tag first (git tag -s '${TAG}' -m 'Release ${TAG} — GuildHall' && git push origin '${TAG}') rather than minting unsigned bot tags." >&2
+              echo "::error::Release tag '${TAG}' does not exist on origin. Push the tag first (signed tag recommended: git tag -s '${TAG}' -m 'Release ${TAG} — GuildHall' && git push origin '${TAG}') rather than minting unsigned bot tags." >&2
               exit 1
             fi
             git fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
             git checkout --detach "refs/tags/${TAG}"
           fi
 
-          # Derive versionName (e.g. v1.2.3 -> 1.2.3) and strictly monotonic versionCode.
-          # Uses a 1,000,000-based scale (strictly > legacy 100,000-scale releases and CI builds)
-          # with spacious pre-release ranks so rc1..rc39, beta1..beta30, and alpha1..alpha30 never collide:
-          # final=99, rc=60..98, beta=30..59, alpha/other=0..29.
-          CLEAN_VER="${TAG#v}"
-          CLEAN_VER="${CLEAN_VER#V}"
-          CORE_VER="${CLEAN_VER%%-*}"
-          CORE_VER="${CORE_VER%%+*}"
-          PRE_RAW=""
-          if [[ "$CLEAN_VER" == *"-"* ]]; then
-            PRE_RAW="${CLEAN_VER#*-}"
-            PRE_RAW="${PRE_RAW%%+*}"
-          fi
-          IFS='.' read -r V_MAJ V_MIN V_PAT _ <<< "$CORE_VER"
-          V_MAJ="${V_MAJ//[^0-9]/}"; V_MAJ="${V_MAJ:-1}"
-          V_MIN="${V_MIN//[^0-9]/}"; V_MIN="${V_MIN:-0}"
-          V_PAT="${V_PAT//[^0-9]/}"; V_PAT="${V_PAT:-0}"
-
-          PRE_RANK=99
-          if [ -n "$PRE_RAW" ]; then
-            PRE_NUM="$(printf '%s' "$PRE_RAW" | grep -oE '[0-9]+' | tail -n 1 || true)"
-            PRE_NUM="${PRE_NUM:-1}"
-            PRE_OFF=$(( 10#$PRE_NUM - 1 ))
-            if [ "$PRE_OFF" -lt 0 ]; then PRE_OFF=0; fi
-            case "$(printf '%s' "$PRE_RAW" | tr '[:upper:]' '[:lower:]')" in
-              rc*)
-                if [ "$PRE_OFF" -gt 38 ]; then PRE_OFF=38; fi
-                PRE_RANK=$(( 60 + PRE_OFF ))
-                ;;
-              beta*)
-                if [ "$PRE_OFF" -gt 29 ]; then PRE_OFF=29; fi
-                PRE_RANK=$(( 30 + PRE_OFF ))
-                ;;
-              *)
-                if [ "$PRE_OFF" -gt 29 ]; then PRE_OFF=29; fi
-                PRE_RANK=$(( PRE_OFF ))
-                ;;
-            esac
-          fi
-
-          VERSION_CODE=$(( 10#$V_MAJ * 1000000 + 10#$V_MIN * 10000 + 10#$V_PAT * 100 + PRE_RANK ))
-          if [ "$VERSION_CODE" -lt 1000000 ]; then
-            VERSION_CODE=1000000
+          # Verify tag signature cryptographically when a maintainer public key secret is configured.
+          if [ -n "$RELEASE_TAG_GPG_PUBLIC_KEY" ]; then
+            TMP_GNUPG="$(mktemp -d)"
+            chmod 700 "$TMP_GNUPG"
+            printf '%s\n' "$RELEASE_TAG_GPG_PUBLIC_KEY" | GNUPGHOME="$TMP_GNUPG" gpg --batch --import
+            GNUPGHOME="$TMP_GNUPG" git verify-tag "$TAG"
+            rm -rf "$TMP_GNUPG"
+          elif [ -n "$RELEASE_TAG_ALLOWED_SIGNERS" ]; then
+            TMP_SIGNERS="$(mktemp)"
+            chmod 600 "$TMP_SIGNERS"
+            printf '%s\n' "$RELEASE_TAG_ALLOWED_SIGNERS" > "$TMP_SIGNERS"
+            git -c gpg.format=ssh -c "gpg.ssh.allowedSignersFile=${TMP_SIGNERS}" verify-tag "$TAG"
+            rm -f "$TMP_SIGNERS"
+          else
+            echo "::notice::Tag signature verification skipped (neither RELEASE_TAG_GPG_PUBLIC_KEY nor RELEASE_TAG_ALLOWED_SIGNERS secret is configured). Configure one of these secrets or GitHub tag protection to enforce signed release tags."
           fi
 
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "APP_VERSION_NAME=${CLEAN_VER}" >> "$GITHUB_ENV"
-          echo "APP_VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
-          echo "Resolved release tag=${TAG}, versionName=${CLEAN_VER}, versionCode=${VERSION_CODE}"
+          echo "APP_VERSION_NAME=${APP_VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "APP_VERSION_CODE=${APP_VERSION_CODE}" >> "$GITHUB_ENV"
+          echo "Resolved release tag=${TAG}, versionName=${APP_VERSION_NAME}, versionCode=${APP_VERSION_CODE}"
 
       - name: Set up JDK 21
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5

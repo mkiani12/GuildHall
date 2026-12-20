@@ -1678,7 +1678,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         }
         syncLocalPersistence(next, viewer)
         if (broadcastNearby && nearbyState.value.role == NearbyRole.HOST) {
-            nearbyManager.broadcastDowState(DowStateCodec.stateToJson(next), _uiState.value.nearbyVoiceChatEnabled)
+            broadcastRedactedNearbyState(next, _uiState.value.nearbyVoiceChatEnabled)
         }
         if (onlineRoomCode != null && latestOnlineRoom?.hostUid == currentOnlineUser()?.uid) {
             viewModelScope.launch {
@@ -1821,7 +1821,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         val updated = DowEngine.replacePlayerWithBot(state, playerId, "HOST_KICKED")
         _uiState.update { it.copy(gameState = updated) }
         if (state.modeEnum() == GameMode.NEARBY_LOCAL) {
-            nearbyManager.broadcastDowState(DowStateCodec.stateToJson(updated), _uiState.value.nearbyVoiceChatEnabled)
+            broadcastRedactedNearbyState(updated, _uiState.value.nearbyVoiceChatEnabled)
         }
         latestOnlineRoom?.let { room ->
             if (room.hostUid == currentOnlineUser()?.uid) {
@@ -2062,9 +2062,22 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             )
         }
         nearbyManager.updateHostMatchStatus(true)
-        nearbyManager.broadcastDowState(DowStateCodec.stateToJson(initial), _uiState.value.nearbyVoiceChatEnabled)
+        broadcastRedactedNearbyState(initial, _uiState.value.nearbyVoiceChatEnabled)
         if (initial.activeCrossroads != null) playSfx(BoardSfx.DOW_CROSSROADS)
         maybeScheduleBotTurn()
+    }
+
+    private fun broadcastRedactedNearbyState(state: DowGameState, voiceChatEnabled: Boolean? = null) {
+        val endpoints = nearbyState.value.connectedEndpoints.keys.toList()
+        if (endpoints.isEmpty()) return
+        endpoints.forEach { epId ->
+            val viewerId = nearbyEndpointToPlayerId[epId]
+            nearbyManager.sendDowStateToEndpoint(
+                endpointId = epId,
+                dowStateJson = DowStateCodec.stateToRedactedJson(state, viewerPlayerId = viewerId),
+                voiceChatEnabled = voiceChatEnabled,
+            )
+        }
     }
 
     private fun observeNearbyPackets() {
@@ -2092,10 +2105,13 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                         nearbyManager.stopAll()
                     }
                     "STATE_SYNC" -> {
+                        if (nearbyState.value.role == NearbyRole.HOST) return@collect
+                        val hostEp = nearbyState.value.hostEndpointId
+                        if (hostEp != null && endpointId != hostEp) return@collect
                         val json = packet.dowStateJson ?: return@collect
                         val decoded = DowStateCodec.stateFromJson(json) ?: return@collect
                         val current = _uiState.value.gameState
-                        if (current != null && decoded.sessionId == current.sessionId && decoded.revision < current.revision) return@collect
+                        if (current != null && decoded.sessionId == current.sessionId && decoded.revision <= current.revision) return@collect
                         val newCrisisRevealed = decoded.currentCrisisId != null && !decoded.isOver() &&
                             (current == null || decoded.round > current.round || decoded.currentCrisisId != current.currentCrisisId)
                         val nearbyMoraleAlert = DowColonyFlowEngine.detectMoraleTargetAlert(current, decoded, _uiState.value.localPlayerId)
@@ -2142,13 +2158,15 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                     }
                     "PLAYER_ACTION" -> {
                         if (nearbyState.value.role != NearbyRole.HOST) return@collect
+                        val boundSenderId = nearbyEndpointToPlayerId[endpointId] ?: return@collect
                         val actionJson = packet.dowActionJson ?: return@collect
-                        val action = DowStateCodec.actionFromJson(actionJson) ?: return@collect
+                        val decodedAction = DowStateCodec.actionFromJson(actionJson) ?: return@collect
+                        val action = decodedAction.copy(senderId = boundSenderId)
                         val current = _uiState.value.gameState ?: return@collect
                         if (action.actionType == DowActionTypes.RECLAIM_SEAT) {
-                            val restored = DowEngine.reclaimSeatFromBot(current, action.senderId)
+                            val restored = DowEngine.reclaimSeatFromBot(current, boundSenderId)
                             _uiState.update { it.copy(gameState = restored) }
-                            nearbyManager.broadcastDowState(DowStateCodec.stateToJson(restored))
+                            broadcastRedactedNearbyState(restored)
                             return@collect
                         }
                         val outcome = DowEngine.applyAction(current, action)
@@ -2174,7 +2192,10 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 )
                 _uiState.update { it.copy(gameState = remapped) }
                 nearbyManager.sendSeatAssigned(endpointId, GameCatalog.DEAD_OF_WINTER_ID, playerId)
-                nearbyManager.sendDowStateToEndpoint(endpointId, DowStateCodec.stateToJson(remapped))
+                nearbyManager.sendDowStateToEndpoint(
+                    endpointId,
+                    DowStateCodec.stateToRedactedJson(remapped, viewerPlayerId = playerId),
+                )
                 maybeScheduleBotTurn()
             }
             return
@@ -2211,7 +2232,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                         },
                     )
                     _uiState.update { it.copy(gameState = disconnected) }
-                    nearbyManager.broadcastDowState(DowStateCodec.stateToJson(disconnected))
+                    broadcastRedactedNearbyState(disconnected)
                     scheduleNearbyBotTakeover(playerId)
                 } else {
                     nearbyRawSeats.removeAll { it.id == playerId }
@@ -2233,7 +2254,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             if (player.isBot || player.disconnectedAtEpochMs == null) return@launch
             val updated = DowEngine.replacePlayerWithBot(current, playerId, "DISCONNECT_TIMEOUT")
             _uiState.update { it.copy(gameState = updated) }
-            nearbyManager.broadcastDowState(DowStateCodec.stateToJson(updated))
+            broadcastRedactedNearbyState(updated)
             maybeScheduleBotTurn()
         }
     }

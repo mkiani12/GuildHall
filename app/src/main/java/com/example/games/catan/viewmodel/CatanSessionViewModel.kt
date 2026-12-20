@@ -1005,11 +1005,7 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
         persistLocalMatch(next)
 
         if (prevUi.playMode == GuildPlayMode.NEARBY_LOCAL && nearbyState.value.role == NearbyRole.HOST) {
-            nearbyManager.broadcastGameStateJson(
-                gameId = GameCatalog.CATAN_ID,
-                stateJson = CatanStateCodec.encodeState(next),
-                voiceChatEnabled = prevUi.nearbyVoiceChatEnabled,
-            )
+            broadcastRedactedNearbyState(next, voiceChatEnabled = prevUi.nearbyVoiceChatEnabled)
             if (next.phase == CatanPhase.GAME_OVER) {
                 nearbyManager.updateHostMatchStatus(false)
             }
@@ -1346,8 +1342,13 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
             }
             val rawJson = envelope.rawPayload["actionJson"] as? String
             val decoded = rawJson?.let { CatanStateCodec.decodeAction(it) }
-            if (decoded != null && decoded.actorId == envelope.senderUid && latest.players.any { it.id == envelope.senderUid }) {
-                CatanEngine.applyAction(latest, decoded).onSuccess { reduced ->
+            val sanitized = if (decoded is CatanAction.RollDice) {
+                decoded.copy(forcedDieA = null, forcedDieB = null)
+            } else {
+                decoded
+            }
+            if (sanitized != null && sanitized.actorId == envelope.senderUid && latest.players.any { it.id == envelope.senderUid }) {
+                CatanEngine.applyAction(latest, sanitized).onSuccess { reduced ->
                     if (reduced != latest) {
                         latest = reduced
                         changed = true
@@ -1495,13 +1496,23 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
         }
         nearbyManager.updateHostMatchStatus(true)
         nearbyManager.broadcastRoster(roster = deduped, voiceChatEnabled = ui.nearbyVoiceChatEnabled)
-        nearbyManager.broadcastGameStateJson(
-            gameId = GameCatalog.CATAN_ID,
-            stateJson = CatanStateCodec.encodeState(state),
-            voiceChatEnabled = ui.nearbyVoiceChatEnabled,
-        )
+        broadcastRedactedNearbyState(state, voiceChatEnabled = ui.nearbyVoiceChatEnabled)
         playSfx(BoardSfx.MILESTONE_FANFARE)
         scheduleBotsIfNeeded()
+    }
+
+    private fun broadcastRedactedNearbyState(state: CatanGameState, voiceChatEnabled: Boolean? = null) {
+        val endpoints = nearbyState.value.connectedEndpoints.keys.toList()
+        if (endpoints.isEmpty()) return
+        endpoints.forEach { epId ->
+            val viewerId = nearbyEndpointToPlayerId[epId]
+            nearbyManager.sendGameStateJsonToEndpoint(
+                endpointId = epId,
+                gameId = GameCatalog.CATAN_ID,
+                stateJson = CatanStateCodec.encodeRedactedState(state, viewerPlayerId = viewerId),
+                voiceChatEnabled = voiceChatEnabled,
+            )
+        }
     }
 
     private fun observeNearbyPackets() {
@@ -1524,9 +1535,12 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
                         }
                     }
                     "STATE_SYNC" -> {
+                        if (nearbyState.value.role == NearbyRole.HOST) return@collect
+                        val hostEp = nearbyState.value.hostEndpointId
+                        if (hostEp != null && endpointId != hostEp) return@collect
                         val remote = packet.stateJson?.let { CatanStateCodec.decodeState(it) } ?: return@collect
                         val prev = _uiState.value.matchState
-                        if (prev != null && prev.matchId == remote.matchId && remote.revision < prev.revision) return@collect
+                        if (prev != null && prev.matchId == remote.matchId && remote.revision <= prev.revision) return@collect
                         val localId = _uiState.value.localPlayerId
                         playTransitionAudioCues(prev, remote)
                         _uiState.update {
@@ -1544,9 +1558,14 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
                     "GAME_ACTION" -> {
                         if (nearbyState.value.role != NearbyRole.HOST) return@collect
                         val decoded = packet.actionJson?.let { CatanStateCodec.decodeAction(it) } ?: return@collect
-                        val senderId = nearbyEndpointToPlayerId[endpointId] ?: decoded.actorId
-                        if (senderId == decoded.actorId) {
-                            applyAuthoritativeAction(decoded)
+                        val senderId = nearbyEndpointToPlayerId[endpointId] ?: return@collect
+                        val sanitized = if (decoded is CatanAction.RollDice) {
+                            decoded.copy(forcedDieA = null, forcedDieB = null)
+                        } else {
+                            decoded
+                        }
+                        if (senderId == sanitized.actorId) {
+                            applyAuthoritativeAction(sanitized)
                         }
                     }
                 }
@@ -1570,11 +1589,7 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
             )
             _uiState.update { it.copy(disconnectedRecords = nextRecs) }
             nearbyManager.sendSeatAssigned(endpointId, GameCatalog.CATAN_ID, guestId)
-            nearbyManager.broadcastGameStateJson(
-                gameId = GameCatalog.CATAN_ID,
-                stateJson = CatanStateCodec.encodeState(restored),
-                voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled,
-            )
+            broadcastRedactedNearbyState(restored, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
             if (restored != currentState) {
                 commitAuthoritativeState(restored, _uiState.value)
             }

@@ -531,6 +531,15 @@ service cloud.firestore {
         data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isAllowedExtendedGameMap(m) {
+      return m is map &&
+        m.size() <= 7 &&
+        m.keys().hasOnly([
+          'dead_of_winter', 'shelem_classic', 'hokm_classic',
+          'hearts_classic', 'haft_khabis', 'monopoly_classic', 'catan_classic'
+        ]);
+    }
+
     function isValidLeaderboardEntry(data) {
       return data.keys().hasAll([
           'uid', 'displayName', 'avatarId',
@@ -563,9 +572,9 @@ service cloud.firestore {
         (!('marsWins' in data) || (data.marsWins is int && data.marsWins >= 0 && data.marsWins <= 100000)) &&
         (!('marsMatches' in data) || (data.marsMatches is int && data.marsMatches >= 0 && data.marsMatches <= 100000)) &&
         (!('marsPoints' in data) || (data.marsPoints is int && data.marsPoints >= 0 && data.marsPoints <= 10000000)) &&
-        (!('gameWins' in data) || (data.gameWins is map && data.gameWins.size() <= 10)) &&
-        (!('gameMatches' in data) || (data.gameMatches is map && data.gameMatches.size() <= 10)) &&
-        (!('gamePoints' in data) || (data.gamePoints is map && data.gamePoints.size() <= 10)) &&
+        (!('gameWins' in data) || isAllowedExtendedGameMap(data.gameWins)) &&
+        (!('gameMatches' in data) || isAllowedExtendedGameMap(data.gameMatches)) &&
+        (!('gamePoints' in data) || isAllowedExtendedGameMap(data.gamePoints)) &&
         data.totalOnlineWins <= data.totalOnlineMatches &&
         data.riskWins <= data.riskMatches &&
         data.chinatownWins <= data.chinatownMatches &&
@@ -602,35 +611,80 @@ service cloud.firestore {
         inc.get('lastMatchRoomId', '') == ext.get('lastMatchRoomId', '');
     }
 
-    function leaderboardCountersMonotonic(inc, ext) {
-      return inc.riskMatches >= ext.riskMatches && inc.riskWins >= ext.riskWins && inc.riskPoints >= ext.riskPoints &&
-        inc.chinatownMatches >= ext.chinatownMatches && inc.chinatownWins >= ext.chinatownWins && inc.chinatownPoints >= ext.chinatownPoints &&
-        inc.get('marsMatches', 0) >= ext.get('marsMatches', 0) && inc.get('marsWins', 0) >= ext.get('marsWins', 0) && inc.get('marsPoints', 0) >= ext.get('marsPoints', 0);
-    }
-
-    function hasMatchingGameCounterDelta(gid, wonInc, pts, inc, ext) {
+    function hasMatchingExtendedGameDelta(gid, wonInc, pts, inc, ext) {
       let incGM = inc.get('gameMatches', {});
       let extGM = ext.get('gameMatches', {});
       let incGW = inc.get('gameWins', {});
       let extGW = ext.get('gameWins', {});
       let incGP = inc.get('gamePoints', {});
       let extGP = ext.get('gamePoints', {});
-      return (
-        gid == 'risk_world'
-          ? (inc.riskMatches == ext.get('riskMatches', 0) + 1 && inc.riskWins == ext.get('riskWins', 0) + wonInc && inc.riskPoints == ext.get('riskPoints', 0) + pts)
-          : gid == 'chinatown_1965'
-            ? (inc.chinatownMatches == ext.get('chinatownMatches', 0) + 1 && inc.chinatownWins == ext.get('chinatownWins', 0) + wonInc && inc.chinatownPoints == ext.get('chinatownPoints', 0) + pts)
-            : gid == 'terraforming_mars'
-              ? (inc.get('marsMatches', 0) == ext.get('marsMatches', 0) + 1 && inc.get('marsWins', 0) == ext.get('marsWins', 0) + wonInc && inc.get('marsPoints', 0) == ext.get('marsPoints', 0) + pts)
-              : (
-                  inc.riskMatches == ext.get('riskMatches', 0) &&
-                  inc.chinatownMatches == ext.get('chinatownMatches', 0) &&
-                  inc.get('marsMatches', 0) == ext.get('marsMatches', 0) &&
-                  incGM.get(gid, 0) == extGM.get(gid, 0) + 1 &&
-                  incGW.get(gid, 0) == extGW.get(gid, 0) + wonInc &&
-                  incGP.get(gid, 0) == extGP.get(gid, 0) + pts
-                )
-      );
+      return inc.riskMatches == ext.get('riskMatches', 0) &&
+        inc.riskWins == ext.get('riskWins', 0) &&
+        inc.riskPoints == ext.get('riskPoints', 0) &&
+        inc.chinatownMatches == ext.get('chinatownMatches', 0) &&
+        inc.chinatownWins == ext.get('chinatownWins', 0) &&
+        inc.chinatownPoints == ext.get('chinatownPoints', 0) &&
+        inc.get('marsMatches', 0) == ext.get('marsMatches', 0) &&
+        inc.get('marsWins', 0) == ext.get('marsWins', 0) &&
+        inc.get('marsPoints', 0) == ext.get('marsPoints', 0) &&
+        incGM.diff(extGM).affectedKeys().hasOnly([gid]) &&
+        incGW.diff(extGW).affectedKeys().hasOnly([gid]) &&
+        incGP.diff(extGP).affectedKeys().hasOnly([gid]) &&
+        incGM.get(gid, 0) is int &&
+        incGW.get(gid, 0) is int &&
+        incGP.get(gid, 0) is int &&
+        incGM.get(gid, 0) == extGM.get(gid, 0) + 1 &&
+        incGW.get(gid, 0) == extGW.get(gid, 0) + wonInc &&
+        incGP.get(gid, 0) == extGP.get(gid, 0) + pts;
+    }
+
+    function hasMatchingGameCounterDelta(gid, wonInc, pts, inc, ext) {
+      return gid == 'risk_world'
+        ? (
+            inc.riskMatches == ext.get('riskMatches', 0) + 1 &&
+            inc.riskWins == ext.get('riskWins', 0) + wonInc &&
+            inc.riskPoints == ext.get('riskPoints', 0) + pts &&
+            inc.chinatownMatches == ext.get('chinatownMatches', 0) &&
+            inc.chinatownWins == ext.get('chinatownWins', 0) &&
+            inc.chinatownPoints == ext.get('chinatownPoints', 0) &&
+            inc.get('marsMatches', 0) == ext.get('marsMatches', 0) &&
+            inc.get('marsWins', 0) == ext.get('marsWins', 0) &&
+            inc.get('marsPoints', 0) == ext.get('marsPoints', 0) &&
+            inc.get('gameMatches', {}) == ext.get('gameMatches', {}) &&
+            inc.get('gameWins', {}) == ext.get('gameWins', {}) &&
+            inc.get('gamePoints', {}) == ext.get('gamePoints', {})
+          )
+        : gid == 'chinatown_1965'
+          ? (
+              inc.chinatownMatches == ext.get('chinatownMatches', 0) + 1 &&
+              inc.chinatownWins == ext.get('chinatownWins', 0) + wonInc &&
+              inc.chinatownPoints == ext.get('chinatownPoints', 0) + pts &&
+              inc.riskMatches == ext.get('riskMatches', 0) &&
+              inc.riskWins == ext.get('riskWins', 0) &&
+              inc.riskPoints == ext.get('riskPoints', 0) &&
+              inc.get('marsMatches', 0) == ext.get('marsMatches', 0) &&
+              inc.get('marsWins', 0) == ext.get('marsWins', 0) &&
+              inc.get('marsPoints', 0) == ext.get('marsPoints', 0) &&
+              inc.get('gameMatches', {}) == ext.get('gameMatches', {}) &&
+              inc.get('gameWins', {}) == ext.get('gameWins', {}) &&
+              inc.get('gamePoints', {}) == ext.get('gamePoints', {})
+            )
+          : gid == 'terraforming_mars'
+            ? (
+                inc.get('marsMatches', 0) == ext.get('marsMatches', 0) + 1 &&
+                inc.get('marsWins', 0) == ext.get('marsWins', 0) + wonInc &&
+                inc.get('marsPoints', 0) == ext.get('marsPoints', 0) + pts &&
+                inc.riskMatches == ext.get('riskMatches', 0) &&
+                inc.riskWins == ext.get('riskWins', 0) &&
+                inc.riskPoints == ext.get('riskPoints', 0) &&
+                inc.chinatownMatches == ext.get('chinatownMatches', 0) &&
+                inc.chinatownWins == ext.get('chinatownWins', 0) &&
+                inc.chinatownPoints == ext.get('chinatownPoints', 0) &&
+                inc.get('gameMatches', {}) == ext.get('gameMatches', {}) &&
+                inc.get('gameWins', {}) == ext.get('gameWins', {}) &&
+                inc.get('gamePoints', {}) == ext.get('gamePoints', {})
+              )
+            : hasMatchingExtendedGameDelta(gid, wonInc, pts, inc, ext);
     }
 
     function hasMatchingNewMatchReceipt(userId, roomId, inc, ext) {
@@ -644,6 +698,21 @@ service cloud.firestore {
         (inc.totalOnlineWins - ext.get('totalOnlineWins', 0)) == wonInc &&
         (inc.ratingPoints - ext.get('ratingPoints', 0)) == receipt.pointsAwarded &&
         hasMatchingGameCounterDelta(receipt.gameId, wonInc, receipt.pointsAwarded, inc, ext);
+    }
+
+    function matchesFinishedOnlineRoom(roomId, uid, inc) {
+      let roomPath = /databases/$(database)/documents/onlineRooms/$(roomId);
+      let room = get(roomPath).data;
+      return exists(roomPath) &&
+        room.status == 'FINISHED' &&
+        room.phase in ['GAME_OVER', 'MATCH_OVER', 'MARS_GAME_OVER'] &&
+        room.revision >= 1 &&
+        room.gameId == inc.gameId &&
+        uid in room.memberUids &&
+        room.memberUids.size() >= 2 &&
+        'winnerUids' in room &&
+        room.winnerUids is list &&
+        inc.won == (uid in room.winnerUids);
     }
 
     function isValidBlockedUser(data) {
@@ -1484,16 +1553,7 @@ service cloud.firestore {
         isValidOnlineMatchReceipt(incoming()) &&
         incoming().userId == request.auth.uid &&
         incoming().roomId == roomId &&
-        exists(/databases/$(database)/documents/onlineRooms/$(roomId)) &&
-        get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.status == 'FINISHED' &&
-        get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.phase in ['GAME_OVER', 'MATCH_OVER', 'MARS_GAME_OVER'] &&
-        get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.revision >= 1 &&
-        get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.gameId == incoming().gameId &&
-        request.auth.uid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.memberUids &&
-        get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.memberUids.size() >= 2 &&
-        'winnerUids' in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data &&
-        get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.winnerUids is list &&
-        incoming().won == (request.auth.uid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.winnerUids);
+        matchesFinishedOnlineRoom(roomId, request.auth.uid, incoming());
 
       allow update: if false;
 
@@ -1536,11 +1596,14 @@ service cloud.firestore {
         isValidLeaderboardEntry(incoming()) &&
         incoming().uid == request.auth.uid &&
         (
-          // Zero-stat profile registration
+          // Zero-stat profile registration (extended game maps must also be empty)
           (
             incoming().totalOnlineMatches == 0 &&
             incoming().totalOnlineWins == 0 &&
-            incoming().ratingPoints == 0
+            incoming().ratingPoints == 0 &&
+            incoming().get('gameMatches', {}).size() == 0 &&
+            incoming().get('gameWins', {}).size() == 0 &&
+            incoming().get('gamePoints', {}).size() == 0
           ) ||
           // First online match result paired atomically with a verified finished-room receipt
           (
@@ -1567,12 +1630,6 @@ service cloud.firestore {
           leaderboardStatsUnchanged(incoming(), existing()) ||
           // Single-match stat increment verified atomically against a newly created finished-room receipt
           (
-            incoming().totalOnlineMatches == existing().totalOnlineMatches + 1 &&
-            incoming().totalOnlineWins >= existing().totalOnlineWins &&
-            incoming().totalOnlineWins <= existing().totalOnlineWins + 1 &&
-            incoming().ratingPoints >= existing().ratingPoints &&
-            incoming().ratingPoints <= existing().ratingPoints + 150 &&
-            leaderboardCountersMonotonic(incoming(), existing()) &&
             'lastMatchRoomId' in incoming() &&
             incoming().lastMatchRoomId != existing().get('lastMatchRoomId', '') &&
             hasMatchingNewMatchReceipt(

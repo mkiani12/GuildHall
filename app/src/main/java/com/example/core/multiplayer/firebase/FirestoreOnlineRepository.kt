@@ -214,7 +214,10 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
 
     fun generateRoomCode(): String {
         val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-        return (1..6).map { alphabet.random() }.joinToString("")
+        val rng = java.security.SecureRandom()
+        return buildString(6) {
+            repeat(6) { append(alphabet[rng.nextInt(alphabet.length)]) }
+        }
     }
 
     companion object {
@@ -274,7 +277,8 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                         "businessType" to v.businessType,
                     ).filterValues { it != null }.mapValues { it.value!! }
                 }
-            val offersList = state.tradeOffers.takeLast(30).map { offer ->
+            val offersSource = if (redactSecrets) state.tradeOffers.takeLast(30) else state.tradeOffers
+            val offersList = offersSource.map { offer ->
                 mapOf(
                     "offerId" to offer.offerId,
                     "fromPlayerId" to offer.fromPlayerId,
@@ -291,7 +295,8 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                     "counteringOfferId" to offer.counteringOfferId,
                 ).filterValues { it != null }.mapValues { it.value!! }
             }
-            val ledgerList = state.ledger.takeLast(40).map { e ->
+            val ledgerSource = if (redactSecrets) state.ledger.takeLast(40) else state.ledger
+            val ledgerList = ledgerSource.map { e ->
                 mapOf(
                     "id" to e.id,
                     "year" to e.year,
@@ -1293,7 +1298,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                                 gameState = hydratedChinatown,
                             )
                         )
-                    } else if (!isPublicRedacted || uid !in room.memberUids) {
+                    } else if (room.status != "IN_PROGRESS" || !isPublicRedacted || uid !in room.memberUids) {
                         emit(room)
                     }
                 }
@@ -1782,10 +1787,10 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         val tradeOffers = (map["tradeOffers"] as? List<*>)?.mapNotNull {
             (it as? Map<String, Any?>)?.let { m -> decodeTradeOffer(m) }
         } ?: emptyList()
-        val ledger = (map["ledger"] as? List<*>)?.mapNotNull { entry ->
-            val m = entry as? Map<String, Any?> ?: return@mapNotNull null
+        val ledger = (map["ledger"] as? List<*>)?.mapIndexedNotNull { idx, entry ->
+            val m = entry as? Map<String, Any?> ?: return@mapIndexedNotNull null
             LedgerEvent(
-                id = m["id"] as? String ?: UUID.randomUUID().toString(),
+                id = (m["id"] as? String)?.takeIf { it.isNotBlank() } ?: "ledger_${revision}_$idx",
                 year = (m["year"] as? Number)?.toInt() ?: year,
                 summary = m["summary"] as? String ?: "",
                 category = m["category"] as? String ?: "INFO",

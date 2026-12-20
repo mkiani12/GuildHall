@@ -167,19 +167,26 @@ class OnlineStateRedactionTest {
             seed = 42L,
             sessionId = "ROOM7K",
         )
+        val withDrawn = state.copy(drawnPlayableCardId = "HEARTS_7")
         val placeholder = HaftKhabisCard(HaftKhabisSuit.SPADES, HaftKhabisRank.TWO)
-        val publicMap = HaftKhabisStateCodec.encodeBoardMap(state)
+        val publicMap = HaftKhabisStateCodec.encodeBoardMap(withDrawn)
         assertEquals(true, publicMap["publicRedacted"])
         val publicDecoded = HaftKhabisStateCodec.decodeBoardMap(publicMap)!!
         assertTrue(publicDecoded.players.all { p -> p.hand.all { it == placeholder } })
-        assertEquals(state.drawStock.size, publicDecoded.drawStock.size)
+        assertEquals(withDrawn.drawStock.size, publicDecoded.drawStock.size)
         assertTrue(publicDecoded.drawStock.all { it == placeholder })
+        assertNull(publicDecoded.drawnPlayableCardId)
 
-        val seats = HaftKhabisStateCodec.encodePrivateSeatPayloads(state, listOf(hostUid, guestUid), hostUid)
+        val seats = HaftKhabisStateCodec.encodePrivateSeatPayloads(withDrawn, listOf(hostUid, guestUid), hostUid)
         val guestDecoded = HaftKhabisStateCodec.decodeBoardMap(seats[guestUid]!!)!!
-        assertEquals(state.players[1].hand, guestDecoded.players[1].hand)
+        assertEquals(withDrawn.players[1].hand, guestDecoded.players[1].hand)
         assertTrue(guestDecoded.players[0].hand.all { it == placeholder })
         assertTrue(guestDecoded.drawStock.all { it == placeholder })
+        if (withDrawn.currentSeat == 1) {
+            assertEquals("HEARTS_7", guestDecoded.drawnPlayableCardId)
+        } else {
+            assertNull(guestDecoded.drawnPlayableCardId)
+        }
     }
 
     @Test
@@ -374,5 +381,34 @@ class OnlineStateRedactionTest {
         assertNotNull(guestPlayers.first { it["id"] == guestUid }["dealtLotIds"])
         assertEquals(state.players[1].dealtLotIds, guestPlayers.first { it["id"] == guestUid }["dealtLotIds"])
         assertTrue((guestPlayers.first { it["id"] == hostUid }["dealtLotIds"] as List<*>).isEmpty())
+
+        // Nearby P2P viewer redaction helper (SEC-18)
+        val nearbyGuestState = ChinatownEngine.redactStateForViewer(state, viewerPlayerId = guestUid)
+        assertTrue(nearbyGuestState.lotDeck.isEmpty())
+        assertTrue(nearbyGuestState.shopBag.isEmpty())
+        assertEquals(state.players[1].dealtLotIds, nearbyGuestState.playerById(guestUid)!!.dealtLotIds)
+        assertTrue(nearbyGuestState.playerById(hostUid)!!.dealtLotIds.isEmpty())
+        assertTrue(nearbyGuestState.playerById(hostUid)!!.shopHand.isEmpty())
+    }
+
+    @Test
+    fun riskNearbyRedactedJsonHidesOpponentMissionsAndDeck() {
+        val state = RiskEngine.createNewMatch(
+            seats = listOf(
+                LobbySeat(id = hostUid, name = "Host", colorIndex = 0, host = true),
+                LobbySeat(id = guestUid, name = "Guest", colorIndex = 1),
+                LobbySeat(id = "bot_2", name = "Bot 2", colorIndex = 2, isBot = true),
+            ),
+            mode = GameMode.NEARBY_LOCAL,
+            victoryMode = RiskVictoryMode.SECRET_MISSIONS,
+            sessionId = "NEARBYRK",
+            random = Random(99),
+        )
+        val json = RiskStateCodec.stateToRedactedJson(state, viewerPlayerId = guestUid)
+        val decoded = RiskStateCodec.stateFromJson(json)!!
+        assertTrue(decoded.cardDeck.isEmpty())
+        assertTrue(decoded.botMinds.isEmpty())
+        assertEquals(state.playerById(guestUid)!!.secretMissionId, decoded.playerById(guestUid)!!.secretMissionId)
+        assertNull(decoded.playerById(hostUid)!!.secretMissionId)
     }
 }

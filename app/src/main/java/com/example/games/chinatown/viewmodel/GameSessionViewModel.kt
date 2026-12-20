@@ -1083,7 +1083,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 com.example.games.hearts.model.HeartsPlayMode.NEARBY -> GameMode.NEARBY_LOCAL.name
                 com.example.games.hearts.model.HeartsPlayMode.PASS_AND_PLAY -> GameMode.PASS_AND_PLAY.name
             }
-            val heartsPlayerCount = completion.playerCount.coerceIn(3, 5)
+            val heartsPlayerCount = completion.playerCount.coerceIn(2, 10)
             localStorageRepo.recordCompletedMatch(
                 matchKey = "hearts_${completion.sessionId}",
                 gameId = GameCatalog.HEARTS_ID,
@@ -2438,8 +2438,21 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             )
         }
         nearbyManager.updateHostMatchStatus(inMatch = true)
-        nearbyManager.broadcastGameState(state, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
+        broadcastRedactedNearbyGameState(state, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
         nudgeChinatownBotIfNeeded()
+    }
+
+    private fun broadcastRedactedNearbyGameState(state: GameState, voiceChatEnabled: Boolean? = null) {
+        val endpoints = nearbyManager.state.value.connectedEndpoints.keys.toList()
+        if (endpoints.isEmpty()) return
+        endpoints.forEach { epId ->
+            val viewerId = nearbyEndpointToPlayerId[epId]
+            nearbyManager.sendGameStateToEndpoint(
+                endpointId = epId,
+                gameState = ChinatownEngine.redactStateForViewer(state, viewerPlayerId = viewerId),
+                voiceChatEnabled = voiceChatEnabled,
+            )
+        }
     }
 
     private fun observeNearbyPackets() {
@@ -2490,11 +2503,11 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                                     val restored = ChinatownEngine.restoreHumanPlayer(activeGame, canonicalId)
                                     if (restored.revision != activeGame.revision) {
                                         _uiState.update { it.copy(gameState = restored) }
-                                        nearbyManager.broadcastGameState(restored, voiceChatEnabled = voiceEnabled)
+                                        broadcastRedactedNearbyGameState(restored, voiceChatEnabled = voiceEnabled)
                                     }
                                     nearbyManager.sendGameStateToEndpoint(
                                         endpointId = endpointId,
-                                        gameState = restored,
+                                        gameState = ChinatownEngine.redactStateForViewer(restored, viewerPlayerId = canonicalId),
                                         voiceChatEnabled = voiceEnabled,
                                     )
                                 }
@@ -2597,9 +2610,12 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         }
                     }
                     "STATE_SYNC" -> {
+                        if (nearbyManager.state.value.role == NearbyRole.HOST) return@collect
+                        val hostEp = nearbyManager.state.value.hostEndpointId
+                        if (hostEp != null && endpointId != hostEp) return@collect
                         packet.gameState?.let { incomingState ->
                             _uiState.update { current ->
-                                if (current.gameState == null || incomingState.revision >= current.gameState.revision) {
+                                if (current.gameState == null || incomingState.revision > current.gameState.revision || incomingState.sessionId != current.gameState.sessionId) {
                                     current.copy(
                                         activePreparation = null,
                                         gameState = incomingState,
@@ -2613,12 +2629,14 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     }
                     "PLAYER_ACTION" -> {
                         if (nearbyManager.state.value.role == NearbyRole.HOST) {
-                            val action = packet.action ?: return@collect
+                            val boundSenderId = nearbyEndpointToPlayerId[endpointId] ?: return@collect
+                            val rawAction = packet.action ?: return@collect
+                            val action = rawAction.copy(senderId = boundSenderId)
                             val current = _uiState.value.gameState ?: return@collect
                             ChinatownEngine.applyAction(current, action)
                                 .onSuccess { updated ->
                                     _uiState.update { it.copy(gameState = updated) }
-                                    nearbyManager.broadcastGameState(updated, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
+                                    broadcastRedactedNearbyGameState(updated, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
                                 }
                                 .onFailure { err ->
                                     postBanner(err.message ?: "Invalid player move ignored.")
@@ -2643,7 +2661,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     if (replaced.revision != active.revision) {
                         val pName = active.playerById(pid)?.name ?: "Player"
                         _uiState.update { it.copy(gameState = replaced) }
-                        nearbyManager.broadcastGameState(replaced, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
+                        broadcastRedactedNearbyGameState(replaced, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
                         postBanner("$pName left — Smart Bot took over!")
                     }
                 } else {
@@ -2708,7 +2726,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                             bannerMessage = "${target.name} replaced by Smart Bot.",
                         )
                     }
-                    nearbyManager.broadcastGameState(updated, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
+                    broadcastRedactedNearbyGameState(updated, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
                 }
             }
             GameMode.ONLINE -> {
@@ -2820,7 +2838,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     }
                     GameMode.NEARBY_LOCAL -> {
                         _uiState.update { it.copy(gameState = updated) }
-                        nearbyManager.broadcastGameState(updated, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
+                        broadcastRedactedNearbyGameState(updated, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
                     }
                     GameMode.ONLINE -> {
                         _uiState.update { it.copy(gameState = updated) }
@@ -5780,7 +5798,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                                     bannerMessage = null,
                                 )
                             }
-                            nearbyManager.broadcastGameState(updated, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
+                            broadcastRedactedNearbyGameState(updated, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
                         }
                         .onFailure { err ->
                             postBanner(err.message ?: "Invalid move.")

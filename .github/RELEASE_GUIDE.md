@@ -3,18 +3,18 @@
 ## Automated Pipelines Included
 
 - **`.github/workflows/android-ci.yml`**: On every push or PR to `main`/`master`, runs the Firestore security rules emulator suite (`firestore.test.js`), runs the GuildHall compliance gate (`ContributingGuideComplianceTest`) and full unit/Robolectric suite across all 10 games, builds & `apksigner`-verifies a signed ready-to-install Release APK using a monotonic CI `versionCode` in the **`100,000+` band** (`100000 + run_number`), runs Android Lint, and uploads the APK artifact.
-- **`.github/workflows/release.yml`**: On any pushed semantic version tag (`v*.*.*`) or manual run from **Actions -> Release GuildHall**, computes a strictly monotonic `versionCode` in the **`1,000,000+` band** (`major * 1,000,000 + minor * 10,000 + patch * 100 + preReleaseRank`, where `alpha=0..29`, `beta=30..59`, `rc=60..98`, `final=99`), runs the unit test gate, materializes Firebase config, builds & verifies the signed ready-to-install **Release APK** (`GuildHall-<tag>.apk`) and **AAB** (`GuildHall-<tag>.aab`), publishes `SIGNING_CERT_SHA256.txt` and `SHA256SUMS.txt`, and attaches all binaries directly to the GitHub Release page.
+- **`.github/workflows/release.yml`**: On any pushed semantic version tag (`v*.*.*`) or manual run from **Actions -> Release GuildHall**, validates the tag and computes a strictly monotonic `versionCode` in the **`1,000,000+` band** via `.github/scripts/compute_release_version.sh` (`major * 1,000,000 + minor * 10,000 + patch * 100 + preReleaseRank`, where `alpha=0..29`, `beta=30..59`, `rc=60..98`, `final=99`), optionally verifies the tag signature when `RELEASE_TAG_GPG_PUBLIC_KEY` or `RELEASE_TAG_ALLOWED_SIGNERS` is configured, runs the unit test gate, materializes Firebase config, builds & verifies the signed ready-to-install **Release APK** (`GuildHall-<tag>.apk`) and **AAB** (`GuildHall-<tag>.aab`), publishes `SIGNING_CERT_SHA256.txt` and `SHA256SUMS.txt`, and attaches all binaries directly to the GitHub Release page.
 
 ## Publishing a Release With Attached Ready-to-Install APK
 
 1. Push this project to your GitHub repository (via **AI Studio -> Push to GitHub** or local git push).
 2. Trigger a release using **either** method:
-   - **Git CLI (recommended — signed release tag)**:
+   - **Git CLI (signed tag recommended)**:
      ```bash
      git tag -s v1.1.0 -m "Release v1.1.0 — GuildHall"
      git push origin v1.1.0
      ```
-   - **GitHub Web UI (rebuild/republish an existing tag)**: Open **Actions -> Release GuildHall -> Run workflow**, enter an existing semantic tag on `origin` (e.g. `v1.1.0`), and click **Run workflow**.
+   - **GitHub Web UI (rebuild/republish an existing tag)**: Open **Actions -> Release GuildHall -> Run workflow**, enter an existing semantic tag on `origin` (e.g. `v1.1.0`), and click **Run workflow** (the workflow never mints unsigned bot tags; it checks out that exact tag ref).
 
 ## Guaranteeing Seamless In-Place Android Updates
 
@@ -44,5 +44,8 @@ Add your signing keystore and Firebase config once in **GitHub Repo -> Settings 
 | `STORE_PASSWORD` | Releases (with custom keystore) | Strong keystore password for `RELEASE_KEYSTORE_BASE64` |
 | `KEY_PASSWORD` | Releases (with custom keystore) | Strong private key password for the `upload` alias |
 | `GOOGLE_SERVICES_JSON_BASE64` | **Required for Releases** (optional for CI) | Base64-encoded `app/google-services.json` materialized after unit tests |
+| `RELEASE_TAG_GPG_PUBLIC_KEY` | Optional (Releases) | ASCII-armored GPG public key; when set, `release.yml` enforces `git verify-tag` |
+| `RELEASE_TAG_ALLOWED_SIGNERS` | Optional (Releases) | SSH `allowed_signers` content; when set (and GPG key unset), `release.yml` enforces SSH `git verify-tag` |
 
 - **CI vs. Release behavior**: `android-ci.yml` runs cleanly even before secrets are configured (emitting a warning if using an ephemeral key), while `release.yml` enforces both a persistent signing keystore (`RELEASE_KEYSTORE_BASE64`) and Firebase configuration (`GOOGLE_SERVICES_JSON_BASE64`) so GitHub Releases never ship broken online features or throwaway certificates that break Android in-place updates. Every release records its certificate fingerprint in `SIGNING_CERT_SHA256.txt`.
+- **Tag signature enforcement**: Unless `RELEASE_TAG_GPG_PUBLIC_KEY` or `RELEASE_TAG_ALLOWED_SIGNERS` is configured (or GitHub Tag Protection enforces verified signatures), `release.yml` verifies tag existence and semantic format only and emits a notice that cryptographic tag verification was skipped.

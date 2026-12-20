@@ -1706,7 +1706,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
                 dodgedQueenEntireMatch = dodgedQueenEntireMatch,
                 capturedJackOfDiamonds = capturedJackOfDiamonds,
                 onlineRoomCode = state.sessionId.takeIf { state.mode == HeartsPlayMode.ONLINE },
-                playerCount = state.seatCount.coerceIn(2, 6),
+                playerCount = state.seatCount.coerceIn(2, 10),
             ),
         )
         _missionEvents.tryEmit(

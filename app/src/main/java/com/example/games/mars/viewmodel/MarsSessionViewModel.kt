@@ -749,9 +749,22 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                 bannerMessage = null,
             )
         }
-        nearbyManager.broadcastMarsState(MarsStateCodec.encodeState(match), ui.nearbyVoiceChatEnabled)
+        broadcastRedactedNearbyState(match, ui.nearbyVoiceChatEnabled)
         ensureDisconnectWatchdogRunning()
         scheduleBotsIfNeeded(match)
+    }
+
+    private fun broadcastRedactedNearbyState(state: MarsMatchState, voiceChatEnabled: Boolean? = null) {
+        val endpoints = nearbyManager.state.value.connectedEndpoints.keys.toList()
+        if (endpoints.isEmpty()) return
+        endpoints.forEach { epId ->
+            val viewerId = nearbyEndpointToPlayerId[epId]
+            nearbyManager.sendMarsStateToEndpoint(
+                endpointId = epId,
+                marsStateJson = MarsStateCodec.encodeRedactedState(state, viewerPlayerId = viewerId),
+                voiceChatEnabled = voiceChatEnabled,
+            )
+        }
     }
 
     fun stopNearbySession() {
@@ -791,8 +804,8 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                                 bannerMessage = "$targetName disconnected (1:30 countdown to Smart Bot).",
                             )
                         }
-                        nearbyManager.broadcastMarsState(
-                            MarsStateCodec.encodeState(marked),
+                        broadcastRedactedNearbyState(
+                            marked,
                             _uiState.value.nearbyVoiceChatEnabled,
                         )
                         ensureDisconnectWatchdogRunning()
@@ -862,13 +875,13 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                                         }
                                         if (restored.revision != existingMatch.revision) {
                                             _uiState.update { it.copy(matchState = restored) }
-                                            nearbyManager.broadcastMarsState(MarsStateCodec.encodeState(restored), voiceEnabled)
+                                            broadcastRedactedNearbyState(restored, voiceEnabled)
                                             scheduleBotsIfNeeded(restored)
                                         }
                                         nearbyManager.sendSeatAssigned(endpointId, GameCatalog.MARS_ID, canonicalId)
                                         nearbyManager.sendMarsStateToEndpoint(
                                             endpointId,
-                                            MarsStateCodec.encodeState(restored),
+                                            MarsStateCodec.encodeRedactedState(restored, viewerPlayerId = canonicalId),
                                             voiceEnabled,
                                         )
                                     }
@@ -958,8 +971,13 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                         _uiState.update { it.copy(localPlayerId = assigned, viewingPlayerId = assigned) }
                     }
                     "STATE_SYNC" -> {
+                        if (nearbyManager.state.value.role == NearbyRole.HOST) return@collect
+                        val hostEp = nearbyManager.state.value.hostEndpointId
+                        if (hostEp != null && endpointId != hostEp) return@collect
                         val raw = packet.marsStateJson ?: return@collect
                         val decoded = MarsStateCodec.decodeState(raw) ?: return@collect
+                        val prev = _uiState.value.matchState
+                        if (prev != null && prev.matchId == decoded.matchId && decoded.revision <= prev.revision) return@collect
                         _uiState.update {
                             it.copy(
                                 activePreparation = null,
@@ -972,9 +990,10 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                     }
                     "PLAYER_ACTION" -> {
                         if (nearbyManager.state.value.role == NearbyRole.HOST) {
+                            val boundPlayerId = nearbyEndpointToPlayerId[endpointId] ?: return@collect
                             val raw = packet.marsActionJson ?: return@collect
                             val action = MarsStateCodec.decodeAction(raw) ?: return@collect
-                            applyAuthoritativeAction(action)
+                            applyAuthoritativeAction(action.copy(playerId = boundPlayerId))
                         }
                     }
                 }
@@ -1211,7 +1230,7 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                 if (updated.revision != state.revision) {
                     _uiState.update { it.copy(matchState = updated) }
                     if (updated.mode == MarsPlayMode.NEARBY_LOCAL) {
-                        nearbyManager.broadcastMarsState(MarsStateCodec.encodeState(updated), cur.nearbyVoiceChatEnabled)
+                        broadcastRedactedNearbyState(updated, cur.nearbyVoiceChatEnabled)
                     } else if (updated.mode == MarsPlayMode.ONLINE) {
                         cur.activeOnlineRoomCode?.let { code -> commitOnlineStateToFirestore(code, updated) }
                     }
@@ -1290,7 +1309,7 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                                 }
                                 val rawJson = env.rawPayload["marsActionJson"] as? String ?: continue
                                 val parsed = MarsStateCodec.decodeAction(rawJson) ?: continue
-                                applyAuthoritativeAction(parsed)
+                                applyAuthoritativeAction(parsed.copy(playerId = env.senderUid))
                             }
                         }
                         repo.markActionProcessed(roomCode, env.actionId)
@@ -1318,7 +1337,7 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
         if (updated.revision == state.revision) return
         _uiState.update { it.copy(matchState = updated) }
         if (state.mode == MarsPlayMode.NEARBY_LOCAL) {
-            nearbyManager.broadcastMarsState(MarsStateCodec.encodeState(updated), _uiState.value.nearbyVoiceChatEnabled)
+            broadcastRedactedNearbyState(updated, _uiState.value.nearbyVoiceChatEnabled)
         } else if (state.mode == MarsPlayMode.ONLINE) {
             _uiState.value.activeOnlineRoomCode?.let { code -> commitOnlineStateToFirestore(code, updated) }
         }
@@ -1358,7 +1377,7 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                     val patched = MarsDisconnectManager.reclaimSeatFromBot(state, uid)
                     if (patched.revision != state.revision) {
                         _uiState.update { it.copy(matchState = patched) }
-                        nearbyManager.broadcastMarsState(MarsStateCodec.encodeState(patched), _uiState.value.nearbyVoiceChatEnabled)
+                        broadcastRedactedNearbyState(patched, _uiState.value.nearbyVoiceChatEnabled)
                         scheduleBotsIfNeeded(patched)
                     }
                 } else {
@@ -1463,7 +1482,7 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
 
                 // Sync across network if needed
                 if (next.mode == MarsPlayMode.NEARBY_LOCAL && nearbyManager.state.value.role == NearbyRole.HOST) {
-                    nearbyManager.broadcastMarsState(MarsStateCodec.encodeState(next), _uiState.value.nearbyVoiceChatEnabled)
+                    broadcastRedactedNearbyState(next, _uiState.value.nearbyVoiceChatEnabled)
                 } else if (next.mode == MarsPlayMode.ONLINE) {
                     _uiState.value.activeOnlineRoomCode?.let { code -> commitOnlineStateToFirestore(code, next) }
                 } else if (next.mode == MarsPlayMode.PASS_AND_PLAY || next.mode == MarsPlayMode.SOLO_14_GEN) {

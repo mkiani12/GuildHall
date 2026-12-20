@@ -38,6 +38,34 @@ object RiskStateCodec {
     private val optionsAdapter = moshi.adapter(RiskMatchOptions::class.java)
 
     fun stateToJson(state: RiskGameState): String = stateAdapter.toJson(state)
+    fun stateToRedactedJson(state: RiskGameState, viewerPlayerId: String?): String {
+        val isGameOver = state.phase == RiskPhase.GAME_OVER.name
+        val redactedPlayers = state.players.map { p ->
+            val canSeePrivate = isGameOver || (viewerPlayerId != null && p.id == viewerPlayerId)
+            if (canSeePrivate) {
+                p
+            } else {
+                p.copy(
+                    cards = p.cards.mapIndexed { idx, _ ->
+                        RiskCard(
+                            id = "HIDDEN_${p.id}_$idx",
+                            territoryId = null,
+                            type = "INFANTRY",
+                            stars = 0,
+                        )
+                    },
+                    secretMissionId = null,
+                )
+            }
+        }
+        return stateToJson(
+            state.copy(
+                players = redactedPlayers,
+                cardDeck = emptyList(),
+                botMinds = emptyMap(),
+            )
+        )
+    }
     fun stateFromJson(json: String): RiskGameState? = runCatching { stateAdapter.fromJson(json) }.getOrNull()
 
     fun actionToJson(action: RiskAction): String = actionAdapter.toJson(action)

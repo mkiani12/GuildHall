@@ -3828,6 +3828,171 @@ test("Online Room Chat Messages (SEC-13): member access, anti-spoofing, immutabi
   await assertSucceeds(aliceMsgRef.delete());
 });
 
+// ============================================================================
+// 32. SEC-01 Hardening: Extended-game leaderboard maps strictly validated
+// ============================================================================
+test("32. Leaderboard extended game maps block poisoning on create and receipt update", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+
+  // 1. Zero-stat create attempting to poison gamePoints/gameMatches is REJECTED
+  await assertFails(
+    aliceDb.collection("leaderboard").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Alice",
+      avatarId: 1,
+      totalOnlineWins: 0,
+      totalOnlineMatches: 0,
+      ratingPoints: 0,
+      riskWins: 0,
+      riskMatches: 0,
+      riskPoints: 0,
+      chinatownWins: 0,
+      chinatownMatches: 0,
+      chinatownPoints: 0,
+      gameWins: { monopoly_classic: 1 },
+      gameMatches: { monopoly_classic: 1 },
+      gamePoints: { monopoly_classic: 999999 },
+      updatedAt: nowPast(500),
+    })
+  );
+
+  // 2. Zero-stat create with unknown map key is REJECTED
+  await assertFails(
+    aliceDb.collection("leaderboard").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Alice",
+      avatarId: 1,
+      totalOnlineWins: 0,
+      totalOnlineMatches: 0,
+      ratingPoints: 0,
+      riskWins: 0,
+      riskMatches: 0,
+      riskPoints: 0,
+      chinatownWins: 0,
+      chinatownMatches: 0,
+      chinatownPoints: 0,
+      gamePoints: { fake_game_id: 0 },
+      updatedAt: nowPast(500),
+    })
+  );
+
+  // 3. Clean zero-stat create SUCCEEDS
+  await assertSucceeds(
+    aliceDb.collection("leaderboard").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Alice",
+      avatarId: 1,
+      totalOnlineWins: 0,
+      totalOnlineMatches: 0,
+      ratingPoints: 0,
+      riskWins: 0,
+      riskMatches: 0,
+      riskPoints: 0,
+      chinatownWins: 0,
+      chinatownMatches: 0,
+      chinatownPoints: 0,
+      gameWins: {},
+      gameMatches: {},
+      gamePoints: {},
+      updatedAt: nowPast(450),
+    })
+  );
+
+  // Seed a finished Monopoly room with Alice & Bob
+  const roomCode = "SEC1MN";
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await adminDb.collection("onlineRooms").doc(roomCode).set({
+      roomCode,
+      gameId: "monopoly_classic",
+      hostUid: ALICE_UID,
+      hostName: "Alice",
+      status: "FINISHED",
+      phase: "GAME_OVER",
+      year: 1,
+      revision: 12,
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      winnerUids: [ALICE_UID],
+      finishedPlayerCount: 2,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(300),
+    });
+  });
+
+  // 4. Receipt update for monopoly_classic that ALSO mutates catan_classic is REJECTED
+  const badBatch = aliceDb.batch();
+  badBatch.set(
+    aliceDb.collection("users").doc(ALICE_UID).collection("onlineMatchReceipts").doc(roomCode),
+    {
+      userId: ALICE_UID,
+      roomId: roomCode,
+      gameId: "monopoly_classic",
+      won: true,
+      pointsAwarded: 100,
+      createdAt: nowPast(200),
+    }
+  );
+  badBatch.update(aliceDb.collection("leaderboard").doc(ALICE_UID), {
+    uid: ALICE_UID,
+    displayName: "Alice",
+    avatarId: 1,
+    totalOnlineWins: 1,
+    totalOnlineMatches: 1,
+    ratingPoints: 100,
+    riskWins: 0,
+    riskMatches: 0,
+    riskPoints: 0,
+    chinatownWins: 0,
+    chinatownMatches: 0,
+    chinatownPoints: 0,
+    gameWins: { monopoly_classic: 1 },
+    gameMatches: { monopoly_classic: 1 },
+    gamePoints: { monopoly_classic: 100, catan_classic: 5000 },
+    lastMatchRoomId: roomCode,
+    updatedAt: nowPast(200),
+  });
+  await assertFails(badBatch.commit());
+
+  // 5. Legitimate monopoly_classic receipt update SUCCEEDS
+  const goodBatch = aliceDb.batch();
+  goodBatch.set(
+    aliceDb.collection("users").doc(ALICE_UID).collection("onlineMatchReceipts").doc(roomCode),
+    {
+      userId: ALICE_UID,
+      roomId: roomCode,
+      gameId: "monopoly_classic",
+      won: true,
+      pointsAwarded: 100,
+      createdAt: nowPast(150),
+    }
+  );
+  goodBatch.update(aliceDb.collection("leaderboard").doc(ALICE_UID), {
+    uid: ALICE_UID,
+    displayName: "Alice",
+    avatarId: 1,
+    totalOnlineWins: 1,
+    totalOnlineMatches: 1,
+    ratingPoints: 100,
+    riskWins: 0,
+    riskMatches: 0,
+    riskPoints: 0,
+    chinatownWins: 0,
+    chinatownMatches: 0,
+    chinatownPoints: 0,
+    gameWins: { monopoly_classic: 1 },
+    gameMatches: { monopoly_classic: 1 },
+    gamePoints: { monopoly_classic: 100 },
+    lastMatchRoomId: roomCode,
+    updatedAt: nowPast(150),
+  });
+  await assertSucceeds(goodBatch.commit());
+});
+
+
 
 
 

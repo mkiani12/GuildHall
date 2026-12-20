@@ -50,10 +50,17 @@ object HaftKhabisStateCodec {
             HaftKhabisCard(HaftKhabisSuit.SPADES, HaftKhabisRank.TWO)
         }
         val safeDiscard = state.discardPile.takeLast(1)
+        val isMatchOver = state.phase == com.example.games.haftkhabis.model.HaftKhabisPhase.MATCH_OVER
+        val safeDrawnPlayable = if (isMatchOver || viewerSeat == state.currentSeat) {
+            state.drawnPlayableCardId
+        } else {
+            null
+        }
         val redacted = state.copy(
             players = redactedPlayers,
             drawStock = redactedStock,
             discardPile = safeDiscard,
+            drawnPlayableCardId = safeDrawnPlayable,
         )
         return encodeFullState(redacted)
     }
