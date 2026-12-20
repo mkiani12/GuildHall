@@ -398,7 +398,6 @@ fun ParchmentTradeDeskModal(
                                         }
                                     },
                                     modifier = Modifier
-                                        .height(32.dp)
                                         .testTag("modal_partner_${partner.id}"),
                                 )
                             }

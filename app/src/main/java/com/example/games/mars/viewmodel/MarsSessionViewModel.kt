@@ -863,9 +863,22 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                                 ) {
                                     is NearbySeatReconciler.LiveReconnectMatch.Reclaimed -> {
                                         val canonicalId = match.canonicalPlayerId
+                                        val authorized = nearbyManager.replacePlayerEndpoint(
+                                            playerId = canonicalId,
+                                            newEndpointId = endpointId,
+                                            presentedToken = packet.sessionToken,
+                                        )
+                                        if (!authorized) {
+                                            nearbyManager.sendJoinRejected(
+                                                endpointId = endpointId,
+                                                gameId = GameCatalog.MARS_ID,
+                                                message = "Seat identity verification failed.",
+                                            )
+                                            nearbyManager.disconnectEndpoint(endpointId)
+                                            return@collect
+                                        }
                                         nearbyEndpointToPlayerId.entries.removeAll { it.value == canonicalId && it.key != endpointId }
                                         nearbyEndpointToPlayerId[endpointId] = canonicalId
-                                        nearbyManager.replacePlayerEndpoint(canonicalId, endpointId)
 
                                         val seat = existingMatch.playerById(canonicalId)
                                         val restored = if (seat != null && seat.isBot && seat.replacedByBotFromHuman) {
@@ -887,10 +900,12 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                                     }
                                     NearbySeatReconciler.LiveReconnectMatch.RejectedAlreadyInProgress -> {
                                         nearbyManager.sendJoinRejected(endpointId, GameCatalog.MARS_ID, "Match already started.")
+                                        nearbyManager.disconnectEndpoint(endpointId)
                                     }
                                 }
                             } else if (nearbyRawSeats.size >= 5 && nearbyRawSeats.none { it.id == pid }) {
                                 nearbyManager.sendJoinRejected(endpointId, GameCatalog.MARS_ID, "Table is full (max 5).")
+                                nearbyManager.disconnectEndpoint(endpointId)
                             } else {
                                 nearbyEndpointToPlayerId.entries.removeAll { it.value == pid && it.key != endpointId }
                                 nearbyEndpointToPlayerId[endpointId] = pid

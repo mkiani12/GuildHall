@@ -19,6 +19,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
@@ -35,6 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -58,6 +60,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -933,42 +937,50 @@ fun ChinatownLandscapeMapCanvas(
                         }
                     }
                 }
-                Surface(
-                    onClick = {
-                        haptics.blockZoomOut()
-                        onFocusBlock(null)
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    color = LacquerRed,
-                    border = BorderStroke(1.2.dp, BurnishedGoldBright),
-                    shadowElevation = 6.dp,
+                Box(
                     modifier = Modifier
-                        .height(34.dp)
-                        .defaultMinSize(minWidth = 44.dp)
+                        .minimumInteractiveComponentSize()
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(role = Role.Button) {
+                            haptics.blockZoomOut()
+                            onFocusBlock(null)
+                        }
                         .testTag("back_to_full_map_button"),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = LacquerRed,
+                        border = BorderStroke(1.2.dp, BurnishedGoldBright),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .height(34.dp)
+                            .defaultMinSize(minWidth = 44.dp),
                     ) {
-                        Icon(
-                            Icons.Default.ZoomOutMap,
-                            contentDescription = strings.fullMapButton,
-                            tint = IvoryCardSurface,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Text(
-                            text = strings.fullMapButton,
-                            style = TextStyle(
-                                fontSize = 10.5.sp,
-                                lineHeight = 12.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                platformStyle = PlatformTextStyle(includeFontPadding = false),
-                            ),
-                            color = IvoryCardSurface,
-                            maxLines = 1,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.ZoomOutMap,
+                                contentDescription = strings.fullMapButton,
+                                tint = IvoryCardSurface,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = strings.fullMapButton,
+                                style = TextStyle(
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                ),
+                                color = IvoryCardSurface,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }

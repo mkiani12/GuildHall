@@ -161,3 +161,44 @@ A follow-up re-audit reviewed commit `c885481` on GitHub `origin/main` and verif
    - Added unit tests for `NEW-01` (`NearbyEndpointAuthRegistry`), `SEC-17` (expanded path redaction), `SEC-20` (`CatanStateCodec.sanitizeNetworkAction` & `RiskStateCodec.sanitizeNetworkAction`), `SEC-21` (`FirestoreOnlineRepository.generateSecureRoomCode`), and `BUILD-05` (semver out-of-range rejection).
    - Added a static `UI-04` compliance gate in `ContributingGuideComplianceTest` verifying every raw `Dialog(` call inside `games/` explicitly specifies `usePlatformDefaultWidth = false`.
 
+---
+
+## 6. Follow-up Response to Re-Audit of Commit `30921dc` (`REVIEW_REPORT_102ac413.md`)
+
+Thank you for the thorough re-audit of commit `30921dc` — catching **`NEW-02`** (the VM-side name/avatar seat-rebind bypass of `NearbyEndpointAuthRegistry`) was a genuinely valuable security catch! Below is our item-by-item response and summary of every verified fix implemented in this pass.
+
+### 6.1 Verified Real Issues Fixed in This Pass
+
+1. **`NEW-02` (P1 — FIXED + TESTED): Closed Nearby Token Bypass via VM Seat Reconciliation**
+   - **Root cause confirmed:** An attacker connecting with a fresh unclaimed `senderPlayerId` passed `authenticateHello`, matched a disconnected/active victim's name + avatar in `NearbySeatReconciler.resolveLiveMatchReconnect` (Chinatown, Risk, Mars), and reached `replacePlayerEndpoint` -> `rebindAuthoritativeSeat` without proving possession of the canonical seat's `sessionToken`.
+   - **Fix:**
+     - Hardened `NearbyEndpointAuthRegistry.rebindAuthoritativeSeat(canonicalPlayerId, endpointId, presentedToken)` so that if `canonicalPlayerId` already has an issued session token and `endpointId` is not already bound to it, `presentedToken` MUST match the canonical seat's token via constant-time `MessageDigest.isEqual` (otherwise it returns `null` without mutating any maps or evicting the victim). Also rejects rebinding onto `hostPlayerId` and cleans up transient tokens minted for ephemeral incoming IDs.
+     - Updated `NearbyConnectionsManager.replacePlayerEndpoint(...): Boolean` to pass `presentedToken` and return `false` on rejection (never disconnecting the victim or leaking `SESSION_TOKEN`).
+     - Updated Chinatown (`GameSessionViewModel.kt`), Risk (`RiskSessionViewModel.kt`), and Mars (`MarsSessionViewModel.kt`) live-match `Reclaimed` handlers to verify `replacePlayerEndpoint(canonicalId, endpointId, packet.sessionToken)` **before** updating `nearbyEndpointToPlayerId`, restoring seats, or sending redacted state — rejecting and disconnecting unauthorized peers cleanly. (Also added missing `disconnectEndpoint` on Mars late-join/full-table rejections.)
+     - Added regression test `NearbyAuthAndSecurityFixesTest.nearbyEndpointAuthRegistryBlocksUnauthenticatedVmRebindHijack` covering active-seat hijack, post-disconnect hijack, host-seat rebind, and legitimate token-authenticated reclaim.
+2. **`SEC-09` (Provisional Live-Match Connection Cap — FIXED):**
+   - Bounded `NearbyConnectionsManager.onConnectionInitiated` during `hostInMatch` (`effectiveMax = (maxGuests * 2 + 2).coerceAtLeast(4)`) so returning players always have reconnect slots while blocking unbounded provisional connection floods.
+3. **`UI-10` (P1 — FIXED + FACT-CHECKED):**
+   - Raised all verified remaining clickable `<48.dp` targets cited in the report to `>= 48.dp` touch targets (keeping crisp visual pills nested inside `48.dp` touch containers where compact chrome is needed):
+     - `GuildHallDiscoveryComponents.kt`: Coins pill (`guildhall_compact_coins_pill`) and Daily Streak badge (`hub_daily_streak_badge`).
+     - `ChinatownLandscapeMapCanvas.kt`: Back-to-full-map button (`back_to_full_map_button`).
+     - `TradeDeskModal.kt`: Removed `.height(32.dp)` override on partner `FilterChip` (`modal_partner_*`) so Material 3 preserves its built-in 48dp minimum interactive touch target.
+     - `MarsTelemetryHud.kt`: Project Deck quick-access button (`mars_hud_deck_btn`).
+     - `RiskCommandPanels.kt`: Compact HUD toggle chip (`30.dp` visual inside `48.dp` clickable container) and dock/roster `Button`/`OutlinedButton` controls (`risk_dock_claim_objective_cta`, `risk_trade_cards_dock_btn`, `risk_undo_reinforce_btn`, `risk_undo_all_reinforce_btn`, `risk_skip_starting_maneuver_btn`, `risk_skip_fortify_btn`, `RiskPresetChipButton`, `risk_roster_add_friend_*`, `risk_roster_reclaim_btn`, `risk_kick_player_*`).
+   - **Fact-check note on `DowLocationDossierCard.kt:227,252,282`:** Those `44.dp` survivor standees/sockets and `40.dp` hazard band are **non-interactive visual/drop-zone indicators** (no `.clickable` or `onClick` handlers), not sub-48dp buttons, so they were intentionally left unchanged.
+4. **`SEC-17` (Minor Residual — FIXED):**
+   - Updated `GameSessionViewModel.kt:3903` direct-call listener retry log to record only the Firestore error code or exception class name without raw `${cause.message}` text.
+5. **`BUILD-04` (CI & Release Pipeline — HARDENED):**
+   - Upgraded Firestore rules jobs from EOL Node 20 to **Node 22 LTS** in both `.github/workflows/android-ci.yml` and `.github/workflows/release.yml`.
+   - Added a blocking `firestore-rules` job (`needs: firestore-rules`) to `.github/workflows/release.yml` checking out the exact release tag and running all 32 Firestore emulator security rules tests before any release binary is built or published.
+6. **`BUILD-07` (Docs Consistency — FIXED):**
+   - Clarified `AGENTS.md:3` wording from `"unit/emulator tests"` to `"unit/Robolectric tests, Firestore emulator rules tests"` so it accurately distinguishes the Firebase Firestore Rules Emulator from the prohibited Android Emulator / Espresso `androidTest/`.
+
+### 6.2 Clarifications for the Reviewing Agent (Out-of-Workspace / Repo-Admin Scope)
+
+- **`BUILD-01` (`DowColonyWalkthrough.kt` on GitHub `origin/main`):** Confirmed again that `app/src/main/java/com/example/games/deadofwinter/ui/components/DowColonyWalkthrough.kt` does **not** exist in the AI Studio workspace (zero `AlertDialog(` hits locally; `ContributingGuideComplianceTest` passes 100%). Because AI Studio's GitHub Sync button only writes existing workspace files and cannot transmit deletions of already-absent files, **the repository owner must delete that single file directly in GitHub** (`git rm app/src/main/java/com/example/games/deadofwinter/ui/components/DowColonyWalkthrough.kt` or GitHub web UI) to turn the GitHub Actions build job green.
+- **`BUILD-03` & `BUILD-08` (GitHub Secrets & Repository Admin Settings):** Configuring `RELEASE_TAG_GPG_PUBLIC_KEY` / `RELEASE_TAG_ALLOWED_SIGNERS`, branch/tag protection rulesets, Dependabot security alerts, and deleting stale remote branches/tags are GitHub repository administration actions outside source code; the workflow code (`release.yml`) already enforces cryptographic `git verify-tag` automatically as soon as either secret is added.
+- **`BUILD-04` (`lintDebug` `continue-on-error: true` & npm lockfile):** `lintDebug` remains non-blocking in `android-ci.yml` while existing baseline Android Lint warnings across 10 games are triaged separately; hard CI gates remain the Compliance Gate, 839+ unit/Robolectric tests, 32/32 Firestore emulator tests, and signed APK verification.
+- **Accepted Product / Architecture Decisions (`SEC-02..16`, `GAME-01/03/04/05/13`, `UI-01/02/03/05/06/07/08/11`, `BUILD-02/06/09/10/11`):** Unchanged per Sections 2–3 above (client-only serverless Firestore scope, living-room Nearby auto-accept, Hokm failed-Baam house rule, offline-first bundled art, and mandatory AI Studio signing/toolchain/capability contracts). The stale `v1.7.0` GitHub Release body will be superseded automatically on the next tagged release (`v1.8.0`).
+
+

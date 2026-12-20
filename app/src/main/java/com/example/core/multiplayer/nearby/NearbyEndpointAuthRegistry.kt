@@ -112,31 +112,58 @@ class NearbyEndpointAuthRegistry(
     }
 
     /**
-     * Trusted host-VM rebind used when a game lobby assigns a canonical seat ID to an already
-     * connected endpoint (e.g., matching by online UID or deduplicated seat slot).
+     * Authoritative host-VM rebind used when a game lobby/reconciler associates a canonical seat ID
+     * with a connected endpoint.
+     *
+     * Security invariant (NEW-02):
+     * - Never allows rebinding a guest endpoint to `hostPlayerId`.
+     * - If [canonicalPlayerId] ALREADY has a host-issued session token and [endpointId] is not
+     *   already bound to [canonicalPlayerId], [presentedToken] MUST match that existing token
+     *   (constant-time check). This prevents an attacker with a fresh unclaimed `senderPlayerId`
+     *   from hijacking a disconnected/active victim's seat and token via display-name/avatar
+     *   reconciliation.
      */
     fun rebindAuthoritativeSeat(
         canonicalPlayerId: String,
         endpointId: String,
+        presentedToken: String? = null,
     ): AuthoritativeRebindResult? {
         val cleanPid = canonicalPlayerId.trim().take(64)
         val cleanEndpoint = endpointId.trim()
         if (cleanPid.isBlank() || cleanEndpoint.isBlank()) return null
 
         synchronized(lock) {
+            if (hostPlayerId.isNotBlank() && cleanPid == hostPlayerId) {
+                return null
+            }
+
             val previousPidOnEndpoint = endpointToPlayerId[cleanEndpoint]
+            val previousEndpointToken = previousPidOnEndpoint?.let { issuedTokensByPlayerId[it] }
+            val existingCanonicalToken = issuedTokensByPlayerId[cleanPid]
+            val alreadyBoundToCanonical = previousPidOnEndpoint == cleanPid
+
+            if (existingCanonicalToken != null && !alreadyBoundToCanonical) {
+                if (!constantTimeEquals(presentedToken, existingCanonicalToken)) {
+                    return null
+                }
+            }
+
             val previousEndpointForCanonical = playerIdToEndpoint.put(cleanPid, cleanEndpoint)
             endpointToPlayerId[cleanEndpoint] = cleanPid
 
             if (previousPidOnEndpoint != null && previousPidOnEndpoint != cleanPid) {
                 playerIdToEndpoint.remove(previousPidOnEndpoint, cleanEndpoint)
+                // Clean up transient token minted for the incoming ephemeral ID before canonicalization
+                if (!playerIdToEndpoint.containsKey(previousPidOnEndpoint)) {
+                    issuedTokensByPlayerId.remove(previousPidOnEndpoint)
+                }
             }
             if (previousEndpointForCanonical != null && previousEndpointForCanonical != cleanEndpoint) {
                 endpointToPlayerId.remove(previousEndpointForCanonical, cleanPid)
             }
 
-            val token = issuedTokensByPlayerId[cleanPid]
-                ?: previousPidOnEndpoint?.let { issuedTokensByPlayerId[it] }
+            val token = existingCanonicalToken
+                ?: previousEndpointToken
                 ?: tokenGenerator()
             issuedTokensByPlayerId[cleanPid] = token
             return AuthoritativeRebindResult(

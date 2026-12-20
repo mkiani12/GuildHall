@@ -597,9 +597,17 @@ class NearbyConnectionsManager(context: Context) {
      * Authoritatively associates [playerId] with [newEndpointId] on the host, cleanly disconnects
      * any stale earlier endpoint held by the same player, and delivers the seat's session token
      * to [newEndpointId] so legitimate reconnects stay authenticated.
+     *
+     * Returns `false` if [playerId] is already token-locked to another device and [presentedToken]
+     * does not match (blocking name/avatar seat-hijack attempts).
      */
-    fun replacePlayerEndpoint(playerId: String, newEndpointId: String) {
-        val rebound = endpointAuth.rebindAuthoritativeSeat(playerId, newEndpointId) ?: return
+    fun replacePlayerEndpoint(
+        playerId: String,
+        newEndpointId: String,
+        presentedToken: String? = null,
+    ): Boolean {
+        val rebound = endpointAuth.rebindAuthoritativeSeat(playerId, newEndpointId, presentedToken)
+            ?: return false
         rebound.replacedEndpointId?.let { previousEndpoint ->
             val updatedEndpoints = _state.value.connectedEndpoints - previousEndpoint
             _state.value = _state.value.copy(connectedEndpoints = updatedEndpoints)
@@ -616,6 +624,7 @@ class NearbyConnectionsManager(context: Context) {
                 ),
             )
         }
+        return true
     }
 
     fun disconnectEndpoint(endpointId: String) {
@@ -747,9 +756,11 @@ class NearbyConnectionsManager(context: Context) {
             pendingEndpointNames[endpointId] = friendlyName
             val currentCount = _state.value.connectedEndpoints.size
             val maxGuests = (GameCatalog.gameById(activeGameId)?.maxPlayers ?: 5) - 1
-            // While a match is live, accept provisionally so returning players whose old endpoint hasn't
-            // timed out yet can present their persistent playerId in HELLO and reclaim their seat.
-            if (_state.value.role == NearbyRole.HOST && !hostInMatch && currentCount >= maxGuests) {
+            // While a match is live, allow bounded provisional reconnect slots so returning players
+            // whose old endpoint hasn't timed out yet can present their token in HELLO, without
+            // permitting unbounded provisional connection floods.
+            val effectiveMax = if (hostInMatch) (maxGuests * 2 + 2).coerceAtLeast(4) else maxGuests
+            if (_state.value.role == NearbyRole.HOST && currentCount >= effectiveMax) {
                 client.rejectConnection(endpointId)
                 return
             }

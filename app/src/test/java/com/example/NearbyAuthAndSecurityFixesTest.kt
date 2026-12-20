@@ -96,13 +96,55 @@ class NearbyAuthAndSecurityFixesTest {
         assertEquals("p2", registry.verifyEndpointSender("ep_bob", claimedPlayerId = null))
         assertNull(registry.verifyEndpointSender("ep_bob", claimedPlayerId = "p1"))
 
-        // Authoritative host rebind preserves/reuses session token and evicts stale endpoint cleanly
+        // Authoritative host rebind onto an unclaimed canonical seat preserves/reuses session token
         val rebound = registry.rebindAuthoritativeSeat(canonicalPlayerId = "seat_bob_uid", endpointId = "ep_bob")
         assertNotNull(rebound)
         assertEquals("seat_bob_uid", rebound!!.playerId)
         assertEquals(accepted.sessionToken, rebound.sessionToken)
         assertEquals("seat_bob_uid", registry.playerForEndpoint("ep_bob"))
         assertNull(registry.endpointForPlayer("p2"))
+    }
+
+    @Test
+    fun nearbyEndpointAuthRegistryBlocksUnauthenticatedVmRebindHijack() {
+        val registry = NearbyEndpointAuthRegistry()
+        registry.reset(hostPlayerId = "host_p0")
+
+        // 1. Legitimate player Alice claims seat p1 and receives her 128-bit session token
+        val alice = registry.authenticateHello("ep_alice_1", "p1", presentedToken = null)
+            as NearbyEndpointAuthRegistry.HelloAuthResult.Accepted
+
+        // 2. Attacker connects on a fresh unclaimed playerId (passing initial HELLO) and triggers
+        //    VM-level name/avatar reconciliation targeting Alice's canonical seat p1
+        val attackerHello = registry.authenticateHello("ep_attacker", "p_fresh_999", presentedToken = null)
+        assertTrue(attackerHello is NearbyEndpointAuthRegistry.HelloAuthResult.Accepted)
+
+        // 3. Rebinding ep_attacker onto token-locked seat p1 WITHOUT Alice's token (or with wrong token)
+        //    MUST be rejected even while Alice is active, leaving Alice's binding untouched
+        assertNull(registry.rebindAuthoritativeSeat("p1", "ep_attacker", presentedToken = null))
+        assertNull(registry.rebindAuthoritativeSeat("p1", "ep_attacker", presentedToken = "0".repeat(32)))
+        assertEquals("ep_alice_1", registry.endpointForPlayer("p1"))
+        assertEquals("p1", registry.playerForEndpoint("ep_alice_1"))
+
+        // 4. Rebinding onto host seat identity is always rejected
+        assertNull(registry.rebindAuthoritativeSeat("host_p0", "ep_attacker", presentedToken = alice.sessionToken))
+
+        // 5. After Alice disconnects, attacker STILL cannot hijack p1 via name/avatar VM rebind
+        registry.onEndpointDisconnected("ep_alice_1")
+        assertNull(registry.rebindAuthoritativeSeat("p1", "ep_attacker", presentedToken = null))
+        assertNull(registry.endpointForPlayer("p1"))
+
+        // 6. Authentic Alice returning on a new endpoint with her matching token CAN reclaim p1
+        val aliceRebound = registry.rebindAuthoritativeSeat(
+            canonicalPlayerId = "p1",
+            endpointId = "ep_alice_2",
+            presentedToken = alice.sessionToken,
+        )
+        assertNotNull(aliceRebound)
+        assertEquals("p1", aliceRebound!!.playerId)
+        assertEquals(alice.sessionToken, aliceRebound.sessionToken)
+        assertEquals("ep_alice_2", registry.endpointForPlayer("p1"))
+        assertEquals("p1", registry.playerForEndpoint("ep_alice_2"))
     }
 
     @Test

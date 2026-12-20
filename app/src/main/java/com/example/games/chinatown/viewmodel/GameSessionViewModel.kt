@@ -2492,9 +2492,22 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                             ) {
                                 is NearbySeatReconciler.LiveReconnectMatch.Reclaimed -> {
                                     val canonicalId = match.canonicalPlayerId
+                                    val authorized = nearbyManager.replacePlayerEndpoint(
+                                        playerId = canonicalId,
+                                        newEndpointId = endpointId,
+                                        presentedToken = packet.sessionToken,
+                                    )
+                                    if (!authorized) {
+                                        nearbyManager.sendJoinRejected(
+                                            endpointId = endpointId,
+                                            gameId = GameCatalog.CHINATOWN_ID,
+                                            message = "Seat identity verification failed.",
+                                        )
+                                        nearbyManager.disconnectEndpoint(endpointId)
+                                        return@collect
+                                    }
                                     nearbyEndpointToPlayerId.entries.removeAll { it.value == canonicalId && it.key != endpointId }
                                     nearbyEndpointToPlayerId[endpointId] = canonicalId
-                                    nearbyManager.replacePlayerEndpoint(canonicalId, endpointId)
 
                                     if (match.reassignedId) {
                                         nearbyManager.sendSeatAssigned(endpointId, GameCatalog.CHINATOWN_ID, canonicalId)
@@ -3887,7 +3900,10 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         .firstOrNull()
                     if (fsErr == null && cause is CancellationException) throw cause
                     if (currentOnlineUser()?.uid != uid) return@retryWhen false
-                    Log.w("GuildHallVoice", "Direct call listener error (attempt=${attempt + 1}): ${cause.message}")
+                    Log.w(
+                        "GuildHallVoice",
+                        "Direct call listener retry (attempt=${attempt + 1}, code=${fsErr?.code ?: cause.javaClass.simpleName})",
+                    )
                     delay(minOf(15_000L, 2_000L * (attempt + 1)))
                     currentOnlineUser()?.uid == uid
                 }

@@ -90,6 +90,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -735,31 +736,38 @@ internal fun GuildQuickShortcutStrip(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Spacious Guild Coins Capsule (never squeezed!)
-        Surface(
-            onClick = onCoinsClick,
-            shape = RoundedCornerShape(999.dp),
-            color = if (isDark) HubPalette.Mahogany_FF2D1E1B else MahoganyInk,
-            border = BorderStroke(1.1.dp, BurnishedGoldBright.copy(alpha = 0.78f)),
-            shadowElevation = 3.dp,
+        // Spacious Guild Coins Capsule (48dp touch target around crisp 40dp visual capsule)
+        Box(
             modifier = Modifier
-                .height(40.dp)
+                .minimumInteractiveComponentSize()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(role = Role.Button, onClick = onCoinsClick)
                 .testTag("guildhall_compact_coins_pill"),
+            contentAlignment = Alignment.Center,
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (isDark) HubPalette.Mahogany_FF2D1E1B else MahoganyInk,
+                border = BorderStroke(1.1.dp, BurnishedGoldBright.copy(alpha = 0.78f)),
+                shadowElevation = 3.dp,
+                modifier = Modifier.height(40.dp),
             ) {
-                GuildCoinGlyph(size = 18.dp)
-                Text(
-                    text = formattedCoins,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                    ),
-                    color = BurnishedGoldBright,
-                    maxLines = 1,
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    GuildCoinGlyph(size = 18.dp)
+                    Text(
+                        text = formattedCoins,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                        ),
+                        color = BurnishedGoldBright,
+                        maxLines = 1,
+                    )
+                }
             }
         }
 
@@ -776,48 +784,55 @@ internal fun GuildQuickShortcutStrip(
             else -> null
         }
 
-        Surface(
-            onClick = onStreakClick,
-            shape = RoundedCornerShape(999.dp),
-            color = streakBg,
-            border = BorderStroke(
-                width = 1.1.dp,
-                color = if (isStreakActiveToday) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.65f),
-            ),
-            shadowElevation = 3.dp,
+        Box(
             modifier = Modifier
-                .height(40.dp)
+                .minimumInteractiveComponentSize()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(role = Role.Button, onClick = onStreakClick)
                 .testTag("hub_daily_streak_badge"),
+            contentAlignment = Alignment.Center,
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = streakBg,
+                border = BorderStroke(
+                    width = 1.1.dp,
+                    color = if (isStreakActiveToday) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.65f),
+                ),
+                shadowElevation = 3.dp,
+                modifier = Modifier.height(40.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Default.LocalFireDepartment,
-                    contentDescription = strings.dailyStreakTitle,
-                    tint = if (isStreakActiveToday) HubPalette.Amber_FFFFB830 else BurnishedGoldBright,
-                    modifier = Modifier.size(17.dp),
-                )
-                Text(
-                    text = streakLabel,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                    ),
-                    color = if (streakDays > 0) BurnishedGoldBright else IvoryCardSurface,
-                    maxLines = 1,
-                )
-                if (!streakStatusShort.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LocalFireDepartment,
+                        contentDescription = strings.dailyStreakTitle,
+                        tint = if (isStreakActiveToday) HubPalette.Amber_FFFFB830 else BurnishedGoldBright,
+                        modifier = Modifier.size(17.dp),
+                    )
                     Text(
-                        text = "· $streakStatusShort",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.SemiBold,
+                        text = streakLabel,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
                         ),
-                        color = if (isStreakActiveToday) HubPalette.Emerald_FF9DF8D6 else IvoryCardSurface.copy(alpha = 0.80f),
+                        color = if (streakDays > 0) BurnishedGoldBright else IvoryCardSurface,
                         maxLines = 1,
                     )
+                    if (!streakStatusShort.isNullOrBlank()) {
+                        Text(
+                            text = "· $streakStatusShort",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = if (isStreakActiveToday) HubPalette.Emerald_FF9DF8D6 else IvoryCardSurface.copy(alpha = 0.80f),
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }

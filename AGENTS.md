@@ -1,6 +1,6 @@
 # AGENTS.md — GuildHall Canonical Engineering & AI Agent Governance
 
-This document is the **single source of truth** for all AI coding agents (Antigravity, Gemini, Claude Code, Codex, Cursor, Copilot) and human contributors working on **GuildHall**. Structural, theming, dialog, orientation, card-kit, and disconnect-core invariants below are automatically enforced by `ContributingGuideComplianceTest` and `.github/workflows/android-ci.yml`; broader UX, security, and Play Policy standards are verified via unit/emulator tests and code review.
+This document is the **single source of truth** for all AI coding agents (Antigravity, Gemini, Claude Code, Codex, Cursor, Copilot) and human contributors working on **GuildHall**. Structural, theming, dialog, orientation, card-kit, and disconnect-core invariants below are automatically enforced by `ContributingGuideComplianceTest` and `.github/workflows/android-ci.yml`; broader UX, security, and Play Policy standards are verified via unit/Robolectric tests, Firestore emulator rules tests, and code review.
 
 ---
 
