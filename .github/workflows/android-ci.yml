@@ -284,11 +284,10 @@ jobs:
             jarsigner -verify "$APK_PATH"
           fi
 
-      - name: Run Android Lint
-        continue-on-error: true
+      - name: Run Android Lint (release variant)
         run: >-
-          gradle :app:lintDebug
-          -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
+          gradle :app:lintRelease
+          -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8 -Djava.awt.headless=true"
           -Dorg.gradle.workers.max=2
 
       - name: Upload unit test report
@@ -304,7 +303,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: android-lint-report
-          path: app/build/reports/lint-results-debug.html
+          path: app/build/reports/lint-results-release.html
           if-no-files-found: ignore
 
       - name: Upload Ready-to-Install APK

@@ -346,6 +346,21 @@ jobs:
           jarsigner -verify -strict "$AAB_PATH" >/dev/null
           echo "Verified APK (SHA-256=${ACTUAL_CLEAN}) and signed AAB successfully."
 
+      - name: Run Android Lint (release variant)
+        run: >-
+          gradle :app:lintRelease
+          -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8 -Djava.awt.headless=true"
+          -Dorg.gradle.workers.max=2
+          --stacktrace
+
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-lint-report
+          path: app/build/reports/lint-results-release.html
+          if-no-files-found: ignore
+
       - name: Stage release binaries and SHA-256 checksums
         shell: bash
         env:
