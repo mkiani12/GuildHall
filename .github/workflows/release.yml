@@ -354,30 +354,32 @@ jobs:
           # stream inconsistencies (AAB entries are signed in JarFile despite the manifest
           # not being first). Accept only a verified jar with the expected self-signed key,
           # and reject unsigned, tampered, or invalid-signature bundles.
+          AAB_VERIFY_LOG="$(mktemp)"
           set +e
-          AAB_VERIFY_OUT="$(jarsigner -verify -strict "$AAB_PATH" 2>&1)"
+          jarsigner -verify -strict "$AAB_PATH" >"$AAB_VERIFY_LOG" 2>&1
           AAB_VERIFY_STATUS=$?
           set -e
-          echo "$AAB_VERIFY_OUT"
+          cat "$AAB_VERIFY_LOG"
           AAB_VERIFIED=0
-          if printf '%s\n' "$AAB_VERIFY_OUT" | grep -Eq '^jar verified\.$'; then
+          if grep -Eq '^jar verified\.$' "$AAB_VERIFY_LOG"; then
             AAB_VERIFIED=1
-          elif printf '%s\n' "$AAB_VERIFY_OUT" | grep -Eq '^jar verified, with signer errors\.$' \
-            && printf '%s\n' "$AAB_VERIFY_OUT" | grep -q 'This jar contains entries whose signer certificate is self-signed\.'; then
+          elif grep -Eq '^jar verified, with signer errors\.$' "$AAB_VERIFY_LOG" \
+            && grep -q 'This jar contains entries whose signer certificate is self-signed\.' "$AAB_VERIFY_LOG"; then
             AAB_VERIFIED=1
           fi
           if [ "$AAB_VERIFIED" -ne 1 ]; then
             echo "::error::AAB signature verification did not report a verified jar." >&2
             exit 1
           fi
-          if printf '%s\n' "$AAB_VERIFY_OUT" | grep -Eqi 'jar is unsigned|unsigned entries|SecurityException|signature file digest|invalid signature|signature.*does not match|digest.*(mismatch|does not match)|error:.*(signature|digest|unsigned)'; then
+          if grep -Eqi 'jar is unsigned|unsigned entries|SecurityException|signature file digest|invalid signature|signature.*does not match|digest.*(mismatch|does not match)|error:.*(signature|digest|unsigned)' "$AAB_VERIFY_LOG"; then
             echo "::error::AAB signature verification reported an unsigned or invalid entry." >&2
             exit 1
           fi
-          if [ "$AAB_VERIFY_STATUS" -ne 0 ] && ! printf '%s\n' "$AAB_VERIFY_OUT" | grep -q 'This jar contains entries whose signer certificate is self-signed\.'; then
+          if [ "$AAB_VERIFY_STATUS" -ne 0 ] && ! grep -q 'This jar contains entries whose signer certificate is self-signed\.' "$AAB_VERIFY_LOG"; then
             echo "::error::AAB jarsigner verification failed for an unexpected reason." >&2
             exit 1
           fi
+          rm -f "$AAB_VERIFY_LOG"
           echo "Verified APK (SHA-256=${ACTUAL_CLEAN}) and signed AAB successfully."
 
       - name: Run Android Lint (release variant)
