@@ -635,10 +635,6 @@ service cloud.firestore {
         incGM.get(gid, 0) is int &&
         incGW.get(gid, 0) is int &&
         incGP.get(gid, 0) is int &&
-        incGM.get(gid, 0) >= 0 && incGM.get(gid, 0) <= 100000 &&
-        incGW.get(gid, 0) >= 0 && incGW.get(gid, 0) <= 100000 &&
-        incGP.get(gid, 0) >= 0 && incGP.get(gid, 0) <= 10000000 &&
-        incGW.get(gid, 0) <= incGM.get(gid, 0) &&
         incGM.get(gid, 0) == extGM.get(gid, 0) + 1 &&
         incGW.get(gid, 0) == extGW.get(gid, 0) + wonInc &&
         incGP.get(gid, 0) == extGP.get(gid, 0) + pts;
