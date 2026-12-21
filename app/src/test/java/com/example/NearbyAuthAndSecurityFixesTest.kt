@@ -252,4 +252,109 @@ class NearbyAuthAndSecurityFixesTest {
         assertEquals(100, codes.toSet().size)
         assertNotEquals(codes.first(), codes.last())
     }
+
+    @Test
+    fun nearbyFilterEnforcesRoleDirectionAndBindsSenderPlayerId() {
+        val stateSync = com.example.core.multiplayer.nearby.NearbyWirePacket(
+            type = "STATE_SYNC",
+            senderPlayerId = "host_p0",
+            stateJson = "{}",
+        )
+        val seatAssigned = com.example.core.multiplayer.nearby.NearbyWirePacket(
+            type = "SEAT_ASSIGNED",
+            senderPlayerId = "host_p0",
+            assignedPlayerId = "p1",
+        )
+        val playerAction = com.example.core.multiplayer.nearby.NearbyWirePacket(
+            type = "PLAYER_ACTION",
+            senderPlayerId = "spoofed_victim_id",
+            actionJson = "{}",
+        )
+        val prepAction = com.example.core.multiplayer.nearby.NearbyWirePacket(
+            type = "PREP_ACTION",
+            senderPlayerId = "spoofed_victim_id",
+            prepActionJson = "{}",
+        )
+
+        // SEC-01: Host MUST reject guest-bound packets (STATE_SYNC / SEAT_ASSIGNED) from any peer
+        assertNull(
+            com.example.core.multiplayer.nearby.NearbyConnectionsManager.filterAuthenticatedIncomingPacket(
+                role = com.example.core.multiplayer.nearby.NearbyRole.HOST,
+                hostEndpointId = null,
+                endpointId = "ep_guest",
+                authenticatedPlayerId = "p1",
+                packet = stateSync,
+            ),
+        )
+        assertNull(
+            com.example.core.multiplayer.nearby.NearbyConnectionsManager.filterAuthenticatedIncomingPacket(
+                role = com.example.core.multiplayer.nearby.NearbyRole.HOST,
+                hostEndpointId = null,
+                endpointId = "ep_guest",
+                authenticatedPlayerId = "p1",
+                packet = seatAssigned,
+            ),
+        )
+
+        // SEC-01: Guest MUST reject guest-bound packets from non-host endpoints and accept only from hostEndpointId
+        assertNull(
+            com.example.core.multiplayer.nearby.NearbyConnectionsManager.filterAuthenticatedIncomingPacket(
+                role = com.example.core.multiplayer.nearby.NearbyRole.GUEST,
+                hostEndpointId = "ep_real_host",
+                endpointId = "ep_imposter",
+                authenticatedPlayerId = null,
+                packet = stateSync,
+            ),
+        )
+        assertNotNull(
+            com.example.core.multiplayer.nearby.NearbyConnectionsManager.filterAuthenticatedIncomingPacket(
+                role = com.example.core.multiplayer.nearby.NearbyRole.GUEST,
+                hostEndpointId = "ep_real_host",
+                endpointId = "ep_real_host",
+                authenticatedPlayerId = null,
+                packet = stateSync,
+            ),
+        )
+
+        // SEC-01: Guest MUST reject host-bound packets (PLAYER_ACTION / PREP_ACTION)
+        assertNull(
+            com.example.core.multiplayer.nearby.NearbyConnectionsManager.filterAuthenticatedIncomingPacket(
+                role = com.example.core.multiplayer.nearby.NearbyRole.GUEST,
+                hostEndpointId = "ep_real_host",
+                endpointId = "ep_real_host",
+                authenticatedPlayerId = "p1",
+                packet = playerAction,
+            ),
+        )
+
+        // SEC-01 / SEC-02: Host rejects unauthenticated endpoints and rewrites spoofed senderPlayerId to bound seat ID
+        assertNull(
+            com.example.core.multiplayer.nearby.NearbyConnectionsManager.filterAuthenticatedIncomingPacket(
+                role = com.example.core.multiplayer.nearby.NearbyRole.HOST,
+                hostEndpointId = null,
+                endpointId = "ep_unauth",
+                authenticatedPlayerId = null,
+                packet = playerAction,
+            ),
+        )
+        val filteredAction = com.example.core.multiplayer.nearby.NearbyConnectionsManager.filterAuthenticatedIncomingPacket(
+            role = com.example.core.multiplayer.nearby.NearbyRole.HOST,
+            hostEndpointId = null,
+            endpointId = "ep_guest",
+            authenticatedPlayerId = "p1",
+            packet = playerAction,
+        )
+        assertNotNull(filteredAction)
+        assertEquals("p1", filteredAction!!.senderPlayerId)
+
+        val filteredPrep = com.example.core.multiplayer.nearby.NearbyConnectionsManager.filterAuthenticatedIncomingPacket(
+            role = com.example.core.multiplayer.nearby.NearbyRole.HOST,
+            hostEndpointId = null,
+            endpointId = "ep_guest",
+            authenticatedPlayerId = "p2",
+            packet = prepAction,
+        )
+        assertNotNull(filteredPrep)
+        assertEquals("p2", filteredPrep!!.senderPlayerId)
+    }
 }

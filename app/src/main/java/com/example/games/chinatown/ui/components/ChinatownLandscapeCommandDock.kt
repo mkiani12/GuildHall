@@ -572,7 +572,9 @@ private fun DockPortfolioHeader(
                             width = if (active) 1.1.dp else 0.7.dp,
                             color = if (active) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.28f),
                         ),
-                        modifier = Modifier.height(24.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 6.dp),
@@ -2310,7 +2312,7 @@ private fun DockTradeOfferCard(
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(30.dp),
+                            .heightIn(min = 48.dp),
                     ) {
                         Text(strings.acceptButton, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
@@ -2324,7 +2326,7 @@ private fun DockTradeOfferCard(
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(30.dp),
+                            .heightIn(min = 48.dp),
                     ) {
                         Text(strings.counterButton, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = BurnishedGoldBright)
                     }
@@ -2337,7 +2339,7 @@ private fun DockTradeOfferCard(
                     border = BorderStroke(1.dp, LacquerRed),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.height(30.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(
                         text = if (isIncoming) strings.declineButton else strings.cancelLabel,
@@ -2521,7 +2523,7 @@ private fun LazyListScope.chinatownDockClansItems(
                                 border = BorderStroke(0.9.dp, ImperialJade),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                 shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.height(28.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Icon(Icons.Default.PersonAdd, contentDescription = null, tint = ChinatownPalette.Emerald_FF7BE0B8, modifier = Modifier.size(13.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -2541,7 +2543,7 @@ private fun LazyListScope.chinatownDockClansItems(
                                 border = BorderStroke(0.9.dp, BurnishedGold),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                 shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.height(28.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Icon(Icons.Default.SmartToy, contentDescription = null, tint = BurnishedGoldBright, modifier = Modifier.size(13.dp))
                                 Spacer(Modifier.width(4.dp))

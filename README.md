@@ -100,6 +100,14 @@ Root configuration & governance files:
 
 ## Building & Testing
 
+### First-Time Local Prerequisite (`debug.keystore`)
+If `debug.keystore` is not yet present in the repo root (it is gitignored), generate one once:
+```bash
+keytool -genkeypair -v -keystore debug.keystore -storepass android \
+  -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+  -dname "CN=Android Debug,O=Android,C=US"
+```
+
 ### Build Debug APK
 ```bash
 ./gradlew :app:assembleDebug --console=plain
@@ -115,10 +123,14 @@ Syntax check:
 ```bash
 node --check firestore.test.js
 ```
-With local Firestore emulator on port `8085`:
+Run the full Firestore emulator rules suite using the same isolated `/tmp/firestore-test-deps` harness as CI (keeps the repo root free of `node_modules`):
 ```bash
-firebase emulators:start --only firestore --project demo-no-project
-FIRESTORE_EMULATOR_HOST="127.0.0.1:8085" node --test firestore.test.js
+mkdir -p /tmp/firestore-test-deps
+npm --prefix /tmp/firestore-test-deps install --no-save --no-audit --no-fund \
+  @firebase/rules-unit-testing@5.0.1 firebase@12.0.0 firebase-tools@15.38.1
+NODE_PATH=/tmp/firestore-test-deps/node_modules \
+  /tmp/firestore-test-deps/node_modules/.bin/firebase emulators:exec \
+  --only firestore --project demo-no-project "node --test firestore.test.js"
 ```
 
 ---

@@ -66,7 +66,9 @@ import com.example.core.ui.GuildLobbyScaffold
 import com.example.core.ui.GuildLobbySettingsSummaryCard
 import com.example.core.ui.GuildMatchSettingsSheet
 import com.example.core.ui.GuildMenuSectionHeader
+import com.example.core.ui.NearbyPermissionStatusBanner
 import com.example.core.ui.PlayingCardLobbyDeckShowcase
+import com.example.core.ui.rememberNearbyPermissionGate
 import com.example.games.hokm.model.HokmDifficulty
 import com.example.games.hokm.model.HokmRules
 import com.example.games.hokm.model.HokmSeatDraft
@@ -426,6 +428,7 @@ fun HokmNearbyLobbyScreen(
     val appStrings = LocalAppStrings.current
     val strings = remember(appStrings.isPersian) { HokmStringBundle(appStrings.isPersian) }
     val haptics = rememberBoardHaptics()
+    val nearbyPermissionGate = rememberNearbyPermissionGate()
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showRulesDialog by remember { mutableStateOf(false) }
 
@@ -484,6 +487,12 @@ fun HokmNearbyLobbyScreen(
                 onClick = { showSettingsSheet = true },
             )
 
+            NearbyPermissionStatusBanner(
+                gate = nearbyPermissionGate,
+                isPersian = strings.isPersian,
+                testTagPrefix = "hokm_nearby_permission",
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -491,7 +500,7 @@ fun HokmNearbyLobbyScreen(
                 OutlinedButton(
                     onClick = {
                         haptics.cardTap()
-                        onHostTable()
+                        nearbyPermissionGate.runWithPermissions { onHostTable() }
                     },
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.3.dp, BurnishedGold),
@@ -510,7 +519,7 @@ fun HokmNearbyLobbyScreen(
                 OutlinedButton(
                     onClick = {
                         haptics.cardTap()
-                        onScanTables()
+                        nearbyPermissionGate.runWithPermissions { onScanTables() }
                     },
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.3.dp, ImperialJade),
@@ -584,7 +593,9 @@ fun HokmNearbyLobbyScreen(
                     Surface(
                         onClick = {
                             haptics.cardTap()
-                            onConnectToTable(table.endpointId, table.tableName, table.hostPlayerId)
+                            nearbyPermissionGate.runWithPermissions {
+                                onConnectToTable(table.endpointId, table.tableName, table.hostPlayerId)
+                            }
                         },
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),

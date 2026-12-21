@@ -292,6 +292,12 @@ class VerifiedReviewFixesTest {
             "v1.8.0-beta31",
             "v1.8.0-alpha31",
             "v1.8.0-rc0",
+            "v0.1.0",
+            "v1.08.0",
+            "v1.8.0-alpha",
+            "v1.8.0-rc1.2",
+            "v1.8.0-rc01",
+            "v1.8.0-foo1",
         )) {
             val (exitCode, _) = runScript(invalid)
             assertTrue("Expected non-zero exit for invalid tag '$invalid'", exitCode != 0)
@@ -431,6 +437,285 @@ class VerifiedReviewFixesTest {
         assertFalse(p1.isBot)
         assertEquals(null, p1.disconnectedAtEpochMs)
         assertFalse(p1.replacedByBotFromHuman)
+    }
+
+    @Test
+    fun marsEnforcesPromptOwnershipPaymentOverrideAndQueuedBonusOcean() {
+        val base = com.example.games.mars.engine.MarsRulesEngine.createMatch(
+            matchId = "MARS_AUDIT",
+            mode = com.example.games.mars.model.MarsPlayMode.PASS_AND_PLAY,
+            seats = listOf(
+                com.example.games.mars.model.MarsSeatConfig("p0", "Alice", isBot = false),
+                com.example.games.mars.model.MarsSeatConfig("p1", "Bob", isBot = false),
+            ),
+            seed = 77L,
+        )
+        val playing = base.copy(
+            phase = com.example.games.mars.model.MarsPhase.MARS_ACTION,
+            activePlayerIndex = 0,
+            players = base.players.mapIndexed { idx, p ->
+                if (idx == 0) {
+                    p.copy(
+                        resources = p.resources.copy(mc = 10, plants = 4, steel = 2, heat = 8),
+                        handCardIds = listOf("c001_colonizer_training_camp", "c002_asteroid_mining_consortium"),
+                        playedCardIds = listOf("c006_inventors_guild"),
+                    )
+                } else {
+                    p
+                }
+            },
+        )
+
+        // GAME-01: ResolveSellPatents rejects wrong prompt kind and non-owner
+        val sellPromptState = playing.copy(
+            pendingPrompt = com.example.games.mars.model.MarsPendingPrompt(
+                kind = com.example.games.mars.model.MarsPromptKind.SELL_PATENTS,
+                playerId = "p0",
+            ),
+        )
+        assertTrue(
+            com.example.games.mars.engine.MarsRulesEngine.applyAction(
+                sellPromptState,
+                com.example.games.mars.model.MarsPlayerAction(
+                    kind = com.example.games.mars.model.MarsActionKind.RESOLVE_SELL_PATENTS,
+                    playerId = "p1",
+                    cardIds = listOf("c001_colonizer_training_camp"),
+                ),
+            ).isFailure,
+        )
+        assertTrue(
+            com.example.games.mars.engine.MarsRulesEngine.applyAction(
+                sellPromptState,
+                com.example.games.mars.model.MarsPlayerAction(
+                    kind = com.example.games.mars.model.MarsActionKind.RESOLVE_ELECTRO_CATAPULT,
+                    playerId = "p0",
+                    resourceChoice = com.example.games.mars.model.MarsResourceType.PLANTS,
+                ),
+            ).isFailure,
+        )
+
+        // GAME-02: Underpaying paymentOverride on blue action card (c006_inventors_guild costs 3 MC) is rejected
+        val underpayRes = com.example.games.mars.engine.MarsRulesEngine.applyAction(
+            playing,
+            com.example.games.mars.model.MarsPlayerAction(
+                kind = com.example.games.mars.model.MarsActionKind.ACTIVATE_CARD_ACTION,
+                playerId = "p0",
+                cardId = "c006_inventors_guild",
+                payment = com.example.games.mars.model.MarsPayment(mc = 1),
+            ),
+        )
+        assertTrue("Expected underpaying blue card action to fail", underpayRes.isFailure)
+
+        val validPayRes = com.example.games.mars.engine.MarsRulesEngine.applyAction(
+            playing,
+            com.example.games.mars.model.MarsPlayerAction(
+                kind = com.example.games.mars.model.MarsActionKind.ACTIVATE_CARD_ACTION,
+                playerId = "p0",
+                cardId = "c006_inventors_guild",
+                payment = com.example.games.mars.model.MarsPayment(mc = 3),
+            ),
+        )
+        assertTrue("Expected full payment blue card action to succeed", validPayRes.isSuccess)
+        assertEquals(7, validPayRes.getOrThrow().playerById("p0")!!.resources.mc)
+
+        // GAME-07: Queued 0°C bonus ocean prompt promotes after an existing pendingPrompt resolves
+        val oceanHexes = playing.hexes.filter { it.isOceanReserved && it.tileType == null }.map { it.id }
+        assertTrue(oceanHexes.isNotEmpty())
+        val queuedOcean = com.example.games.mars.model.MarsPendingPrompt(
+            kind = com.example.games.mars.model.MarsPromptKind.PLACE_TILE,
+            playerId = "p0",
+            sourceCardId = "TEMP_0C_BONUS",
+            tileType = com.example.games.mars.model.MarsTileType.OCEAN,
+            validHexIds = oceanHexes,
+        )
+        val dualPromptState = sellPromptState.copy(queuedPrompts = listOf(queuedOcean))
+        val resolvedFirst = com.example.games.mars.engine.MarsRulesEngine.applyAction(
+            dualPromptState,
+            com.example.games.mars.model.MarsPlayerAction(
+                kind = com.example.games.mars.model.MarsActionKind.RESOLVE_SELL_PATENTS,
+                playerId = "p0",
+                cardIds = listOf("c001_colonizer_training_camp"),
+            ),
+        ).getOrThrow()
+        assertNotNull("Expected queued 0°C ocean prompt to promote", resolvedFirst.pendingPrompt)
+        val promoted = resolvedFirst.pendingPrompt!!
+        assertEquals(com.example.games.mars.model.MarsTileType.OCEAN, promoted.tileType)
+        assertEquals("TEMP_0C_BONUS", promoted.sourceCardId)
+        assertTrue(resolvedFirst.queuedPrompts.isEmpty())
+    }
+
+    @Test
+    fun monopolyPreservesJailBailMoveDistributesPayEachAndBlocksPostEndMutations() {
+        val base = com.example.games.monopoly.engine.MonopolyEngine.createMatch(
+            seats = listOf(
+                com.example.games.monopoly.engine.MonopolySeatSpec("p0", "Alice", 0, false, com.example.games.monopoly.model.MonopolyToken.forSeat(0)),
+                com.example.games.monopoly.engine.MonopolySeatSpec("p1", "Bob", 1, false, com.example.games.monopoly.model.MonopolyToken.forSeat(1)),
+                com.example.games.monopoly.engine.MonopolySeatSpec("p2", "Cara", 2, false, com.example.games.monopoly.model.MonopolyToken.forSeat(2)),
+            ),
+            matchId = "MONO_AUDIT",
+            seed = 19L,
+        )
+
+        // GAME-03: 3rd failed Jail roll with < $50 preserves dice sum and moves token upon debt settlement
+        val inJailShortfall = base.copy(
+            phase = com.example.games.monopoly.model.MonopolyPhase.ROLL_DICE.name,
+            activePlayerIndex = 0,
+            players = base.players.mapIndexed { idx, p ->
+                if (idx == 0) p.copy(position = 10, inJail = true, jailTurns = 2, cash = 20) else p
+            },
+        )
+        val afterThirdFail = com.example.games.monopoly.engine.MonopolyEngine.rollDice(
+            state = inJailShortfall,
+            playerId = "p0",
+            forcedDie1 = 2,
+            forcedDie2 = 3,
+        )
+        assertEquals(com.example.games.monopoly.model.MonopolyPhase.DEBT_RECOVERY.name, afterThirdFail.phase)
+        assertEquals(5, afterThirdFail.pendingDebt?.pendingMoveSteps)
+        assertEquals(10, afterThirdFail.playerById("p0")!!.position)
+
+        // Player raises cash to $50 and settles bail debt -> immediately advances 5 spaces to position 15
+        val raisedCash = afterThirdFail.copy(
+            players = afterThirdFail.players.map { if (it.id == "p0") it.copy(cash = 60) else it },
+        )
+        val settledBail = com.example.games.monopoly.engine.MonopolyEngine.settlePendingDebt(raisedCash, "p0")
+        assertEquals(15, settledBail.playerById("p0")!!.position)
+        assertEquals(10, settledBail.playerById("p0")!!.cash)
+
+        // GAME-04: PayEachPlayer shortfall distributes to each opponent on settlement instead of Free Parking
+        val payEachDebt = base.copy(
+            phase = com.example.games.monopoly.model.MonopolyPhase.DEBT_RECOVERY.name,
+            freeParkingPot = 0,
+            players = base.players.map { p ->
+                when (p.id) {
+                    "p0" -> p.copy(cash = 100)
+                    else -> p.copy(cash = 500)
+                }
+            },
+            pendingDebt = com.example.games.monopoly.model.MonopolyDebtState(
+                debtorId = "p0",
+                creditorId = null,
+                amount = 100,
+                reasonEn = "Pay each player $50",
+                reasonFa = "پرداخت ۵۰ دلار به هر بازیکن",
+                payEachOtherAmount = 50,
+            ),
+        )
+        val settledPayEach = com.example.games.monopoly.engine.MonopolyEngine.settlePendingDebt(payEachDebt, "p0")
+        assertEquals(0, settledPayEach.playerById("p0")!!.cash)
+        assertEquals(550, settledPayEach.playerById("p1")!!.cash)
+        assertEquals(550, settledPayEach.playerById("p2")!!.cash)
+        assertEquals(0, settledPayEach.freeParkingPot)
+
+        // GAME-05: respondToTrade and canBuildHouse are blocked during GAME_OVER and AUCTION
+        val pendingTrade = com.example.games.monopoly.model.MonopolyTradeOffer(
+            id = "t1",
+            fromPlayerId = "p0",
+            toPlayerId = "p1",
+            offerCash = 100,
+            requestCash = 50,
+            status = "PENDING",
+        )
+        val gameOverWithTrade = base.copy(
+            phase = com.example.games.monopoly.model.MonopolyPhase.GAME_OVER.name,
+            pendingTrade = pendingTrade,
+            properties = base.properties + mapOf(
+                1 to com.example.games.monopoly.model.MonopolyPropertyState(spaceIndex = 1, ownerId = "p0"),
+                3 to com.example.games.monopoly.model.MonopolyPropertyState(spaceIndex = 3, ownerId = "p0"),
+            ),
+        )
+        assertFalse(com.example.games.monopoly.engine.MonopolyEngine.canBuildHouse(gameOverWithTrade, "p0", 1))
+        val unchangedTrade = com.example.games.monopoly.engine.MonopolyEngine.respondToTrade(gameOverWithTrade, "p1", accept = true)
+        assertEquals(gameOverWithTrade, unchangedTrade)
+
+        val auctionWithTrade = gameOverWithTrade.copy(phase = com.example.games.monopoly.model.MonopolyPhase.AUCTION.name)
+        assertFalse(com.example.games.monopoly.engine.MonopolyEngine.canBuildHouse(auctionWithTrade, "p0", 1))
+        assertEquals(auctionWithTrade, com.example.games.monopoly.engine.MonopolyEngine.respondToTrade(auctionWithTrade, "p1", accept = true))
+    }
+
+    @Test
+    fun catanChecksVictoryAtStartOfTurnAfterEndTurn() {
+        val base = com.example.games.catan.engine.CatanEngine.createMatch(
+            seats = listOf(
+                com.example.games.catan.engine.CatanSeatSpec("p0", "Alice", 0, 0, false),
+                com.example.games.catan.engine.CatanSeatSpec("p1", "Bob", 1, 1, false),
+                com.example.games.catan.engine.CatanSeatSpec("p2", "Cara", 2, 2, false),
+            ),
+            matchId = "CATAN_VICTORY_TURN",
+            seed = 21L,
+        )
+        // Give p1 enough Victory Point dev cards to meet targetVictoryPoints while p0 is active
+        val vpCards = (1..base.rules.targetVictoryPoints).map { idx ->
+            com.example.games.catan.model.CatanDevCard(
+                id = "vp_$idx",
+                type = com.example.games.catan.model.CatanDevCardType.VICTORY_POINT,
+                boughtOnTurn = 1,
+            )
+        }
+        val p0Turn = base.copy(
+            phase = com.example.games.catan.model.CatanPhase.MAIN_TURN,
+            activePlayerIndex = 0,
+            players = base.players.mapIndexed { idx, p ->
+                if (idx == 1) p.copy(devCards = vpCards) else p
+            },
+        )
+        val afterEndTurn = com.example.games.catan.engine.CatanEngine.applyAction(
+            p0Turn,
+            com.example.games.catan.model.CatanAction.EndTurn(actorId = "p0"),
+        ).getOrThrow()
+        assertEquals(com.example.games.catan.model.CatanPhase.GAME_OVER, afterEndTurn.phase)
+        assertEquals("p1", afterEndTurn.winnerId)
+    }
+
+    @Test
+    fun riskClassicBlocksEndTurnAndSkipFortifyWithSixWarCards() {
+        val base = com.example.games.risk.engine.RiskEngine.createNewMatch(
+            seats = listOf(
+                com.example.core.multiplayer.model.LobbySeat(id = "p0", name = "Alice", colorIndex = 0, host = true),
+                com.example.core.multiplayer.model.LobbySeat(id = "p1", name = "Bob", colorIndex = 1),
+                com.example.core.multiplayer.model.LobbySeat(id = "p2", name = "Cara", colorIndex = 2, isBot = true),
+            ),
+            mode = com.example.games.chinatown.model.GameMode.PASS_AND_PLAY,
+            victoryMode = com.example.games.risk.model.RiskVictoryMode.WORLD_DOMINATION,
+            sessionId = "RISK_6CARDS",
+            random = kotlin.random.Random(33),
+        )
+        val sixCards = (1..6).map { i ->
+            com.example.games.risk.model.RiskCard(
+                id = "card_$i",
+                territoryId = "alaska",
+                type = com.example.games.risk.model.RiskCardType.INFANTRY.name,
+            )
+        }
+        val activeId = base.players[base.activePlayerIndex].id
+        val classicWithSix = base.copy(
+            victoryMode = com.example.games.risk.model.RiskVictoryMode.WORLD_DOMINATION.name,
+            phase = com.example.games.risk.model.RiskPhase.FORTIFY.name,
+            players = base.players.map { p ->
+                if (p.id == activeId) p.copy(cards = sixCards) else p
+            },
+        )
+        val endTurnAttempt = com.example.games.risk.engine.RiskEngine.applyAction(
+            classicWithSix,
+            com.example.games.risk.model.RiskAction(
+                actionId = "a1",
+                senderId = activeId,
+                actionType = com.example.games.risk.model.RiskActionTypes.END_TURN,
+            ),
+            kotlin.random.Random(1),
+        )
+        assertFalse("Classic Risk must reject END_TURN when holding >= 6 cards", endTurnAttempt.accepted)
+
+        val skipFortifyAttempt = com.example.games.risk.engine.RiskEngine.applyAction(
+            classicWithSix,
+            com.example.games.risk.model.RiskAction(
+                actionId = "a2",
+                senderId = activeId,
+                actionType = com.example.games.risk.model.RiskActionTypes.SKIP_FORTIFY,
+            ),
+            kotlin.random.Random(1),
+        )
+        assertFalse("Classic Risk must reject SKIP_FORTIFY when holding >= 6 cards", skipFortifyAttempt.accepted)
     }
 }
 

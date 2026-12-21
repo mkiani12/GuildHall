@@ -28,6 +28,7 @@ import com.example.core.audio.rememberBoardHaptics
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
+import com.example.core.ui.rememberMicrophonePermissionGate
 
 /**
  * Nearby-lobby-only Host Voice Chat Policy Card shared across Chinatown & Risk local lobbies.
@@ -48,6 +49,7 @@ fun NearbyHostVoicePolicyCard(
     if (!isHost && !isConnectedToHost) return
 
     val haptics = rememberBoardHaptics()
+    val micPermissionGate = rememberMicrophonePermissionGate()
     val accent = if (voiceChatEnabled) ImperialJade else LacquerRed
 
     val title = if (isPersian) "گفت‌وگوی صوتی محلی (واکی‌تاکی)" else "Local Voice Chat (Walkie-Talkie)"
@@ -108,6 +110,9 @@ fun NearbyHostVoicePolicyCard(
                     onCheckedChange = { enabled ->
                         haptics.cardTap()
                         onToggleVoiceChat(enabled)
+                        if (enabled && !micPermissionGate.hasPermission) {
+                            micPermissionGate.requestAutoIfNeeded()
+                        }
                     },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = IvoryCardSurface,

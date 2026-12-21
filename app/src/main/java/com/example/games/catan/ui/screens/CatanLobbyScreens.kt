@@ -54,6 +54,8 @@ import com.example.core.ui.GuildLobbyScaffold
 import com.example.core.ui.GuildLobbySettingsSummaryCard
 import com.example.core.ui.GuildMatchSettingsSheet
 import com.example.core.ui.GuildMenuSectionHeader
+import com.example.core.ui.NearbyPermissionStatusBanner
+import com.example.core.ui.rememberNearbyPermissionGate
 import com.example.games.catan.model.CatanBoardPreset
 import com.example.games.catan.model.CatanBotDifficulty
 import com.example.games.catan.ui.CatanStrings
@@ -351,6 +353,7 @@ fun CatanNearbyLobbyScreen(
 ) {
     val isPersian = LocalAppStrings.current.isPersian
     val haptics = rememberBoardHaptics()
+    val nearbyPermissionGate = rememberNearbyPermissionGate()
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showRules by remember { mutableStateOf(false) }
 
@@ -410,6 +413,12 @@ fun CatanNearbyLobbyScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            NearbyPermissionStatusBanner(
+                gate = nearbyPermissionGate,
+                isPersian = isPersian,
+                testTagPrefix = "catan_nearby_permission",
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -417,7 +426,7 @@ fun CatanNearbyLobbyScreen(
                 Button(
                     onClick = {
                         haptics.cardTap()
-                        onHostTable()
+                        nearbyPermissionGate.runWithPermissions { onHostTable() }
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -429,7 +438,7 @@ fun CatanNearbyLobbyScreen(
                 OutlinedButton(
                     onClick = {
                         haptics.cardTap()
-                        onScanTables()
+                        nearbyPermissionGate.runWithPermissions { onScanTables() }
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -497,7 +506,9 @@ fun CatanNearbyLobbyScreen(
                     Surface(
                         onClick = {
                             haptics.cardTap()
-                            onConnectTable(table.endpointId, table.tableName, table.hostPlayerId)
+                            nearbyPermissionGate.runWithPermissions {
+                                onConnectTable(table.endpointId, table.tableName, table.hostPlayerId)
+                            }
                         },
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surface,

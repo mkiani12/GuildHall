@@ -27,4 +27,5 @@ google-services.json
 /public/assets/aistudio/
 /dow-pics/
 /out/
+node_modules/
 

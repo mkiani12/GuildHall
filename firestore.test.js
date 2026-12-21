@@ -4144,6 +4144,209 @@ test("32. Leaderboard extended game maps block poisoning on create and receipt u
   await assertSucceeds(goodBatch.commit());
 });
 
+// ============================================================================
+// 33. SEC-03 / SEC-04 / SEC-06 / SEC-09: Host-only actions, privateVoice,
+//     per-game room caps, and extended leaderboard value validation
+// ============================================================================
+test("33. Host-only action reads, privateVoice isolation, per-game caps, and extended leaderboard bounds", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  const daveUid = "user_dave_004";
+  const eveUid = "user_eve_005";
+  const eveDb = testEnv.authenticatedContext(eveUid).firestore();
+
+  // --- SEC-03 & SEC-04: 3-player in-progress room (Alice host, Bob, Carol) ---
+  const roomId = "SEC34R";
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("onlineRooms").doc(roomId).set({
+      gameId: "chinatown_1965",
+      roomCode: roomId,
+      hostUid: ALICE_UID,
+      memberUids: [ALICE_UID, BOB_UID, CAROL_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID, CAROL_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+        { uid: CAROL_UID, name: "Carol", colorIndex: 2, ready: true },
+      ],
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "DEAL_LOTS",
+      revision: 1,
+      boardState: { started: true },
+      createdAt: nowPast(3000),
+      updatedAt: nowPast(1000),
+    });
+  });
+
+  // Bob submits a hidden-info action
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(roomId).collection("actions").doc("sec3_act").set({
+      roomId,
+      senderUid: BOB_UID,
+      hostUid: ALICE_UID,
+      memberUids: [ALICE_UID, BOB_UID, CAROL_UID],
+      actionType: "KEEP_LOTS",
+      payload: { keptLotIds: [11, 22] },
+      processed: false,
+      createdAt: nowPast(500),
+      updatedAt: nowPast(500),
+    })
+  );
+
+  // SEC-03: Non-host Carol & Bob CANNOT read/list /actions
+  await assertFails(
+    carolDb.collection("onlineRooms").doc(roomId).collection("actions").doc("sec3_act").get()
+  );
+  await assertFails(
+    carolDb.collection("onlineRooms").doc(roomId).collection("actions").where("memberUids", "array-contains", CAROL_UID).get()
+  );
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(roomId).collection("actions").doc("sec3_act").get()
+  );
+  // SEC-03: Host Alice CAN get and list /actions using where("hostUid", "==", ALICE_UID)
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(roomId).collection("actions").doc("sec3_act").get()
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(roomId).collection("actions").where("hostUid", "==", ALICE_UID).get()
+  );
+
+  // SEC-04: Public voicePackets rejects private packets
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(roomId).collection("voicePackets").doc("vp_priv_bad").set({
+      roomId,
+      senderUid: ALICE_UID,
+      packetType: "AUDIO",
+      isPrivate: true,
+      targetUid: BOB_UID,
+      seq: 1,
+      payload: "AQIDBA==",
+      createdAt: nowPast(300),
+    })
+  );
+
+  // SEC-04: Private voice packet written to privateVoice/{BOB_UID}/packets
+  const privRef = aliceDb
+    .collection("onlineRooms")
+    .doc(roomId)
+    .collection("privateVoice")
+    .doc(BOB_UID)
+    .collection("packets")
+    .doc("pv_1");
+  await assertSucceeds(
+    privRef.set({
+      roomId,
+      senderUid: ALICE_UID,
+      packetType: "AUDIO",
+      isPrivate: true,
+      targetUid: BOB_UID,
+      seq: 1,
+      payload: "AQIDBA==",
+      createdAt: nowPast(250),
+    })
+  );
+  // Recipient Bob CAN read/list his own privateVoice inbox
+  await assertSucceeds(
+    bobDb
+      .collection("onlineRooms")
+      .doc(roomId)
+      .collection("privateVoice")
+      .doc(BOB_UID)
+      .collection("packets")
+      .orderBy("createdAt", "desc")
+      .limit(40)
+      .get()
+  );
+  // Third-party room member Carol CANNOT read/list Bob's privateVoice inbox
+  await assertFails(
+    carolDb
+      .collection("onlineRooms")
+      .doc(roomId)
+      .collection("privateVoice")
+      .doc(BOB_UID)
+      .collection("packets")
+      .doc("pv_1")
+      .get()
+  );
+  await assertFails(
+    carolDb
+      .collection("onlineRooms")
+      .doc(roomId)
+      .collection("privateVoice")
+      .doc(BOB_UID)
+      .collection("packets")
+      .limit(20)
+      .get()
+  );
+  // Sender Alice CAN prune her own private packet after send
+  await assertSucceeds(privRef.delete());
+
+  // --- SEC-06: 4-player Hokm room rejects 5th joiner ---
+  const hokmFull = "HOKM4F";
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("onlineRooms").doc(hokmFull).set({
+      gameId: "hokm_classic",
+      roomCode: hokmFull,
+      hostUid: ALICE_UID,
+      memberUids: [ALICE_UID, BOB_UID, CAROL_UID, daveUid],
+      activeMemberUids: [ALICE_UID, BOB_UID, CAROL_UID, daveUid],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+        { uid: CAROL_UID, name: "Carol", colorIndex: 2, ready: true },
+        { uid: daveUid, name: "Dave", colorIndex: 3, ready: true },
+      ],
+      status: "LOBBY",
+      year: 1,
+      phase: "HAKEM_SELECTION",
+      revision: 0,
+      boardState: {},
+      createdAt: nowPast(2000),
+      updatedAt: nowPast(1000),
+    });
+  });
+  await assertFails(eveDb.collection("onlineRooms").doc(hokmFull).get());
+  await assertFails(
+    eveDb.collection("onlineRooms").doc(hokmFull).update({
+      memberUids: [ALICE_UID, BOB_UID, CAROL_UID, daveUid, eveUid],
+      activeMemberUids: [ALICE_UID, BOB_UID, CAROL_UID, daveUid, eveUid],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+        { uid: CAROL_UID, name: "Carol", colorIndex: 2, ready: true },
+        { uid: daveUid, name: "Dave", colorIndex: 3, ready: true },
+        { uid: eveUid, name: "Eve", colorIndex: 4, ready: true },
+      ],
+      updatedAt: nowPast(200),
+    })
+  );
+
+  // --- SEC-09: Non-integer / negative extended leaderboard map values rejected ---
+  await assertFails(
+    bobDb.collection("leaderboard").doc(BOB_UID).set({
+      uid: BOB_UID,
+      displayName: "Bob",
+      avatarId: 2,
+      totalOnlineWins: 0,
+      totalOnlineMatches: 0,
+      ratingPoints: 0,
+      riskWins: 0,
+      riskMatches: 0,
+      riskPoints: 0,
+      chinatownWins: 0,
+      chinatownMatches: 0,
+      chinatownPoints: 0,
+      gamePoints: { catan_classic: "hacked" },
+      updatedAt: nowPast(100),
+    })
+  );
+});
+
 
 
 

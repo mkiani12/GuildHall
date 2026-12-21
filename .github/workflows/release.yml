@@ -14,7 +14,7 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-guildhall-${{ github.event.release.tag_name || github.event.inputs.tag_name || github.ref_name }}
@@ -33,6 +33,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event.inputs.tag_name || github.event.release.tag_name || '' }}
+          persist-credentials: false
 
       - name: Set up Node.js 22
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -68,17 +69,25 @@ jobs:
           "node --test firestore.test.js"
 
   release:
-    name: Test, Build Signed Binaries & Publish Release
+    name: Test, Build & Verify Signed Binaries
     needs: firestore-rules
     if: github.event_name != 'release' || github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
+      signing_mode: ${{ steps.signing.outputs.signing_mode }}
+      cert_sha256: ${{ steps.signing.outputs.cert_sha256 }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Resolve release tag and app version
         id: meta
@@ -89,6 +98,8 @@ jobs:
           RELEASE_TAG_NAME: ${{ github.event.release.tag_name }}
           RELEASE_TAG_GPG_PUBLIC_KEY: ${{ secrets.RELEASE_TAG_GPG_PUBLIC_KEY }}
           RELEASE_TAG_ALLOWED_SIGNERS: ${{ secrets.RELEASE_TAG_ALLOWED_SIGNERS }}
+          REQUIRE_SIGNED_TAGS: ${{ vars.REQUIRE_SIGNED_TAGS }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             TAG="$(printf '%s' "$INPUT_TAG_NAME" | xargs)"
@@ -107,24 +118,28 @@ jobs:
           VERSION_OUTPUT="$(bash .github/scripts/compute_release_version.sh "$TAG")"
           eval "$VERSION_OUTPUT"
 
+          AUTH_HEADER="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
+          GIT_AUTH=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}")
+
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            REMOTE_TAG="$(git ls-remote --tags origin "refs/tags/${TAG}")"
+            REMOTE_TAG="$(git "${GIT_AUTH[@]}" ls-remote --tags origin "refs/tags/${TAG}")"
             if [ -z "$REMOTE_TAG" ]; then
               echo "::error::Release tag '${TAG}' does not exist on origin. Push the tag first (signed tag recommended: git tag -s '${TAG}' -m 'Release ${TAG} — GuildHall' && git push origin '${TAG}') rather than minting unsigned bot tags." >&2
               exit 1
             fi
-            git fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
+            git "${GIT_AUTH[@]}" fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
             git checkout --detach "refs/tags/${TAG}"
           fi
 
           # Ensure the release tag points to a commit reachable from origin/main (blocks stray branch releases)
-          git fetch --no-tags origin main:refs/remotes/origin/main
+          git "${GIT_AUTH[@]}" fetch --no-tags origin main:refs/remotes/origin/main
           if ! git merge-base --is-ancestor "${TAG}^{commit}" refs/remotes/origin/main; then
             echo "::error::Release tag '${TAG}' is not an ancestor of origin/main. Merge to main before tagging a release." >&2
             exit 1
           fi
 
-          # Verify tag signature cryptographically when a maintainer public key secret is configured.
+          # Verify tag signature cryptographically when a maintainer public key secret is configured
+          # (or fail closed when repository variable REQUIRE_SIGNED_TAGS=true).
           if [ -n "$RELEASE_TAG_GPG_PUBLIC_KEY" ]; then
             TMP_GNUPG="$(mktemp -d)"
             chmod 700 "$TMP_GNUPG"
@@ -137,8 +152,11 @@ jobs:
             printf '%s\n' "$RELEASE_TAG_ALLOWED_SIGNERS" > "$TMP_SIGNERS"
             git -c gpg.format=ssh -c "gpg.ssh.allowedSignersFile=${TMP_SIGNERS}" verify-tag "$TAG"
             rm -f "$TMP_SIGNERS"
+          elif [ "$REQUIRE_SIGNED_TAGS" = "true" ]; then
+            echo "::error::REQUIRE_SIGNED_TAGS=true is enabled, but neither RELEASE_TAG_GPG_PUBLIC_KEY nor RELEASE_TAG_ALLOWED_SIGNERS is configured." >&2
+            exit 1
           else
-            echo "::notice::Tag signature verification skipped (neither RELEASE_TAG_GPG_PUBLIC_KEY nor RELEASE_TAG_ALLOWED_SIGNERS secret is configured). Configure one of these secrets or GitHub tag protection to enforce signed release tags."
+            echo "::notice::Tag signature verification skipped (neither RELEASE_TAG_GPG_PUBLIC_KEY nor RELEASE_TAG_ALLOWED_SIGNERS secret is configured). Configure one of these secrets (and set repository variable REQUIRE_SIGNED_TAGS=true) to enforce cryptographic tag verification."
           fi
 
           IS_PRERELEASE="false"
@@ -380,7 +398,35 @@ jobs:
             exit 1
           fi
           rm -f "$AAB_VERIFY_LOG"
-          echo "Verified APK (SHA-256=${ACTUAL_CLEAN}) and signed AAB successfully."
+
+          # Cryptographically verify that the AAB signer certificate SHA-256 matches the expected release keystore (BUILD-05)
+          AAB_CERT_OUT="$(keytool -printcert -jarfile "$AAB_PATH")"
+          AAB_ACTUAL_CLEAN="$(printf '%s\n' "$AAB_CERT_OUT" | awk '
+            /SHA256:/ {
+              sub(/^.*SHA256:[[:space:]]*/, "")
+              print
+              exit
+            }' | tr -d ':\r ' | tr '[:upper:]' '[:lower:]')"
+          if [ -z "$AAB_ACTUAL_CLEAN" ] || [ "$EXPECTED_CLEAN" != "$AAB_ACTUAL_CLEAN" ]; then
+            echo "::error::AAB signing certificate mismatch! Expected ${EXPECTED_CLEAN}, got ${AAB_ACTUAL_CLEAN:-<empty>}" >&2
+            exit 1
+          fi
+
+          # Verify built APK embeds the exact expected versionCode and versionName (BUILD-05)
+          AAPT2="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$AAPT2" ]; then
+            BADGING="$("$AAPT2" dump badging "$APK_PATH" | head -n 5)"
+            echo "$BADGING"
+            if ! printf '%s\n' "$BADGING" | grep -q "versionCode='${APP_VERSION_CODE}'"; then
+              echo "::error::APK versionCode does not match expected APP_VERSION_CODE=${APP_VERSION_CODE}" >&2
+              exit 1
+            fi
+            if ! printf '%s\n' "$BADGING" | grep -q "versionName='${APP_VERSION_NAME}'"; then
+              echo "::error::APK versionName does not match expected APP_VERSION_NAME=${APP_VERSION_NAME}" >&2
+              exit 1
+            fi
+          fi
+          echo "Verified APK (SHA-256=${ACTUAL_CLEAN}, versionCode=${APP_VERSION_CODE}, versionName=${APP_VERSION_NAME}) and AAB (SHA-256=${AAB_ACTUAL_CLEAN}) successfully."
 
       - name: Run Android Lint (release variant)
         run: >-
@@ -425,28 +471,47 @@ jobs:
           path: release-dist/*
           retention-days: 90
 
+  publish:
+    name: Publish GitHub Release
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified release binaries
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: guildhall-release-${{ needs.release.outputs.tag }}
+          path: release-dist
+
+      - name: Verify artifact SHA-256 checksums
+        shell: bash
+        run: |
+          (cd release-dist && sha256sum -c SHA256SUMS.txt)
+
       - name: Publish GitHub Release with ready-to-install APK
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          name: GuildHall ${{ steps.meta.outputs.tag }}
+          tag_name: ${{ needs.release.outputs.tag }}
+          name: GuildHall ${{ needs.release.outputs.tag }}
           generate_release_notes: true
           draft: false
-          prerelease: ${{ steps.meta.outputs.is_prerelease == 'true' }}
+          prerelease: ${{ needs.release.outputs.is_prerelease == 'true' }}
           files: |
-            release-dist/GuildHall-${{ steps.meta.outputs.tag }}.apk
-            release-dist/GuildHall-${{ steps.meta.outputs.tag }}.aab
+            release-dist/GuildHall-${{ needs.release.outputs.tag }}.apk
+            release-dist/GuildHall-${{ needs.release.outputs.tag }}.aab
             release-dist/SIGNING_CERT_SHA256.txt
             release-dist/SHA256SUMS.txt
           body: |
-            ## GuildHall — ${{ steps.meta.outputs.tag }}
+            ## GuildHall — ${{ needs.release.outputs.tag }}
 
             Classic tabletop board & card game collection for Android featuring **10 multiplayer games**.
 
             ### Quick Install & In-Place Update (Android)
-            1. Download **`GuildHall-${{ steps.meta.outputs.tag }}.apk`** from the **Assets** section below.
+            1. Download **`GuildHall-${{ needs.release.outputs.tag }}.apk`** from the **Assets** section below.
             2. Open the APK on your Android phone (Android 7.0+ / API 24+) and tap **Update** / **Install**.
-            3. Signing mode: `${{ steps.signing.outputs.signing_mode }}` · Certificate SHA-256: `${{ steps.signing.outputs.cert_sha256 }}` (see `SIGNING_CERT_SHA256.txt` & `SHA256SUMS.txt`).
+            3. Signing mode: `${{ needs.release.outputs.signing_mode }}` · Certificate SHA-256: `${{ needs.release.outputs.cert_sha256 }}` (see `SIGNING_CERT_SHA256.txt` & `SHA256SUMS.txt`).
 
             ### Included Games (10)
             - **Board Games (6)**: **Chinatown 1965**, **Risk: Global Conquest**, **Terraforming Mars**, **Dead of Winter**, **Monopoly Classic**, and **Catan Classic**

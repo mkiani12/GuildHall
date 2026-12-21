@@ -21,8 +21,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -385,8 +385,12 @@ fun CatanMatchWorkspaceScreen(
                                     modifier = Modifier.testTag("catan_dock_toggle_btn"),
                                 ) {
                                     Icon(
-                                        imageVector = if (dockExpanded) Icons.Default.ChevronRight else Icons.Default.ChevronLeft,
-                                        contentDescription = if (dockExpanded) "Collapse Rail" else "Expand Rail",
+                                        imageVector = if (dockExpanded) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                        contentDescription = if (dockExpanded) {
+                                            if (isPersian) "جمع کردن پنل" else "Collapse Rail"
+                                        } else {
+                                            if (isPersian) "باز کردن پنل" else "Expand Rail"
+                                        },
                                         tint = CatanPalette.CompassGold,
                                         modifier = Modifier.size(20.dp),
                                     )

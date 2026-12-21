@@ -1275,7 +1275,11 @@ private fun MarsNonHexPromptDialog(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                text = "Sell ${sellSelection.size} Card(s) for +${sellSelection.size} M€",
+                                text = if (strings.isPersian) {
+                                    "فروش ${sellSelection.size} کارت برای +${sellSelection.size} مگااعتبار"
+                                } else {
+                                    "Sell ${sellSelection.size} Card(s) for +${sellSelection.size} M€"
+                                },
                                 color = IvoryCardSurface,
                                 fontWeight = FontWeight.ExtraBold,
                             )
@@ -1289,18 +1293,28 @@ private fun MarsNonHexPromptDialog(
                                 enabled = player.resources.plants >= 1,
                                 colors = ButtonDefaults.buttonColors(containerColor = ImperialJade, contentColor = IvoryCardSurface),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f).height(46.dp),
+                                modifier = Modifier.weight(1f).height(48.dp),
                             ) {
-                                Text("1 Plant → 7 M€", fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
+                                Text(
+                                    text = if (strings.isPersian) "۱ گیاه ← ۷ M€" else "1 Plant → 7 M€",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
                             }
                             Button(
                                 onClick = { viewModel.resolveElectroCatapult(player.id, MarsResourceType.STEEL) },
                                 enabled = player.resources.steel >= 1,
                                 colors = ButtonDefaults.buttonColors(containerColor = MarsTokens.ResSteel, contentColor = Color.White),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f).height(46.dp),
+                                modifier = Modifier.weight(1f).height(48.dp),
                             ) {
-                                Text("1 Steel → 7 M€", fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false)
+                                Text(
+                                    text = if (strings.isPersian) "۱ فولاد ← ۷ M€" else "1 Steel → 7 M€",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
                             }
                         }
                     }

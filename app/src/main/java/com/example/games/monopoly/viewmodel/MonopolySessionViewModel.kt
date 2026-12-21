@@ -1284,11 +1284,13 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
                 when (packet.type) {
                     "HELLO" -> handleNearbyHello(endpointId, packet)
                     "SEAT_ASSIGNED" -> {
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         val assigned = packet.assignedPlayerId?.takeIf { it.isNotBlank() } ?: return@collect
                         nearbyEndpointToPlayerId[endpointId] = assigned
                         _uiState.update { it.copy(localPlayerId = assigned, viewingPlayerId = assigned) }
                     }
                     "ROSTER_SYNC" -> {
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         _uiState.update {
                             it.copy(
                                 nearbyRoster = packet.roster ?: it.nearbyRoster,
@@ -1297,9 +1299,7 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
                         }
                     }
                     "STATE_SYNC" -> {
-                        if (nearbyState.value.role == NearbyRole.HOST) return@collect
-                        val hostEp = nearbyState.value.hostEndpointId
-                        if (hostEp != null && endpointId != hostEp) return@collect
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         val remote = MonopolyStateCodec.fromJson(packet.stateJson) ?: return@collect
                         val prev = _uiState.value.matchState
                         if (prev != null && prev.matchId == remote.matchId && remote.revision <= prev.revision) return@collect
@@ -1321,7 +1321,9 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
                     "PLAYER_ACTION" -> {
                         if (nearbyState.value.role != NearbyRole.HOST) return@collect
                         val action = MonopolyPlayerAction.fromJson(packet.actionJson) ?: return@collect
-                        val senderId = nearbyEndpointToPlayerId[endpointId] ?: return@collect
+                        val senderId = nearbyEndpointToPlayerId[endpointId]
+                            ?: nearbyManager.authenticatedPlayerIdForEndpoint(endpointId)
+                            ?: return@collect
                         applyAuthoritativeAction(action.copy(playerId = senderId))
                     }
                 }

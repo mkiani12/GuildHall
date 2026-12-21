@@ -1179,6 +1179,7 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
                 when (packet.type) {
                     "HELLO" -> handleNearbyHello(endpointId, packet)
                     "SEAT_ASSIGNED" -> {
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         val assigned = packet.assignedPlayerId?.takeIf { it.isNotBlank() } ?: return@collect
                         nearbyEndpointToPlayerId[endpointId] = assigned
                         _uiState.update { current ->
@@ -1187,6 +1188,7 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
                         }
                     }
                     "ROSTER_SYNC" -> {
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         _uiState.update {
                             it.copy(
                                 nearbyRoster = packet.roster ?: it.nearbyRoster,
@@ -1195,9 +1197,10 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
                         }
                     }
                     "STATE_SYNC" -> {
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         val remote = HokmStateCodec.decodeState(packet.stateJson) ?: return@collect
                         val previous = _uiState.value.matchState
-                        if (previous != null && previous.sessionId == remote.sessionId && remote.revision < previous.revision) {
+                        if (previous != null && previous.sessionId == remote.sessionId && remote.revision <= previous.revision) {
                             return@collect
                         }
                         val localId = _uiState.value.localPlayerId
@@ -1220,8 +1223,9 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
                         if (nearbyState.value.role != NearbyRole.HOST) return@collect
                         val decoded = HokmStateCodec.decodeActionJson(packet.actionJson) ?: return@collect
                         val current = _uiState.value.matchState ?: return@collect
-                        val senderId = packet.senderPlayerId?.takeIf { it.isNotBlank() }
-                            ?: nearbyEndpointToPlayerId[endpointId]
+                        val senderId = nearbyEndpointToPlayerId[endpointId]
+                            ?: nearbyManager.authenticatedPlayerIdForEndpoint(endpointId)
+                            ?: return@collect
                         val senderSeat = current.players.firstOrNull { it.id == senderId }?.seat ?: return@collect
                         val bound = bindSeat(decoded, senderSeat) ?: return@collect
                         applyAuthoritativeAction(bound, broadcastNearby = true)

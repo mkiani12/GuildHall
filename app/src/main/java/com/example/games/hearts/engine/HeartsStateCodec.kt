@@ -45,7 +45,13 @@ object HeartsStateCodec {
                 } else {
                     val passCount = state.passCardCount
                     player.copy(
-                        hand = emptyList(),
+                        hand = player.hand.mapIndexed { idx, _ ->
+                            com.example.games.hearts.model.HeartsCard(
+                                id = "HIDDEN_${player.seat}_$idx",
+                                suit = com.example.games.hearts.model.HeartsSuit.CLUBS,
+                                rank = com.example.games.hearts.model.HeartsRank.TWO,
+                            )
+                        },
                         // Keep submission status count opaque without leaking actual card IDs
                         pendingPassCardIds = if (player.hasSubmittedPassFor(passCount)) List(passCount) { "?" } else emptyList(),
                         receivedPassCardIds = emptyList(),

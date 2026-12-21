@@ -101,8 +101,10 @@ import com.example.core.ui.GuildLobbySettingsSummaryCard
 import com.example.core.ui.GuildMatchSettingsSheet
 import com.example.core.ui.GuildMenuSectionHeader
 import com.example.core.ui.HostLeaveOrTerminateDialog
+import com.example.core.ui.NearbyPermissionStatusBanner
 import com.example.core.ui.PressableTabletopCard
 import com.example.core.ui.ResumeOrRestartMatchDialog
+import com.example.core.ui.rememberNearbyPermissionGate
 import com.example.core.preparation.GamePreparationOverlay
 import com.example.core.preparation.GamePreparationToggleCard
 import com.example.core.voice.NearbyHostVoicePolicyCard
@@ -771,7 +773,7 @@ fun MarsNearbyLobbyScreen(
     val appStrings = LocalAppStrings.current
     val strings = remember(appStrings.isPersian) { MarsStringBundle(appStrings.isPersian) }
     val haptics = rememberBoardHaptics()
-    val requiredPerms = remember { NearbyRadioHelper.requiredPermissions() }
+    val nearbyPermissionGate = rememberNearbyPermissionGate()
     var showHostLeaveConfirm by remember { mutableStateOf(false) }
     var showMatchSettings by remember { mutableStateOf(false) }
 
@@ -784,13 +786,6 @@ fun MarsNearbyLobbyScreen(
             viewModel.stopNearbySession()
             onBack()
         }
-    }
-
-    val hostPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
-        if (res.values.all { it }) viewModel.hostNearbyTable()
-    }
-    val scanPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
-        if (res.values.all { it }) viewModel.scanNearbyTables()
     }
 
     BackHandler { handleBackRequest() }
@@ -864,13 +859,13 @@ fun MarsNearbyLobbyScreen(
                                     runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                                 },
                                 border = BorderStroke(1.dp, BurnishedGold),
-                            ) { Text("Bluetooth", fontSize = 11.sp) }
+                            ) { Text(if (strings.isPersian) "بلوتوث" else "Bluetooth", fontSize = 11.sp) }
                             OutlinedButton(
                                 onClick = {
                                     runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                                 },
                                 border = BorderStroke(1.dp, BurnishedGold),
-                            ) { Text("Wi-Fi", fontSize = 11.sp) }
+                            ) { Text(if (strings.isPersian) "وای‌فای" else "Wi-Fi", fontSize = 11.sp) }
                             OutlinedButton(
                                 onClick = {
                                     runCatching {
@@ -881,17 +876,23 @@ fun MarsNearbyLobbyScreen(
                                     }
                                 },
                                 border = BorderStroke(1.dp, BurnishedGold),
-                            ) { Text("App Settings", fontSize = 11.sp) }
+                            ) { Text(if (strings.isPersian) "تنظیمات برنامه" else "App Settings", fontSize = 11.sp) }
                         }
                     }
                 }
             }
 
+            NearbyPermissionStatusBanner(
+                gate = nearbyPermissionGate,
+                isPersian = strings.isPersian,
+                testTagPrefix = "mars_nearby_permission",
+            )
+
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 BeveledLacquerCtaButton(
                     onClick = {
                         haptics.cardTap()
-                        hostPermLauncher.launch(requiredPerms)
+                        nearbyPermissionGate.runWithPermissions { viewModel.hostNearbyTable() }
                     },
                     shimmer = false,
                     cornerRadius = 14.dp,
@@ -909,7 +910,7 @@ fun MarsNearbyLobbyScreen(
                 OutlinedButton(
                     onClick = {
                         haptics.cardTap()
-                        scanPermLauncher.launch(requiredPerms)
+                        nearbyPermissionGate.runWithPermissions { viewModel.scanNearbyTables() }
                     },
                     border = BorderStroke(1.3.dp, BurnishedGold),
                     shape = RoundedCornerShape(14.dp),
@@ -938,7 +939,9 @@ fun MarsNearbyLobbyScreen(
                     Surface(
                         onClick = {
                             haptics.cardTap()
-                            viewModel.joinNearbyTable(table.endpointId, table.tableName)
+                            nearbyPermissionGate.runWithPermissions {
+                                viewModel.joinNearbyTable(table.endpointId, table.tableName)
+                            }
                         },
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surface,

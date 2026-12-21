@@ -1082,8 +1082,14 @@ object ChinatownEngine {
                 )
             }
         }
+        val redactedOffers = state.tradeOffers.filter { offer ->
+            isGameOver ||
+                offer.status != TradeStatus.PENDING.name ||
+                (viewerPlayerId != null && (offer.fromPlayerId == viewerPlayerId || offer.toPlayerId == viewerPlayerId))
+        }
         return state.copy(
             players = redactedPlayers,
+            tradeOffers = redactedOffers,
             lotDeck = emptyList(),
             discardLotDeck = emptyList(),
             shopBag = emptyList(),

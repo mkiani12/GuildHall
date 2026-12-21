@@ -68,7 +68,7 @@ class OnlineStateRedactionTest {
 
     @Test
     fun hokmRedactsPublicBoardAndScopingPrivateSeats() {
-        val state = HokmEngine.createMatch(
+        val initial = HokmEngine.createMatch(
             config = HokmLobbyConfig(
                 mode = HokmPlayMode.ONLINE,
                 seats = listOf(
@@ -81,17 +81,25 @@ class OnlineStateRedactionTest {
             sessionId = "ROOMHK",
             random = Random(42),
         )
+        val state = HokmEngine.reduce(
+            state = initial,
+            action = com.example.games.hokm.engine.HokmAction.ConfirmHakemDraw,
+            random = Random(42),
+        ).state
         val publicMap = HokmStateCodec.encodeBoardMap(state)
         assertEquals(true, publicMap["publicRedacted"])
         val publicDecoded = HokmStateCodec.decodeBoardMap(publicMap)!!
-        assertTrue(publicDecoded.players.all { it.hand.isEmpty() })
+        assertEquals(state.players.map { it.hand.size }, publicDecoded.players.map { it.hand.size })
+        assertTrue(publicDecoded.players.any { it.hand.isNotEmpty() })
+        assertTrue(publicDecoded.players.all { p -> p.hand.all { it.id.startsWith("HIDDEN_") } })
         assertTrue(publicDecoded.pendingDealHands.isEmpty())
 
         val seats = HokmStateCodec.encodePrivateSeatPayloads(state, listOf(hostUid, guestUid), hostUid)
         val guestDecoded = HokmStateCodec.decodeBoardMap(seats[guestUid]!!)!!
         val hostDecoded = HokmStateCodec.decodeBoardMap(seats[hostUid]!!)!!
         assertEquals(state.players[1].hand, guestDecoded.players[1].hand)
-        assertTrue(guestDecoded.players[0].hand.isEmpty())
+        assertEquals(state.players[0].hand.size, guestDecoded.players[0].hand.size)
+        assertTrue(guestDecoded.players[0].hand.all { it.id.startsWith("HIDDEN_") })
         assertTrue(guestDecoded.pendingDealHands.isEmpty())
         assertEquals(state.players[0].hand, hostDecoded.players[0].hand)
         assertEquals(state.pendingDealHands, hostDecoded.pendingDealHands)
@@ -115,12 +123,14 @@ class OnlineStateRedactionTest {
         val publicMap = HeartsStateCodec.encodeBoardMap(state)
         assertEquals(true, publicMap["publicRedacted"])
         val publicDecoded = HeartsStateCodec.decodeBoardMap(publicMap)!!
-        assertTrue(publicDecoded.players.all { it.hand.isEmpty() })
+        assertEquals(state.players.map { it.hand.size }, publicDecoded.players.map { it.hand.size })
+        assertTrue(publicDecoded.players.all { p -> p.hand.isNotEmpty() && p.hand.all { it.id.startsWith("HIDDEN_") } })
 
         val seats = HeartsStateCodec.encodePrivateSeatPayloads(state, listOf(hostUid, guestUid), hostUid)
         val guestDecoded = HeartsStateCodec.decodeBoardMap(seats[guestUid]!!)!!
         assertEquals(state.players[1].hand, guestDecoded.players[1].hand)
-        assertTrue(guestDecoded.players[0].hand.isEmpty())
+        assertEquals(state.players[0].hand.size, guestDecoded.players[0].hand.size)
+        assertTrue(guestDecoded.players[0].hand.all { it.id.startsWith("HIDDEN_") })
     }
 
     @Test
@@ -257,30 +267,53 @@ class OnlineStateRedactionTest {
             sessionId = "ROOMRK",
             random = Random(42),
         )
-        val publicMap = RiskStateCodec.encodeStateToFirestoreMap(state, viewerPlayerId = null, redactSecrets = true)
+        val stateWithObjectives = state.copy(
+            objectives = listOf(
+                com.example.games.risk.model.RiskObjectiveCard(
+                    id = "obj_unclaimed",
+                    tier = "MINOR",
+                    type = "CONQUER_CONTINENT",
+                    rewardType = "EXTRA_TWO_TROOPS",
+                    claimedByPlayerId = null,
+                ),
+                com.example.games.risk.model.RiskObjectiveCard(
+                    id = "obj_claimed",
+                    tier = "MAJOR",
+                    type = "HOLD_TERRITORIES",
+                    rewardType = "RECRUIT_BOOST",
+                    claimedByPlayerId = hostUid,
+                    claimedTurn = 1,
+                ),
+            ),
+        )
+        val publicMap = RiskStateCodec.encodeStateToFirestoreMap(stateWithObjectives, viewerPlayerId = null, redactSecrets = true)
         assertEquals(true, publicMap["publicRedacted"])
         val publicDecoded = RiskStateCodec.decodeStateFromFirestoreMap(
             sessionId = "ROOMRK",
-            turnNumber = state.turnNumber,
-            phase = state.phase,
-            revision = state.revision,
+            turnNumber = stateWithObjectives.turnNumber,
+            phase = stateWithObjectives.phase,
+            revision = stateWithObjectives.revision,
             map = publicMap,
         )!!
         assertTrue(publicDecoded.cardDeck.isEmpty())
         assertTrue(publicDecoded.players.all { it.secretMissionId == null })
         assertTrue(publicDecoded.botMinds.isEmpty())
+        // SEC-05: Unclaimed objective rewardType is hidden; claimed rewardType stays visible
+        assertEquals("HIDDEN", publicDecoded.objectives.first { it.id == "obj_unclaimed" }.rewardType)
+        assertEquals("RECRUIT_BOOST", publicDecoded.objectives.first { it.id == "obj_claimed" }.rewardType)
 
-        val seats = RiskStateCodec.encodePrivateSeatPayloads(state, listOf(hostUid, guestUid), hostUid)
+        val seats = RiskStateCodec.encodePrivateSeatPayloads(stateWithObjectives, listOf(hostUid, guestUid), hostUid)
         val guestDecoded = RiskStateCodec.decodeStateFromFirestoreMap(
             sessionId = "ROOMRK",
-            turnNumber = state.turnNumber,
-            phase = state.phase,
-            revision = state.revision,
+            turnNumber = stateWithObjectives.turnNumber,
+            phase = stateWithObjectives.phase,
+            revision = stateWithObjectives.revision,
             map = seats[guestUid]!!,
         )!!
-        assertEquals(state.players[1].secretMissionId, guestDecoded.players[1].secretMissionId)
+        assertEquals(stateWithObjectives.players[1].secretMissionId, guestDecoded.players[1].secretMissionId)
         assertNull(guestDecoded.players[0].secretMissionId)
         assertTrue(guestDecoded.cardDeck.isEmpty())
+        assertEquals("HIDDEN", guestDecoded.objectives.first { it.id == "obj_unclaimed" }.rewardType)
     }
 
     @Test
@@ -295,30 +328,64 @@ class OnlineStateRedactionTest {
             sessionId = "ROOMDW",
             random = Random(42),
         )
-        val publicMap = DowStateCodec.encodeStateToFirestoreMap(state)
+        val enrichedState = state.copy(
+            players = state.players.mapIndexed { idx, p ->
+                if (idx == 0) p.copy(exileObjectiveId = "exile_secret_host")
+                else if (idx == 1) p.copy(exileObjectiveId = "exile_secret_guest")
+                else p
+            },
+            activeCrossroads = com.example.games.deadofwinter.model.DowActiveCrossroads(
+                cardId = "cr_test_secret",
+                playerId = hostUid,
+                triggeredByAction = "MOVE",
+            ),
+            log = state.log + listOf(
+                com.example.games.deadofwinter.model.DowLogEntry(
+                    id = "log_host_private",
+                    round = 1,
+                    summary = "Host secret peek",
+                    privateToPlayerId = hostUid,
+                ),
+                com.example.games.deadofwinter.model.DowLogEntry(
+                    id = "log_guest_private",
+                    round = 1,
+                    summary = "Guest secret peek",
+                    privateToPlayerId = guestUid,
+                ),
+            ),
+        )
+        val publicMap = DowStateCodec.encodeStateToFirestoreMap(enrichedState)
         assertEquals(true, publicMap["publicRedacted"])
         val publicDecoded = DowStateCodec.decodeStateFromFirestoreMap(
             sessionId = "ROOMDW",
-            turnNumber = state.round,
-            phase = state.phase,
-            revision = state.revision,
+            turnNumber = enrichedState.round,
+            phase = enrichedState.phase,
+            revision = enrichedState.revision,
             map = publicMap,
         )!!
         assertTrue(publicDecoded.survivorDeck.isEmpty())
         assertTrue(publicDecoded.crisisDeck.isEmpty())
         assertTrue(publicDecoded.players.all { it.secretObjectiveId == null })
+        assertTrue(publicDecoded.players.all { it.exileObjectiveId == null })
+        assertNull(publicDecoded.activeCrossroads)
+        assertTrue(publicDecoded.log.none { it.privateToPlayerId != null })
         assertTrue(publicDecoded.botMinds.isEmpty())
 
-        val seats = DowStateCodec.encodePrivateSeatPayloads(state, listOf(hostUid, guestUid), hostUid)
+        val seats = DowStateCodec.encodePrivateSeatPayloads(enrichedState, listOf(hostUid, guestUid), hostUid)
         val guestDecoded = DowStateCodec.decodeStateFromFirestoreMap(
             sessionId = "ROOMDW",
-            turnNumber = state.round,
-            phase = state.phase,
-            revision = state.revision,
+            turnNumber = enrichedState.round,
+            phase = enrichedState.phase,
+            revision = enrichedState.revision,
             map = seats[guestUid]!!,
         )!!
-        assertEquals(state.players[1].secretObjectiveId, guestDecoded.players[1].secretObjectiveId)
+        assertEquals(enrichedState.players[1].secretObjectiveId, guestDecoded.players[1].secretObjectiveId)
+        assertEquals("exile_secret_guest", guestDecoded.players[1].exileObjectiveId)
         assertNull(guestDecoded.players[0].secretObjectiveId)
+        assertNull(guestDecoded.players[0].exileObjectiveId)
+        assertNull(guestDecoded.activeCrossroads)
+        assertTrue(guestDecoded.log.any { it.id == "log_guest_private" })
+        assertTrue(guestDecoded.log.none { it.id == "log_host_private" })
         assertFalse(guestDecoded.players[0].isBetrayer)
     }
 
@@ -333,17 +400,31 @@ class OnlineStateRedactionTest {
             ),
             seed = 42L,
         )
-        val publicMap = MarsStateCodec.encodeBoardMap(state)
+        val stateWithPrompt = state.copy(
+            pendingPrompt = com.example.games.mars.model.MarsPendingPrompt(
+                kind = com.example.games.mars.model.MarsPromptKind.CHOOSE_KEEP_CARDS,
+                playerId = hostUid,
+                candidateCardIds = listOf("c001_colonizer_training_camp", "c006_inventors_guild"),
+            ),
+        )
+        val publicMap = MarsStateCodec.encodeBoardMap(stateWithPrompt)
         assertEquals(true, publicMap["publicRedacted"])
         val publicDecoded = MarsStateCodec.decodeState(publicMap["marsStateJson"] as String)!!
         assertEquals(0L, publicDecoded.seed)
         assertTrue(publicDecoded.deckIds.all { it.startsWith("HIDDEN_DECK_") })
         assertTrue(publicDecoded.players.all { it.offeredCorpIds.isEmpty() && it.offeredCardIds.isEmpty() })
+        assertTrue(publicDecoded.pendingPrompt!!.candidateCardIds.isEmpty())
 
-        val seats = MarsStateCodec.encodePrivateSeatPayloads(state, listOf(hostUid, guestUid), hostUid)
+        val seats = MarsStateCodec.encodePrivateSeatPayloads(stateWithPrompt, listOf(hostUid, guestUid), hostUid)
         val guestDecoded = MarsStateCodec.decodeState(seats[guestUid]!!["marsStateJson"] as String)!!
-        assertEquals(state.players[1].offeredCorpIds, guestDecoded.players[1].offeredCorpIds)
+        val hostDecoded = MarsStateCodec.decodeState(seats[hostUid]!!["marsStateJson"] as String)!!
+        assertEquals(stateWithPrompt.players[1].offeredCorpIds, guestDecoded.players[1].offeredCorpIds)
         assertTrue(guestDecoded.players[0].offeredCorpIds.isEmpty())
+        assertTrue(guestDecoded.pendingPrompt!!.candidateCardIds.isEmpty())
+        assertEquals(
+            listOf("c001_colonizer_training_camp", "c006_inventors_guild"),
+            hostDecoded.pendingPrompt!!.candidateCardIds,
+        )
     }
 
     @Test
@@ -358,35 +439,58 @@ class OnlineStateRedactionTest {
             ),
             seed = 42L,
         )
+        val stateWithTrades = state.copy(
+            tradeOffers = listOf(
+                com.example.games.chinatown.model.TradeOffer(
+                    offerId = "tr_host_bot",
+                    fromPlayerId = hostUid,
+                    toPlayerId = "bot_2",
+                    offeredCash = 50_000,
+                    status = "PENDING",
+                ),
+                com.example.games.chinatown.model.TradeOffer(
+                    offerId = "tr_host_guest",
+                    fromPlayerId = hostUid,
+                    toPlayerId = guestUid,
+                    offeredCash = 20_000,
+                    status = "PENDING",
+                ),
+            ),
+        )
         val publicMap = FirestoreOnlineRepository.encodeChinatownStateMap(
-            state = state,
+            state = stateWithTrades,
             viewerUid = null,
             redactSecrets = true,
         )
         assertEquals(true, publicMap["publicRedacted"])
         assertEquals(emptyList<Int>(), publicMap["lotDeck"])
         assertEquals(emptyList<String>(), publicMap["shopBag"])
+        assertTrue((publicMap["tradeOffers"] as List<*>).isEmpty())
         @Suppress("UNCHECKED_CAST")
         val publicPlayers = publicMap["players"] as List<Map<String, Any>>
         assertTrue(publicPlayers.all { (it["dealtLotIds"] as List<*>).isEmpty() && (it["shopHand"] as List<*>).isEmpty() })
 
         val guestMap = FirestoreOnlineRepository.encodeChinatownStateMap(
-            state = state,
+            state = stateWithTrades,
             viewerUid = guestUid,
             redactSecrets = true,
         )
         assertNull(guestMap["publicRedacted"])
         @Suppress("UNCHECKED_CAST")
+        val guestOffers = guestMap["tradeOffers"] as List<Map<String, Any>>
+        assertEquals(listOf("tr_host_guest"), guestOffers.map { it["offerId"] })
+        @Suppress("UNCHECKED_CAST")
         val guestPlayers = guestMap["players"] as List<Map<String, Any>>
         assertNotNull(guestPlayers.first { it["id"] == guestUid }["dealtLotIds"])
-        assertEquals(state.players[1].dealtLotIds, guestPlayers.first { it["id"] == guestUid }["dealtLotIds"])
+        assertEquals(stateWithTrades.players[1].dealtLotIds, guestPlayers.first { it["id"] == guestUid }["dealtLotIds"])
         assertTrue((guestPlayers.first { it["id"] == hostUid }["dealtLotIds"] as List<*>).isEmpty())
 
-        // Nearby P2P viewer redaction helper (SEC-18)
-        val nearbyGuestState = ChinatownEngine.redactStateForViewer(state, viewerPlayerId = guestUid)
+        // Nearby P2P viewer redaction helper (SEC-18 + SEC-05)
+        val nearbyGuestState = ChinatownEngine.redactStateForViewer(stateWithTrades, viewerPlayerId = guestUid)
         assertTrue(nearbyGuestState.lotDeck.isEmpty())
         assertTrue(nearbyGuestState.shopBag.isEmpty())
-        assertEquals(state.players[1].dealtLotIds, nearbyGuestState.playerById(guestUid)!!.dealtLotIds)
+        assertEquals(listOf("tr_host_guest"), nearbyGuestState.tradeOffers.map { it.offerId })
+        assertEquals(stateWithTrades.players[1].dealtLotIds, nearbyGuestState.playerById(guestUid)!!.dealtLotIds)
         assertTrue(nearbyGuestState.playerById(hostUid)!!.dealtLotIds.isEmpty())
         assertTrue(nearbyGuestState.playerById(hostUid)!!.shopHand.isEmpty())
     }

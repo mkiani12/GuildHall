@@ -197,6 +197,8 @@ object MonopolyEngine {
         )
 
     fun canBuildHouse(state: MonopolyGameState, playerId: String, spaceIndex: Int): Boolean {
+        val phase = state.phaseEnum()
+        if (phase == MonopolyPhase.GAME_OVER || phase == MonopolyPhase.AUCTION || phase == MonopolyPhase.DEBT_RECOVERY) return false
         val player = state.playerById(playerId) ?: return false
         if (player.bankrupt) return false
         val spec = MonopolyBoardData.space(spaceIndex)
@@ -216,6 +218,7 @@ object MonopolyEngine {
     }
 
     fun canSellHouse(state: MonopolyGameState, playerId: String, spaceIndex: Int): Boolean {
+        if (state.phaseEnum() == MonopolyPhase.GAME_OVER) return false
         val player = state.playerById(playerId) ?: return false
         if (player.bankrupt) return false
         val spec = MonopolyBoardData.space(spaceIndex)
@@ -227,6 +230,7 @@ object MonopolyEngine {
     }
 
     fun canMortgage(state: MonopolyGameState, playerId: String, spaceIndex: Int): Boolean {
+        if (state.phaseEnum() == MonopolyPhase.GAME_OVER) return false
         val player = state.playerById(playerId) ?: return false
         if (player.bankrupt) return false
         val spec = MonopolyBoardData.space(spaceIndex)
@@ -362,7 +366,7 @@ object MonopolyEngine {
                         )
                         return movePlayerBySteps(next, playerId, sum, allowExtraRoll = false)
                     } else {
-                        // Enter debt recovery for the $50 bail; after settling they finish turn
+                        // Enter debt recovery for the $50 bail; preserve pending dice steps so player moves after settling (GAME-03)
                         return enterDebtRecovery(
                             state = next,
                             debtorId = playerId,
@@ -371,6 +375,7 @@ object MonopolyEngine {
                             reasonEn = "Mandatory $50 Jail bail",
                             reasonFa = "وثیقه اجباری ۵۰ دلاری زندان",
                             returnPhase = MonopolyPhase.MANAGE_TURN,
+                            pendingMoveSteps = sum,
                         )
                     }
                 }
@@ -670,7 +675,7 @@ object MonopolyEngine {
                     }
                     next.copy(phase = postPhase.name)
                 } else {
-                    chargePlayer(
+                    enterDebtRecovery(
                         state = next,
                         debtorId = playerId,
                         creditorId = null,
@@ -678,7 +683,7 @@ object MonopolyEngine {
                         reasonEn = spec.titleEn,
                         reasonFa = spec.titleFa,
                         returnPhase = postPhase,
-                        addToFreeParking = true,
+                        payEachOtherAmount = effect.amount,
                     )
                 }
             }
@@ -1142,6 +1147,7 @@ object MonopolyEngine {
     }
 
     fun respondToTrade(state: MonopolyGameState, responderId: String, accept: Boolean): MonopolyGameState {
+        if (state.phaseEnum() == MonopolyPhase.GAME_OVER || state.phaseEnum() == MonopolyPhase.AUCTION) return state
         val trade = state.pendingTrade ?: return state
         if (trade.status != "PENDING") return state
         if (responderId != trade.toPlayerId && responderId != trade.fromPlayerId) return state
@@ -1251,27 +1257,48 @@ object MonopolyEngine {
         val debt = state.pendingDebt ?: return state
         if (debt.debtorId != playerId) return state
         val debtor = state.playerById(playerId) ?: return state
-        if (debtor.cash < debt.amount) return state
+        val payEachOthers = if (debt.payEachOtherAmount > 0) {
+            state.activeNonBankruptPlayers.filter { it.id != playerId }
+        } else {
+            emptyList()
+        }
+        val effectiveAmount = if (debt.payEachOtherAmount > 0) {
+            payEachOthers.size * debt.payEachOtherAmount
+        } else {
+            debt.amount
+        }
+        if (debtor.cash < effectiveAmount) return state
 
-        var next = updatePlayer(state, playerId) { it.copy(cash = it.cash - debt.amount) }
-        if (debt.creditorId != null) {
+        var next = updatePlayer(state, playerId) { it.copy(cash = it.cash - effectiveAmount) }
+        if (debt.payEachOtherAmount > 0) {
+            for (other in payEachOthers) {
+                next = updatePlayer(next, other.id) {
+                    it.copy(cash = it.cash + debt.payEachOtherAmount)
+                }
+            }
+        } else if (debt.creditorId != null) {
             next = updatePlayer(next, debt.creditorId) {
-                it.copy(cash = it.cash + debt.amount, rentCollected = it.rentCollected + debt.amount)
+                it.copy(cash = it.cash + effectiveAmount, rentCollected = it.rentCollected + effectiveAmount)
             }
         } else if (next.config.freeParkingJackpotEnabled) {
-            next = next.copy(freeParkingPot = next.freeParkingPot + debt.amount)
+            next = next.copy(freeParkingPot = next.freeParkingPot + effectiveAmount)
         }
         next = next.copy(
             pendingDebt = null,
             phase = debt.returnPhase,
             revision = state.revision + 1,
         )
-        return appendLog(
+        val logged = appendLog(
             next,
-            en = "${debtor.name} settled debt of $${debt.amount} (${debt.reasonEn}).",
-            fa = "${debtor.name} بدهی ${debt.amount} دلاری (${debt.reasonFa}) را تسویه کرد.",
+            en = "${debtor.name} settled debt of $$effectiveAmount (${debt.reasonEn}).",
+            fa = "${debtor.name} بدهی $effectiveAmount دلاری (${debt.reasonFa}) را تسویه کرد.",
             actorId = playerId,
         )
+        return if (debt.pendingMoveSteps > 0) {
+            movePlayerBySteps(logged, playerId, debt.pendingMoveSteps, allowExtraRoll = false)
+        } else {
+            logged
+        }
     }
 
     fun declareBankruptcy(state: MonopolyGameState, playerId: String): MonopolyGameState {
@@ -1466,6 +1493,8 @@ object MonopolyEngine {
         reasonEn: String,
         reasonFa: String,
         returnPhase: MonopolyPhase,
+        pendingMoveSteps: Int = 0,
+        payEachOtherAmount: Int = 0,
     ): MonopolyGameState {
         val debtor = state.playerById(debtorId)
         val next = state.copy(
@@ -1477,6 +1506,8 @@ object MonopolyEngine {
                 reasonEn = reasonEn,
                 reasonFa = reasonFa,
                 returnPhase = returnPhase.name,
+                pendingMoveSteps = pendingMoveSteps,
+                payEachOtherAmount = payEachOtherAmount,
             ),
         )
         return appendLog(

@@ -37,7 +37,15 @@ object HokmStateCodec {
                 if (recipientSeat != null && player.seat == recipientSeat) {
                     player
                 } else {
-                    player.copy(hand = emptyList())
+                    player.copy(
+                        hand = player.hand.mapIndexed { idx, _ ->
+                            com.example.games.hokm.model.HokmCard(
+                                id = "HIDDEN_${player.seat}_$idx",
+                                suit = com.example.games.hokm.model.HokmSuit.CLUBS,
+                                rank = com.example.games.hokm.model.HokmRank.TWO,
+                            )
+                        },
+                    )
                 }
             },
         )

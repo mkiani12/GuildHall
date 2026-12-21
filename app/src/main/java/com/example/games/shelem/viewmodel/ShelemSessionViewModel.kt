@@ -1751,6 +1751,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                 when (packet.type) {
                     "HELLO" -> handleNearbyHello(endpointId, packet)
                     "SEAT_ASSIGNED" -> {
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         val assigned = packet.assignedPlayerId?.takeIf { it.isNotBlank() } ?: return@collect
                         nearbyEndpointToPlayerId[endpointId] = assigned
                         _uiState.update { current ->
@@ -1763,6 +1764,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                         }
                     }
                     "JOIN_REJECTED" -> {
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         postError(
                             packet.noticeMessage ?: "The nearby table is already in progress.",
                             "میز نزدیک در حال بازی است.",
@@ -1770,6 +1772,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                         stopNearbySession()
                     }
                     "ROSTER_SYNC" -> {
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         _uiState.update {
                             it.copy(
                                 nearbyRoster = packet.roster ?: it.nearbyRoster,
@@ -1778,12 +1781,13 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                         }
                     }
                     "STATE_SYNC" -> {
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         val json = packet.stateJson ?: packet.marsStateJson ?: return@collect
                         val remote = ShelemStateCodec.decodeJson(json) ?: return@collect
                         val previous = _uiState.value.matchState
                         if (previous != null &&
                             previous.sessionId == remote.sessionId &&
-                            remote.revision < previous.revision
+                            remote.revision <= previous.revision
                         ) {
                             return@collect
                         }
@@ -1812,8 +1816,9 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
                         val raw = packet.actionJson ?: return@collect
                         val decoded = ShelemStateCodec.decodeActionJson(raw) ?: return@collect
                         val current = _uiState.value.matchState ?: return@collect
-                        val senderId = packet.senderPlayerId?.takeIf { it.isNotBlank() }
-                            ?: nearbyEndpointToPlayerId[endpointId]
+                        val senderId = nearbyEndpointToPlayerId[endpointId]
+                            ?: nearbyManager.authenticatedPlayerIdForEndpoint(endpointId)
+                            ?: return@collect
                         val senderSeat = current.players.firstOrNull { it.id == senderId }?.seat
                             ?: return@collect
                         val action = bindSeat(decoded, senderSeat) ?: return@collect

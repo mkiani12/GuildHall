@@ -572,7 +572,7 @@ private fun MarsConsoleHeaderBar(
                     color = if (isPeek) BurnishedGoldBright else MaterialTheme.colorScheme.surfaceVariant,
                     border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.7f)),
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(48.dp)
                         .semantics { contentDescription = peekDesc }
                         .testTag("mars_console_peek_toggle"),
                 ) {
@@ -608,8 +608,8 @@ private fun MarsConsoleHeaderBar(
                 color = toggleBg,
                 border = BorderStroke(1.dp, BurnishedGold),
                 modifier = Modifier
-                    .height(36.dp)
-                    .widthIn(min = 36.dp)
+                    .height(48.dp)
+                    .widthIn(min = 48.dp)
                     .semantics { contentDescription = toggleDesc }
                     .testTag("mars_console_fullscreen_toggle"),
             ) {
@@ -654,7 +654,7 @@ private fun MarsConsoleHeaderBar(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(36.dp)
+                            .height(48.dp)
                             .testTag("mars_tab_${tab.name.lowercase()}"),
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {

@@ -86,7 +86,9 @@ import com.example.core.ui.GuildLobbyBottomBar
 import com.example.core.ui.GuildLobbyScaffold
 import com.example.core.ui.GuildLobbySettingsSummaryCard
 import com.example.core.ui.GuildMatchSettingsSheet
+import com.example.core.ui.NearbyPermissionStatusBanner
 import com.example.core.ui.ResumeOrRestartMatchDialog
+import com.example.core.ui.rememberNearbyPermissionGate
 import com.example.core.voice.NearbyHostVoicePolicyCard
 import com.example.games.chinatown.model.ChinatownBotDifficulty
 import com.example.games.chinatown.model.LobbySeat
@@ -484,30 +486,11 @@ fun NearbyLocalLobbyScreen(
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
     val context = LocalContext.current
-    var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var permissionDeniedNote by remember { mutableStateOf(false) }
+    val nearbyPermissionGate = rememberNearbyPermissionGate()
     var showSettingsSheet by remember { mutableStateOf(false) }
 
-    val permLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) {
-        if (NearbyRadioHelper.hasAllRequiredPermissions(context)) {
-            permissionDeniedNote = false
-            pendingAction?.invoke()
-        } else {
-            permissionDeniedNote = true
-        }
-        pendingAction = null
-    }
-
     fun runWithNearbyPerms(action: () -> Unit) {
-        if (NearbyRadioHelper.hasAllRequiredPermissions(context)) {
-            permissionDeniedNote = false
-            action()
-        } else {
-            pendingAction = action
-            permLauncher.launch(requiredNearbyPermissions())
-        }
+        nearbyPermissionGate.runWithPermissions(action)
     }
 
     BackHandler(onBack = onStopAndBack)
@@ -632,22 +615,14 @@ fun NearbyLocalLobbyScreen(
                             }
                         }
                     }
-                    if (permissionDeniedNote) {
+                    if (nearbyPermissionGate.deniedNotice) {
                         Text(
                             text = strings.nearbyPermsDenied,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
                         OutlinedButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                            data = Uri.fromParts("package", context.packageName, null)
-                                        }
-                                    )
-                                }
-                            },
+                            onClick = { nearbyPermissionGate.openSettings() },
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.testTag("nearby_open_app_settings_btn"),
                         ) {
@@ -656,6 +631,12 @@ fun NearbyLocalLobbyScreen(
                     }
                 }
             }
+
+            NearbyPermissionStatusBanner(
+                gate = nearbyPermissionGate,
+                isPersian = strings.isPersian,
+                testTagPrefix = "chinatown_nearby_permission",
+            )
 
             // Role Buttons
             Row(
@@ -739,7 +720,9 @@ fun NearbyLocalLobbyScreen(
                                 .testTag("chinatown_nearby_table_${table.endpointId}")
                                 .clickable {
                                     haptics.cardTap()
-                                    onConnectToTable(table.endpointId, table.tableName)
+                                    runWithNearbyPerms {
+                                        onConnectToTable(table.endpointId, table.tableName)
+                                    }
                                 },
                         ) {
                             Row(

@@ -35,7 +35,7 @@ object DowStateCodec {
                 p.copy(
                     hand = List(p.hand.size) { idx -> "HIDDEN_${p.id}_$idx" },
                     secretObjectiveId = null,
-                    exileObjectiveId = if (p.isExiled) p.exileObjectiveId else null,
+                    exileObjectiveId = null,
                     isBetrayer = false,
                     privateIntel = emptyList(),
                 )
@@ -58,6 +58,10 @@ object DowStateCodec {
                 }
             }
         }
+        val redactedLog = state.log.filter { entry ->
+            isGameOver || entry.privateToPlayerId == null ||
+                (viewerPlayerId != null && entry.privateToPlayerId == viewerPlayerId)
+        }
         val redacted = state.copy(
             players = redactedPlayers,
             locations = redactedLocations,
@@ -68,7 +72,9 @@ object DowStateCodec {
             panicDeck = emptyList(),
             scavengerDeck = emptyList(),
             drawnCrossroadsId = null,
+            activeCrossroads = state.activeCrossroads?.takeIf { isGameOver || (viewerPlayerId != null && it.playerId == viewerPlayerId) },
             crisisContributions = redactedCrisis,
+            log = redactedLog,
             pendingSearch = state.pendingSearch?.takeIf { isGameOver || (viewerPlayerId != null && it.playerId == viewerPlayerId) },
             pendingScavenge = state.pendingScavenge?.takeIf { isGameOver || (viewerPlayerId != null && it.playerId == viewerPlayerId) },
             botMinds = emptyMap(),

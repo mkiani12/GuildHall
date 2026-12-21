@@ -20,32 +20,20 @@ fi
 
 TAG="$1"
 
-if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-  echo "Invalid release tag '${TAG}'. Use full semantic versioning vMAJOR.MINOR.PATCH (e.g. v1.8.0 or v1.8.0-rc1) so versionCodes never collide." >&2
+if ! [[ "$TAG" =~ ^v([1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta|rc)\.?([1-9][0-9]*))?$ ]]; then
+  echo "Invalid release tag '${TAG}'. Use strict semantic versioning vMAJOR.MINOR.PATCH (major >= 1, no leading zeros, optional -(alpha|beta|rc)N, e.g. v1.8.0 or v1.8.0-rc1)." >&2
   exit 1
 fi
 
 CLEAN_VER="${TAG#v}"
-CLEAN_VER="${CLEAN_VER#V}"
-CORE_VER="${CLEAN_VER%%-*}"
-CORE_VER="${CORE_VER%%+*}"
-PRE_RAW=""
-if [[ "$CLEAN_VER" == *"-"* ]]; then
-  PRE_RAW="${CLEAN_VER#*-}"
-  PRE_RAW="${PRE_RAW%%+*}"
-fi
+V_MAJ_INT=$(( 10#${BASH_REMATCH[1]} ))
+V_MIN_INT=$(( 10#${BASH_REMATCH[2]} ))
+V_PAT_INT=$(( 10#${BASH_REMATCH[3]} ))
+PRE_KIND="${BASH_REMATCH[5]:-}"
+PRE_NUM="${BASH_REMATCH[6]:-}"
 
-IFS='.' read -r V_MAJ V_MIN V_PAT _ <<< "$CORE_VER"
-V_MAJ="${V_MAJ//[^0-9]/}"; V_MAJ="${V_MAJ:-1}"
-V_MIN="${V_MIN//[^0-9]/}"; V_MIN="${V_MIN:-0}"
-V_PAT="${V_PAT//[^0-9]/}"; V_PAT="${V_PAT:-0}"
-
-V_MAJ_INT=$(( 10#$V_MAJ ))
-V_MIN_INT=$(( 10#$V_MIN ))
-V_PAT_INT=$(( 10#$V_PAT ))
-
-if [ "$V_MAJ_INT" -gt 2000 ]; then
-  echo "Invalid major version '${V_MAJ_INT}' in '${TAG}'. Major version must be 0..2000." >&2
+if [ "$V_MAJ_INT" -lt 1 ] || [ "$V_MAJ_INT" -gt 2000 ]; then
+  echo "Invalid major version '${V_MAJ_INT}' in '${TAG}'. Major version must be 1..2000." >&2
   exit 1
 fi
 if [ "$V_MIN_INT" -gt 99 ] || [ "$V_PAT_INT" -gt 99 ]; then
@@ -54,41 +42,39 @@ if [ "$V_MIN_INT" -gt 99 ] || [ "$V_PAT_INT" -gt 99 ]; then
 fi
 
 PRE_RANK=99
-if [ -n "$PRE_RAW" ]; then
-  PRE_NUM="$(printf '%s' "$PRE_RAW" | grep -oE '[0-9]+' | tail -n 1 || true)"
-  PRE_NUM="${PRE_NUM:-1}"
+if [ -n "$PRE_KIND" ]; then
   PRE_NUM_INT=$(( 10#$PRE_NUM ))
   PRE_OFF=$(( PRE_NUM_INT - 1 ))
-  if [ "$PRE_OFF" -lt 0 ]; then PRE_OFF=0; fi
-  case "$(printf '%s' "$PRE_RAW" | tr '[:upper:]' '[:lower:]')" in
-    rc*)
+  case "$PRE_KIND" in
+    rc)
       if [ "$PRE_NUM_INT" -lt 1 ] || [ "$PRE_NUM_INT" -gt 39 ]; then
         echo "Invalid RC number '${PRE_NUM_INT}' in '${TAG}'. Supported RC range is 1..39." >&2
         exit 1
       fi
       PRE_RANK=$(( 60 + PRE_OFF ))
       ;;
-    beta*)
+    beta)
       if [ "$PRE_NUM_INT" -lt 1 ] || [ "$PRE_NUM_INT" -gt 30 ]; then
         echo "Invalid beta number '${PRE_NUM_INT}' in '${TAG}'. Supported beta range is 1..30." >&2
         exit 1
       fi
       PRE_RANK=$(( 30 + PRE_OFF ))
       ;;
-    *)
+    alpha)
       if [ "$PRE_NUM_INT" -lt 1 ] || [ "$PRE_NUM_INT" -gt 30 ]; then
-        echo "Invalid pre-release number '${PRE_NUM_INT}' in '${TAG}'. Supported pre-release range is 1..30." >&2
+        echo "Invalid alpha number '${PRE_NUM_INT}' in '${TAG}'. Supported alpha range is 1..30." >&2
         exit 1
       fi
       PRE_RANK=$(( PRE_OFF ))
+      ;;
+    *)
+      echo "Unsupported prerelease channel '${PRE_KIND}' in '${TAG}'." >&2
+      exit 1
       ;;
   esac
 fi
 
 VERSION_CODE=$(( V_MAJ_INT * 1000000 + V_MIN_INT * 10000 + V_PAT_INT * 100 + PRE_RANK ))
-if [ "$VERSION_CODE" -lt 1000000 ]; then
-  VERSION_CODE=1000000
-fi
 
 printf 'APP_VERSION_NAME=%s\n' "$CLEAN_VER"
 printf 'APP_VERSION_CODE=%s\n' "$VERSION_CODE"

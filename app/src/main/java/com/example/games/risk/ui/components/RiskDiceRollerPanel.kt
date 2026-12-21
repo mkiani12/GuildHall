@@ -263,7 +263,7 @@ fun RiskDiceRollerPanel(
                             ),
                             shadowElevation = if (isChosen) 4.dp else 0.dp,
                             modifier = Modifier
-                                .size(width = 38.dp, height = 36.dp)
+                                .size(48.dp)
                                 .testTag("risk_dice_chip_$count"),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -371,7 +371,7 @@ fun RiskDiceRollerPanel(
                             shadowElevation = if (blitzUntilEnd) 3.dp else 0.dp,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(42.dp)
+                                .height(48.dp)
                                 .semantics { selected = blitzUntilEnd }
                                 .testTag("risk_blitz_mode_until_end"),
                         ) {
@@ -423,7 +423,7 @@ fun RiskDiceRollerPanel(
                                     shadowElevation = if (isChosen) 3.dp else 0.dp,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(38.dp)
+                                        .height(48.dp)
                                         .semantics { selected = isChosen }
                                         .testTag("risk_blitz_rounds_$preset"),
                                 ) {
@@ -469,7 +469,7 @@ fun RiskDiceRollerPanel(
                                     color = MaterialTheme.colorScheme.surfaceVariant,
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
                                     modifier = Modifier
-                                        .size(38.dp)
+                                        .size(48.dp)
                                         .testTag("risk_blitz_rounds_dec"),
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -477,7 +477,7 @@ fun RiskDiceRollerPanel(
                                             imageVector = Icons.Default.Remove,
                                             contentDescription = if (strings.isPersian) "کاهش تعداد پرتاب" else "Decrease rolls",
                                             tint = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.size(16.dp),
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
                                 }
@@ -498,7 +498,7 @@ fun RiskDiceRollerPanel(
                                         color = if (!blitzUntilEnd) BurnishedGold else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
                                     ),
                                     modifier = Modifier
-                                        .height(38.dp)
+                                        .height(48.dp)
                                         .testTag("risk_blitz_rounds_value"),
                                 ) {
                                     Box(
@@ -530,7 +530,7 @@ fun RiskDiceRollerPanel(
                                     color = MaterialTheme.colorScheme.surfaceVariant,
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
                                     modifier = Modifier
-                                        .size(38.dp)
+                                        .size(48.dp)
                                         .testTag("risk_blitz_rounds_inc"),
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -579,7 +579,7 @@ fun RiskDiceRollerPanel(
                                 ),
                                 shadowElevation = if (isChosen) 4.dp else 0.dp,
                                 modifier = Modifier
-                                    .size(width = 36.dp, height = 34.dp)
+                                    .size(48.dp)
                                     .testTag("risk_blitz_keep_$keep"),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {

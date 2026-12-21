@@ -247,7 +247,8 @@ class HokmEngineTest {
         val redactedJson = HokmStateCodec.encodeRedactedState(state, recipientSeat = 0)
         val redacted = HokmStateCodec.decodeState(redactedJson)!!
         assertEquals(13, redacted.playerAt(0)?.hand?.size)
-        assertTrue(redacted.playerAt(1)?.hand?.isEmpty() == true)
+        assertEquals(13, redacted.playerAt(1)?.hand?.size)
+        assertTrue(redacted.playerAt(1)?.hand?.all { it.id.startsWith("HIDDEN_") } == true)
 
         // Drive bots through an entire hand
         var safety = 0

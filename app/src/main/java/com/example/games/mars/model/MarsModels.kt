@@ -356,6 +356,7 @@ data class MarsMatchState(
     val fundedAwards: List<MarsAward> = emptyList(),
     val pendingTurnAwardUndos: List<MarsPendingAwardUndo> = emptyList(),
     val pendingPrompt: MarsPendingPrompt? = null,
+    val queuedPrompts: List<MarsPendingPrompt> = emptyList(),
     val turnLog: List<String> = emptyList(),
     val structuredLog: List<MarsLogEntry> = emptyList(),
     val revision: Int = 0,

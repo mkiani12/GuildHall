@@ -84,8 +84,11 @@ import com.example.core.ui.GuildMatchSettingsSheet
 import com.example.core.ui.GuildMenuSectionHeader
 import com.example.core.ui.HostLeaveOrTerminateDialog
 import com.example.core.ui.LobbyArtCardPreview
+import com.example.core.ui.NearbyPermissionStatusBanner
 import com.example.core.ui.PressableTabletopCard
 import com.example.core.ui.SavedLocalMatchBannerCard
+import com.example.core.ui.openAppPermissionSettings
+import com.example.core.ui.rememberNearbyPermissionGate
 import com.example.core.voice.NearbyHostVoicePolicyCard
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.model.DowBotDifficulty
@@ -758,13 +761,20 @@ private fun DowLobbySeatRow(
                 )
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
-                        .background(seatColor)
-                        .border(2.dp, BurnishedGoldBright, CircleShape)
                         .clickable(onClick = onCycleColor)
                         .testTag("dow_seat_color_${seat.id}"),
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(seatColor)
+                            .border(2.dp, BurnishedGoldBright, CircleShape),
+                    )
+                }
                 if (canRemove) {
                     IconButton(
                         onClick = onRemove,
@@ -824,9 +834,7 @@ fun DowNearbyLobbyScreen(
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showArchive by remember { mutableStateOf(false) }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
-    ) { }
+    val nearbyPermissionGate = rememberNearbyPermissionGate()
 
     val handleBack = {
         if (nearbyState.role == NearbyRole.HOST && nearbyState.connectedEndpoints.isNotEmpty()) {
@@ -878,6 +886,16 @@ fun DowNearbyLobbyScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (!nearbyPermissionGate.hasPermissions) {
+                item {
+                    NearbyPermissionStatusBanner(
+                        gate = nearbyPermissionGate,
+                        isPersian = strings.isPersian,
+                        testTagPrefix = "dow_nearby_permission",
+                    )
+                }
+            }
+
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -885,10 +903,8 @@ fun DowNearbyLobbyScreen(
                 ) {
                     BeveledLacquerCtaButton(
                         onClick = {
-                            if (!NearbyRadioHelper.hasAllRequiredPermissions(context)) {
-                                permissionLauncher.launch(NearbyRadioHelper.requiredPermissions())
-                            } else {
-                                haptics.cardTap()
+                            haptics.cardTap()
+                            nearbyPermissionGate.runWithPermissions {
                                 viewModel.startNearbyHost()
                             }
                         },
@@ -904,10 +920,8 @@ fun DowNearbyLobbyScreen(
 
                     OutlinedButton(
                         onClick = {
-                            if (!NearbyRadioHelper.hasAllRequiredPermissions(context)) {
-                                permissionLauncher.launch(NearbyRadioHelper.requiredPermissions())
-                            } else {
-                                haptics.cardTap()
+                            haptics.cardTap()
+                            nearbyPermissionGate.runWithPermissions {
                                 viewModel.startNearbyScan()
                             }
                         },
@@ -972,15 +986,8 @@ fun DowNearbyLobbyScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             OutlinedButton(
-                                onClick = {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                                data = Uri.fromParts("package", context.packageName, null)
-                                            },
-                                        )
-                                    }
-                                },
+                                onClick = { openAppPermissionSettings(context) },
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Text(strings.t("Permissions", "مجوزها"))
                             }
@@ -994,7 +1001,11 @@ fun DowNearbyLobbyScreen(
                 items(nearbyState.discoveredTables, key = { it.endpointId }) { table ->
                     PressableTabletopCard(
                         modifier = Modifier.fillMaxWidth(),
-                        onClick = { viewModel.connectToNearbyTable(table.endpointId, table.tableName) },
+                        onClick = {
+                            nearbyPermissionGate.runWithPermissions {
+                                viewModel.connectToNearbyTable(table.endpointId, table.tableName)
+                            }
+                        },
                     ) {
                         Row(
                             modifier = Modifier

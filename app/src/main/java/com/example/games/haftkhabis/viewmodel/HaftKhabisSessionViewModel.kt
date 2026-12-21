@@ -1143,6 +1143,7 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
                 when (packet.type) {
                     "HELLO" -> handleNearbyHello(endpointId, packet)
                     "SEAT_ASSIGNED" -> {
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         val assigned = packet.assignedPlayerId?.takeIf { it.isNotBlank() } ?: return@collect
                         nearbyEndpointToPlayerId[endpointId] = assigned
                         _uiState.update { current ->
@@ -1151,6 +1152,7 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
                         }
                     }
                     "ROSTER_SYNC" -> {
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         _uiState.update {
                             it.copy(
                                 nearbyRoster = packet.roster ?: it.nearbyRoster,
@@ -1159,10 +1161,11 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
                         }
                     }
                     "STATE_SYNC" -> {
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         val raw = packet.stateJson ?: return@collect
                         val remote = HaftKhabisStateCodec.decodeState(raw) ?: return@collect
                         val previous = _uiState.value.matchState
-                        if (previous != null && previous.sessionId == remote.sessionId && remote.stateVersion < previous.stateVersion) {
+                        if (previous != null && previous.sessionId == remote.sessionId && remote.stateVersion <= previous.stateVersion) {
                             return@collect
                         }
                         val localId = _uiState.value.localPlayerId
@@ -1186,11 +1189,11 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
                         val rawActionJson = packet.actionJson ?: return@collect
                         val rawAction = HaftKhabisStateCodec.decodeAction(rawActionJson) ?: return@collect
                         val active = _uiState.value.matchState ?: return@collect
-                        val senderId = packet.senderPlayerId?.takeIf { it.isNotBlank() }
-                            ?: nearbyEndpointToPlayerId[endpointId]
+                        val senderId = nearbyEndpointToPlayerId[endpointId]
+                            ?: nearbyManager.authenticatedPlayerIdForEndpoint(endpointId)
                             ?: return@collect
                         val senderSeat = active.players.firstOrNull { it.playerId == senderId }?.seat ?: return@collect
-                        val bound = bindSeat(rawAction, senderSeat)
+                        val bound = bindSeat(rawAction, senderSeat) ?: return@collect
                         applyAuthoritativeAction(bound, broadcastNearby = true)
                     }
                 }
@@ -1298,7 +1301,7 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
     // Helpers, Audio & Completion Telemetry
     // ------------------------------------------------------------------
 
-    private fun bindSeat(action: HaftKhabisAction, seat: Int): HaftKhabisAction = when (action) {
+    private fun bindSeat(action: HaftKhabisAction, seat: Int): HaftKhabisAction? = when (action) {
         is HaftKhabisAction.PlayCard -> action.copy(seat = seat)
         is HaftKhabisAction.DrawFromStock -> action.copy(seat = seat)
         is HaftKhabisAction.PassAfterDraw -> action.copy(seat = seat)
@@ -1307,7 +1310,8 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
         is HaftKhabisAction.ChooseTarget -> action.copy(seat = seat)
         is HaftKhabisAction.DeclareTakKart -> action.copy(seat = seat)
         is HaftKhabisAction.CatchTakKart -> action.copy(catcherSeat = seat)
-        is HaftKhabisAction.NextRound -> action
+        // Host-only lifecycle action — never accepted from non-host network peers (GAME-08)
+        is HaftKhabisAction.NextRound -> null
     }
 
     private fun playActionSfx(event: HaftKhabisLastEvent) {

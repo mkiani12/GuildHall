@@ -2643,6 +2643,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         }
                     }
                     "SEAT_ASSIGNED" -> {
+                        if (nearbyManager.state.value.role != NearbyRole.GUEST || endpointId != nearbyManager.state.value.hostEndpointId) return@collect
                         val assigned = packet.assignedPlayerId?.takeIf { it.isNotBlank() } ?: return@collect
                         _uiState.update { current ->
                             current.copy(
@@ -2652,11 +2653,13 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         }
                     }
                     "JOIN_REJECTED" -> {
+                        if (nearbyManager.state.value.role != NearbyRole.GUEST || endpointId != nearbyManager.state.value.hostEndpointId) return@collect
                         val notice = packet.noticeMessage ?: "Table is already in progress."
                         postBanner(notice)
                         stopNearbySession()
                     }
                     "ROSTER_SYNC" -> {
+                        if (nearbyManager.state.value.role != NearbyRole.GUEST || endpointId != nearbyManager.state.value.hostEndpointId) return@collect
                         _uiState.update { current ->
                             current.copy(
                                 nearbyRoster = packet.roster ?: current.nearbyRoster,
@@ -2666,7 +2669,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         }
                     }
                     "PREP_SYNC" -> {
-                        if (nearbyManager.state.value.role != NearbyRole.HOST) {
+                        if (nearbyManager.state.value.role == NearbyRole.GUEST && endpointId == nearbyManager.state.value.hostEndpointId) {
                             val decodedPrep = packet.prepStateJson
                                 ?.takeIf { it.isNotBlank() }
                                 ?.let { GamePreparationCodec.decodeState(it) }
@@ -2682,7 +2685,10 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         if (nearbyManager.state.value.role == NearbyRole.HOST) {
                             val raw = packet.prepActionJson ?: return@collect
                             val action = GamePreparationCodec.decodeAction(raw) ?: return@collect
-                            if (!packet.senderPlayerId.isNullOrBlank() && packet.senderPlayerId != action.seatId) {
+                            val boundPlayerId = nearbyEndpointToPlayerId[endpointId]
+                                ?: nearbyManager.authenticatedPlayerIdForEndpoint(endpointId)
+                                ?: return@collect
+                            if (boundPlayerId != action.seatId) {
                                 return@collect
                             }
                             val currentPrep = _uiState.value.activePreparation ?: return@collect

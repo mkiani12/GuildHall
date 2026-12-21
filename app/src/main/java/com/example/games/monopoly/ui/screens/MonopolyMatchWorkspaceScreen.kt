@@ -24,8 +24,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Leaderboard
@@ -310,8 +310,12 @@ fun MonopolyMatchWorkspaceScreen(
                                 modifier = Modifier.testTag("monopoly_dock_toggle_btn"),
                             ) {
                                 Icon(
-                                    imageVector = if (dockExpanded) Icons.Default.ChevronRight else Icons.Default.ChevronLeft,
-                                    contentDescription = if (dockExpanded) "Collapse Dock" else "Expand Dock",
+                                    imageVector = if (dockExpanded) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                    contentDescription = if (dockExpanded) {
+                                        if (isPersian) "جمع کردن پنل" else "Collapse Dock"
+                                    } else {
+                                        if (isPersian) "باز کردن پنل" else "Expand Dock"
+                                    },
                                     tint = BurnishedGoldBright,
                                     modifier = Modifier.size(20.dp),
                                 )

@@ -66,7 +66,9 @@ import com.example.core.ui.GuildLobbyScaffold
 import com.example.core.ui.GuildLobbySettingsSummaryCard
 import com.example.core.ui.GuildMatchSettingsSheet
 import com.example.core.ui.GuildMenuSectionHeader
+import com.example.core.ui.NearbyPermissionStatusBanner
 import com.example.core.ui.PlayingCardLobbyDeckShowcase
+import com.example.core.ui.rememberNearbyPermissionGate
 import com.example.games.shelem.model.ShelemCard
 import com.example.games.shelem.model.ShelemCardKind
 import com.example.games.shelem.model.ShelemDeckVariant
@@ -437,6 +439,7 @@ fun ShelemNearbyLobbyScreen(
     val appStrings = LocalAppStrings.current
     val strings = remember(appStrings.isPersian) { ShelemStringBundle(appStrings.isPersian) }
     val haptics = rememberBoardHaptics()
+    val nearbyPermissionGate = rememberNearbyPermissionGate()
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showRulesDialog by remember { mutableStateOf(false) }
 
@@ -496,6 +499,12 @@ fun ShelemNearbyLobbyScreen(
                 onClick = { showSettingsSheet = true },
             )
 
+            NearbyPermissionStatusBanner(
+                gate = nearbyPermissionGate,
+                isPersian = strings.isPersian,
+                testTagPrefix = "shelem_nearby_permission",
+            )
+
             // Host / Scan radio controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -504,7 +513,7 @@ fun ShelemNearbyLobbyScreen(
                 OutlinedButton(
                     onClick = {
                         haptics.cardTap()
-                        onHostTable()
+                        nearbyPermissionGate.runWithPermissions { onHostTable() }
                     },
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.3.dp, BurnishedGold),
@@ -518,7 +527,7 @@ fun ShelemNearbyLobbyScreen(
                 OutlinedButton(
                     onClick = {
                         haptics.cardTap()
-                        onScanTables()
+                        nearbyPermissionGate.runWithPermissions { onScanTables() }
                     },
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.3.dp, ImperialJade),
@@ -604,7 +613,9 @@ fun ShelemNearbyLobbyScreen(
                     Surface(
                         onClick = {
                             haptics.cardTap()
-                            onConnectToTable(table.endpointId, table.tableName, table.hostPlayerId)
+                            nearbyPermissionGate.runWithPermissions {
+                                onConnectToTable(table.endpointId, table.tableName, table.hostPlayerId)
+                            }
                         },
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),

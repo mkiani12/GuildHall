@@ -141,10 +141,24 @@ object MarsStateCodec {
 
     fun encodeRedactedState(state: MarsMatchState, viewerPlayerId: String?): String {
         val isGameOver = state.phase == MarsPhase.MARS_GAME_OVER
+        val redactedPrompt = state.pendingPrompt?.let { prompt ->
+            val canSeePromptDetails = isGameOver || (
+                viewerPlayerId != null && (
+                    prompt.playerId == viewerPlayerId ||
+                        state.players.any { it.id == prompt.playerId && it.onlineUid == viewerPlayerId }
+                )
+            )
+            if (canSeePromptDetails) {
+                prompt
+            } else {
+                prompt.copy(candidateCardIds = emptyList())
+            }
+        }
         val redacted = state.copy(
             deckIds = List(state.deckIds.size) { idx -> "HIDDEN_DECK_$idx" },
             preludeDeckIds = emptyList(),
             seed = 0L,
+            pendingPrompt = redactedPrompt,
             players = state.players.map { p ->
                 val canSee = isGameOver || (viewerPlayerId != null && (p.id == viewerPlayerId || p.onlineUid == viewerPlayerId))
                 if (canSee) {
@@ -944,6 +958,7 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                         }
                     }
                     "ROSTER_SYNC" -> {
+                        if (nearbyManager.state.value.role != NearbyRole.GUEST || endpointId != nearbyManager.state.value.hostEndpointId) return@collect
                         val roster = packet.roster ?: return@collect
                         _uiState.update {
                             it.copy(
@@ -954,7 +969,7 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                         }
                     }
                     "PREP_SYNC" -> {
-                        if (nearbyManager.state.value.role != NearbyRole.HOST) {
+                        if (nearbyManager.state.value.role == NearbyRole.GUEST && endpointId == nearbyManager.state.value.hostEndpointId) {
                             val decodedPrep = packet.prepStateJson
                                 ?.takeIf { it.isNotBlank() }
                                 ?.let { GamePreparationCodec.decodeState(it) }
@@ -970,7 +985,10 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                         if (nearbyManager.state.value.role == NearbyRole.HOST) {
                             val raw = packet.prepActionJson ?: return@collect
                             val action = GamePreparationCodec.decodeAction(raw) ?: return@collect
-                            if (!packet.senderPlayerId.isNullOrBlank() && packet.senderPlayerId != action.seatId) {
+                            val boundPlayerId = nearbyEndpointToPlayerId[endpointId]
+                                ?: nearbyManager.authenticatedPlayerIdForEndpoint(endpointId)
+                                ?: return@collect
+                            if (boundPlayerId != action.seatId) {
                                 return@collect
                             }
                             val currentPrep = _uiState.value.activePreparation ?: return@collect
@@ -982,6 +1000,7 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                         }
                     }
                     "SEAT_ASSIGNED" -> {
+                        if (nearbyManager.state.value.role != NearbyRole.GUEST || endpointId != nearbyManager.state.value.hostEndpointId) return@collect
                         val assigned = packet.assignedPlayerId ?: return@collect
                         _uiState.update { it.copy(localPlayerId = assigned, viewingPlayerId = assigned) }
                     }

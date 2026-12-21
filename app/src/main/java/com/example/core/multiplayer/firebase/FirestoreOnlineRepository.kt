@@ -278,7 +278,17 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                         "businessType" to v.businessType,
                     ).filterValues { it != null }.mapValues { it.value!! }
                 }
-            val offersSource = if (redactSecrets) state.tradeOffers.takeLast(30) else state.tradeOffers
+            val offersSource = if (redactSecrets) {
+                state.tradeOffers
+                    .filter { offer ->
+                        isGameOver ||
+                            offer.status != "PENDING" ||
+                            (viewerUid != null && (offer.fromPlayerId == viewerUid || offer.toPlayerId == viewerUid))
+                    }
+                    .takeLast(30)
+            } else {
+                state.tradeOffers
+            }
             val offersList = offersSource.map { offer ->
                 mapOf(
                     "offerId" to offer.offerId,
@@ -1314,7 +1324,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             db.collection("onlineRooms")
                 .document(roomCode)
                 .collection("actions")
-                .whereArrayContains("memberUids", uid)
+                .whereEqualTo("hostUid", uid)
                 .snapshots()
                 .map { snapshot ->
                     snapshot.documents.mapNotNull { parseActionSnapshot(it) }

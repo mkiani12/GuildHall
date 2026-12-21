@@ -83,9 +83,14 @@ Add `AchievementId` entries, `AchievementSpec` items, and an evaluator method in
 
 ### 6. Update Firestore Schema, Security Rules & Tests
 1. Add the new `gameId` to `isValidGameId(gameId)` in `/firestore.rules`.
-2. Update `/firebase-blueprint.json` and add rules test cases in `/firestore.test.js` (install `@firebase/rules-unit-testing` via `npm install` if running locally for the first time):
+2. Update `/firebase-blueprint.json` and add rules test cases in `/firestore.test.js` (matches the isolated `/tmp/firestore-test-deps` harness in CI):
    ```bash
-   npx --yes firebase-tools@15.38.1 emulators:exec --only firestore --project demo-no-project "node --test firestore.test.js"
+   mkdir -p /tmp/firestore-test-deps
+   npm --prefix /tmp/firestore-test-deps install --no-save --no-audit --no-fund \
+     @firebase/rules-unit-testing@5.0.1 firebase@12.0.0 firebase-tools@15.38.1
+   NODE_PATH=/tmp/firestore-test-deps/node_modules \
+     /tmp/firestore-test-deps/node_modules/.bin/firebase emulators:exec \
+     --only firestore --project demo-no-project "node --test firestore.test.js"
    ```
 
 ### 7. Add Engine, Compliance & Robolectric Tests

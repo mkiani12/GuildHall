@@ -2364,6 +2364,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 when (packet.type) {
                     "HELLO" -> handleNearbyHello(endpointId, packet)
                     "ROSTER_SYNC" -> {
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         val roster = packet.roster.orEmpty()
                         _uiState.update {
                             it.copy(
@@ -2371,20 +2372,19 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                                 nearbyVoiceChatEnabled = packet.voiceChatEnabled ?: it.nearbyVoiceChatEnabled,
                             )
                         }
-                        packet.senderPlayerId?.let { id -> nearbyEndpointToPlayerId[endpointId] = id }
                     }
                     "SEAT_ASSIGNED" -> {
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         val assigned = packet.assignedPlayerId ?: return@collect
                         _uiState.update { it.copy(localPlayerId = assigned, viewingPlayerId = assigned) }
                     }
                     "JOIN_REJECTED" -> {
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         showBanner(packet.noticeMessage ?: "The host rejected the connection.")
                         nearbyManager.stopAll()
                     }
                     "STATE_SYNC" -> {
-                        if (nearbyState.value.role == NearbyRole.HOST) return@collect
-                        val hostEp = nearbyState.value.hostEndpointId
-                        if (hostEp != null && endpointId != hostEp) return@collect
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         val json = packet.dowStateJson ?: return@collect
                         val decoded = DowStateCodec.stateFromJson(json) ?: return@collect
                         val current = _uiState.value.gameState

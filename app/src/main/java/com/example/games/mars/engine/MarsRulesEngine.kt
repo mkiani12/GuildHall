@@ -1904,7 +1904,14 @@ object MarsRulesEngine {
         val allowSteel = act.specialKey == "PLACE_OCEAN_STEEL"
         val allowTi = act.specialKey == "PLACE_OCEAN_TI"
         val pay = if (act.mcCost > 0) {
-            paymentOverride ?: computeOptimalPayment(player, act.mcCost, allowSteel, allowTi)
+            if (paymentOverride != null) {
+                if (!paymentCoversCost(player, paymentOverride, act.mcCost, allowSteel, allowTi)) {
+                    return Result.failure(IllegalArgumentException("Invalid or insufficient payment for card action."))
+                }
+                paymentOverride
+            } else {
+                computeOptimalPayment(player, act.mcCost, allowSteel, allowTi)
+            }
         } else MarsPayment()
 
         working = updatePlayer(working, player.id) { p ->
@@ -2392,7 +2399,7 @@ object MarsRulesEngine {
             ),
             plainLine = "${player.name} sold ${valid.size} patent(s) for +${valid.size} M€.",
         )
-        return Result.success(maybeAutoAdvanceTurn(working))
+        return Result.success(advanceAfterPromptResolved(working))
     }
 
     private fun handleConvertPlants(state: MarsMatchState, action: MarsPlayerAction): Result<MarsMatchState> {
@@ -3227,12 +3234,24 @@ object MarsRulesEngine {
 
     private fun handleResolveSellPatents(state: MarsMatchState, action: MarsPlayerAction): Result<MarsMatchState> {
         val prompt = state.pendingPrompt ?: return Result.failure(IllegalStateException("No active prompt."))
+        if (prompt.kind != MarsPromptKind.SELL_PATENTS) {
+            return Result.failure(IllegalStateException("Active prompt is not Sell Patents."))
+        }
+        if (prompt.playerId != action.playerId) {
+            return Result.failure(IllegalStateException("Only the prompt owner can resolve Sell Patents."))
+        }
         val player = state.playerById(prompt.playerId) ?: return Result.failure(IllegalStateException("Unknown player."))
         return sellPatentsNow(state, player, action.cardIds)
     }
 
     private fun handleResolveElectroCatapult(state: MarsMatchState, action: MarsPlayerAction): Result<MarsMatchState> {
         val prompt = state.pendingPrompt ?: return Result.failure(IllegalStateException("No active prompt."))
+        if (prompt.kind != MarsPromptKind.ELECTRO_CATAPULT_SELL) {
+            return Result.failure(IllegalStateException("Active prompt is not Electro Catapult."))
+        }
+        if (prompt.playerId != action.playerId) {
+            return Result.failure(IllegalStateException("Only the prompt owner can resolve Electro Catapult."))
+        }
         val player = state.playerById(prompt.playerId) ?: return Result.failure(IllegalStateException("Unknown player."))
         val choice = action.resourceChoice ?: MarsResourceType.STEEL
         if (choice != MarsResourceType.PLANTS && choice != MarsResourceType.STEEL) {
@@ -3320,6 +3339,27 @@ object MarsRulesEngine {
 
     private fun advanceAfterPromptResolved(state: MarsMatchState): MarsMatchState {
         if (state.pendingPrompt != null) return state
+        if (state.queuedPrompts.isNotEmpty()) {
+            var remaining = state.queuedPrompts
+            while (remaining.isNotEmpty()) {
+                val head = remaining.first()
+                remaining = remaining.drop(1)
+                if (head.kind == MarsPromptKind.PLACE_OCEAN) {
+                    if (state.oceansPlaced >= MAX_OCEANS) continue
+                    val refreshedHexes = TharsisAtlas.validHexIdsForTile(MarsTileType.OCEAN, head.playerId, state.hexes)
+                    if (refreshedHexes.isEmpty()) continue
+                    return state.copy(
+                        pendingPrompt = head.copy(validHexIds = refreshedHexes),
+                        queuedPrompts = remaining,
+                    )
+                }
+                return state.copy(
+                    pendingPrompt = head,
+                    queuedPrompts = remaining,
+                )
+            }
+            return advanceAfterPromptResolved(state.copy(queuedPrompts = emptyList()))
+        }
         return when (state.phase) {
             MarsPhase.MARS_PRELUDE -> {
                 val active = state.activePlayer
@@ -3358,6 +3398,9 @@ object MarsRulesEngine {
     }
 
     private fun maybeAutoAdvanceTurn(state: MarsMatchState): MarsMatchState {
+        if (state.pendingPrompt == null && state.queuedPrompts.isNotEmpty()) {
+            return advanceAfterPromptResolved(state)
+        }
         if (state.phase != MarsPhase.MARS_ACTION || state.pendingPrompt != null) return state
         if (state.isSolo) return state // Solo takes unlimited actions until Pass
         val active = state.activePlayer ?: return state
@@ -3931,17 +3974,20 @@ object MarsRulesEngine {
                 )
             } else if (nextTemp == 0 && working.oceansPlaced < MAX_OCEANS) {
                 val valid = TharsisAtlas.validHexIdsForTile(MarsTileType.OCEAN, playerId, working.hexes)
-                if (valid.isNotEmpty() && working.pendingPrompt == null) {
-                    working = working.copy(
-                        pendingPrompt = MarsPendingPrompt(
-                            kind = MarsPromptKind.PLACE_OCEAN,
-                            playerId = playerId,
-                            tileType = MarsTileType.OCEAN,
-                            validHexIds = valid,
-                            titleEn = "0°C Thermal Bonus: Place a Free Ocean!",
-                            titleFa = "پاداش دمای ۰ درجه: ۱ اقیانوس رایگان بسازید!",
-                        ),
+                if (valid.isNotEmpty()) {
+                    val oceanPrompt = MarsPendingPrompt(
+                        kind = MarsPromptKind.PLACE_OCEAN,
+                        playerId = playerId,
+                        tileType = MarsTileType.OCEAN,
+                        validHexIds = valid,
+                        titleEn = "0°C Thermal Bonus: Place a Free Ocean!",
+                        titleFa = "پاداش دمای ۰ درجه: ۱ اقیانوس رایگان بسازید!",
                     )
+                    working = if (working.pendingPrompt == null) {
+                        working.copy(pendingPrompt = oceanPrompt)
+                    } else {
+                        working.copy(queuedPrompts = working.queuedPrompts + oceanPrompt)
+                    }
                     working = MarsTelemetryLogFormatter.appendLog(
                         working,
                         MarsLogEntry(

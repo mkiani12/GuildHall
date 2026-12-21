@@ -153,9 +153,14 @@ class FirestoreWalkieTransport(
     private var reconnectJob: Job? = null
     private var lastBatchSentAtMs: Long = 0L
     private var listenerRegistration: ListenerRegistration? = null
+    private var privateListenerRegistration: ListenerRegistration? = null
     private var reconnectAttempts: Int = 0
     private val packetFilter = FirestoreWalkiePacketFilter(
         isDirectCall = parentCollection == "directCalls",
+        maxSeenIds = MAX_SEEN_IDS,
+    )
+    private val privatePacketFilter = FirestoreWalkiePacketFilter(
+        isDirectCall = false,
         maxSeenIds = MAX_SEEN_IDS,
     )
     private val createdAtMs: Long = System.currentTimeMillis()
@@ -165,74 +170,109 @@ class FirestoreWalkieTransport(
     private val packetsCollection
         get() = db.collection(parentCollection).document(roomCode).collection("voicePackets")
 
+    private fun privatePacketsCollection(recipientUid: String) =
+        db.collection("onlineRooms")
+            .document(roomCode)
+            .collection("privateVoice")
+            .document(recipientUid)
+            .collection("packets")
+
     fun startListening() {
-        if (closed || listenerRegistration != null) return
+        if (closed) return
         val currentUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
         if (currentUid != localUid) {
             Log.w(TAG, "Skipping voice listener start ($parentCollection): signed-in user mismatch")
             return
         }
 
-        listenerRegistration = packetsCollection
-            .orderBy("createdAt", Query.Direction.DESCENDING)
-            .limit(40L)
-            .addSnapshotListener { snapshot, error ->
-                if (closed) return@addSnapshotListener
-                if (error != null) {
-                    Log.w(TAG, "Voice listener error ($parentCollection): ${error.code}")
-                    listenerRegistration?.remove()
-                    listenerRegistration = null
-                    scheduleListenerReconnect()
-                    return@addSnapshotListener
+        if (listenerRegistration == null) {
+            listenerRegistration = packetsCollection
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(40L)
+                .addSnapshotListener { snapshot, error ->
+                    if (closed) return@addSnapshotListener
+                    if (error != null) {
+                        Log.w(TAG, "Voice listener error ($parentCollection): ${error.code}")
+                        listenerRegistration?.remove()
+                        listenerRegistration = null
+                        scheduleListenerReconnect()
+                        return@addSnapshotListener
+                    }
+                    if (snapshot != null) {
+                        handleVoiceSnapshot(snapshot, packetFilter)
+                    }
                 }
-                if (snapshot == null) return@addSnapshotListener
-                reconnectAttempts = 0
+        }
 
-                val blocked = blockedUidsProvider()
-                val addedDocs = snapshot.documentChanges
-                    .filter { it.type == DocumentChange.Type.ADDED }
-                    .map { it.document }
-                    .sortedBy { (it.getLong("seq") ?: 0L) }
-                val acceptedIds = synchronized(filterLock) {
-                    packetFilter.filterAddedPacketIds(addedDocs.map { it.id })
-                }.toHashSet()
-                if (acceptedIds.isEmpty()) return@addSnapshotListener
+        if (parentCollection == "onlineRooms" && privateListenerRegistration == null) {
+            privateListenerRegistration = privatePacketsCollection(localUid)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(40L)
+                .addSnapshotListener { snapshot, error ->
+                    if (closed) return@addSnapshotListener
+                    if (error != null) {
+                        Log.w(TAG, "Private voice listener error ($parentCollection): ${error.code}")
+                        privateListenerRegistration?.remove()
+                        privateListenerRegistration = null
+                        scheduleListenerReconnect()
+                        return@addSnapshotListener
+                    }
+                    if (snapshot != null) {
+                        handleVoiceSnapshot(snapshot, privatePacketFilter)
+                    }
+                }
+        }
+    }
 
-                for (doc in addedDocs) {
-                    if (doc.id !in acceptedIds) continue
-                    val senderUid = doc.getString("senderUid") ?: continue
-                    if (senderUid == localUid) continue
-                    if (senderUid in blocked) continue
+    private fun handleVoiceSnapshot(
+        snapshot: com.google.firebase.firestore.QuerySnapshot,
+        filter: FirestoreWalkiePacketFilter,
+    ) {
+        reconnectAttempts = 0
 
-                    val targetUid = doc.getString("targetUid").orEmpty()
-                    if (targetUid.isNotBlank() && targetUid != localUid) continue
+        val blocked = blockedUidsProvider()
+        val addedDocs = snapshot.documentChanges
+            .filter { it.type == DocumentChange.Type.ADDED }
+            .map { it.document }
+            .sortedBy { (it.getLong("seq") ?: 0L) }
+        val acceptedIds = synchronized(filterLock) {
+            filter.filterAddedPacketIds(addedDocs.map { it.id })
+        }.toHashSet()
+        if (acceptedIds.isEmpty()) return
 
-                    val packetType = doc.getString("packetType") ?: continue
-                    val payload = doc.getString("payload") ?: continue
+        for (doc in addedDocs) {
+            if (doc.id !in acceptedIds) continue
+            val senderUid = doc.getString("senderUid") ?: continue
+            if (senderUid == localUid) continue
+            if (senderUid in blocked) continue
 
-                    when (packetType) {
-                        "AUDIO" -> {
-                            val rawBytes = runCatching { Base64.decode(payload, Base64.NO_WRAP) }.getOrNull()
-                                ?: continue
-                            val frames = decodeFrameBatch(rawBytes)
-                            for (frame in frames) {
-                                // Enforce sender identity matches Firestore-authenticated senderUid
-                                if (frame.senderPlayerId != senderUid) continue
-                                onIncomingFrame(frame)
-                            }
-                        }
-                        "SIGNAL" -> {
-                            val signal = decodeSignalJson(payload) ?: continue
-                            // Enforce signal identity matches Firestore-authenticated senderUid
-                            if (signal.fromPlayerId == senderUid && signal.fromPlayerId !in blocked) {
-                                onIncomingSignal(signal)
-                            }
-                        }
+            val targetUid = doc.getString("targetUid").orEmpty()
+            if (targetUid.isNotBlank() && targetUid != localUid) continue
+
+            val packetType = doc.getString("packetType") ?: continue
+            val payload = doc.getString("payload") ?: continue
+
+            when (packetType) {
+                "AUDIO" -> {
+                    val rawBytes = runCatching { Base64.decode(payload, Base64.NO_WRAP) }.getOrNull()
+                        ?: continue
+                    val frames = decodeFrameBatch(rawBytes)
+                    for (frame in frames) {
+                        // Enforce sender identity matches Firestore-authenticated senderUid
+                        if (frame.senderPlayerId != senderUid) continue
+                        onIncomingFrame(frame)
+                    }
+                }
+                "SIGNAL" -> {
+                    val signal = decodeSignalJson(payload) ?: continue
+                    // Enforce signal identity matches Firestore-authenticated senderUid
+                    if (signal.fromPlayerId == senderUid && signal.fromPlayerId !in blocked) {
+                        onIncomingSignal(signal)
                     }
                 }
             }
+        }
     }
-
     private fun scheduleListenerReconnect() {
         if (closed || reconnectAttempts >= MAX_LISTENER_RETRIES) return
         reconnectAttempts++
@@ -240,7 +280,9 @@ class FirestoreWalkieTransport(
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
             delay(1_500L * attempt)
-            if (!closed && listenerRegistration == null) {
+            val needsReconnect = listenerRegistration == null ||
+                (parentCollection == "onlineRooms" && privateListenerRegistration == null)
+            if (!closed && needsReconnect) {
                 startListening()
             }
         }
@@ -284,13 +326,14 @@ class FirestoreWalkieTransport(
         if (json.length > 15_000) return
         val packetId = "vs_${UUID.randomUUID().toString().replace("-", "").take(14)}"
         val seq = seqCounter.incrementAndGet()
-        val isPrivate = !signal.toPlayerId.isNullOrBlank()
+        val targetUid = (signal.toPlayerId ?: "").trim()
+        val isPrivate = targetUid.isNotBlank()
         val payloadMap = mapOf(
             idFieldName to roomCode,
             "senderUid" to localUid,
             "packetType" to "SIGNAL",
             "isPrivate" to isPrivate,
-            "targetUid" to (signal.toPlayerId ?: ""),
+            "targetUid" to targetUid,
             "seq" to seq,
             "payload" to json,
             "createdAt" to FieldValue.serverTimestamp(),
@@ -319,12 +362,15 @@ class FirestoreWalkieTransport(
         val first = frames.first()
         val packetId = "va_${UUID.randomUUID().toString().replace("-", "").take(14)}"
         val seq = seqCounter.incrementAndGet()
+        val rawTarget = (first.targetPlayerId ?: "").trim()
+        val isPrivate = first.isPrivate && rawTarget.isNotBlank()
+        val normalizedTarget = if (isPrivate) rawTarget else ""
         val payloadMap = mapOf(
             idFieldName to roomCode,
             "senderUid" to localUid,
             "packetType" to "AUDIO",
-            "isPrivate" to first.isPrivate,
-            "targetUid" to (first.targetPlayerId ?: ""),
+            "isPrivate" to isPrivate,
+            "targetUid" to normalizedTarget,
             "seq" to seq,
             "payload" to b64,
             "createdAt" to FieldValue.serverTimestamp(),
@@ -337,7 +383,15 @@ class FirestoreWalkieTransport(
         payloadMap: Map<String, Any>,
         isRetry: Boolean = false,
     ) {
-        val docRef = packetsCollection.document(packetId)
+        val targetUid = payloadMap["targetUid"] as? String
+        val isPrivateRoomPacket = parentCollection == "onlineRooms" &&
+            payloadMap["isPrivate"] == true &&
+            !targetUid.isNullOrBlank()
+        val docRef = if (isPrivateRoomPacket) {
+            privatePacketsCollection(targetUid!!).document(packetId)
+        } else {
+            packetsCollection.document(packetId)
+        }
         docRef.set(payloadMap)
             .addOnSuccessListener {
                 scope.launch {
@@ -373,6 +427,8 @@ class FirestoreWalkieTransport(
         synchronized(bufferLock) { pendingFrames.clear() }
         listenerRegistration?.remove()
         listenerRegistration = null
+        privateListenerRegistration?.remove()
+        privateListenerRegistration = null
         scope.cancel()
     }
 }

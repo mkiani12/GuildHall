@@ -57,6 +57,8 @@ import com.example.core.ui.GuildLobbyScaffold
 import com.example.core.ui.GuildLobbySettingsSummaryCard
 import com.example.core.ui.GuildMatchSettingsSheet
 import com.example.core.ui.GuildMenuSectionHeader
+import com.example.core.ui.NearbyPermissionStatusBanner
+import com.example.core.ui.rememberNearbyPermissionGate
 import com.example.games.monopoly.model.MonopolyBotDifficulty
 import com.example.games.monopoly.model.MonopolyMatchConfig
 import com.example.games.monopoly.ui.MonopolyStrings
@@ -322,6 +324,7 @@ fun MonopolyNearbyLobbyScreen(
     onBack: () -> Unit,
 ) {
     val isPersian = LocalAppStrings.current.isPersian
+    val nearbyPermissionGate = rememberNearbyPermissionGate()
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showRulesDialog by remember { mutableStateOf(false) }
     val summaryPills = remember(uiState.config, isPersian) {
@@ -368,15 +371,21 @@ fun MonopolyNearbyLobbyScreen(
                 onClick = { showSettingsSheet = true },
             )
 
+            NearbyPermissionStatusBanner(
+                gate = nearbyPermissionGate,
+                isPersian = isPersian,
+                testTagPrefix = "monopoly_nearby_permission",
+            )
+
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(
-                    onClick = onHostTable,
+                    onClick = { nearbyPermissionGate.runWithPermissions { onHostTable() } },
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("monopoly_nearby_host_btn"),
                 ) {
                     Text(if (isPersian) "ساخت میز" else "Host Table", fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
-                    onClick = onScanTables,
+                    onClick = { nearbyPermissionGate.runWithPermissions { onScanTables() } },
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("monopoly_nearby_scan_btn"),
                 ) {
                     Text(if (isPersian) "جستجوی میز" else "Join Table", fontWeight = FontWeight.Bold)
@@ -401,7 +410,11 @@ fun MonopolyNearbyLobbyScreen(
                 GuildMenuSectionHeader(title = if (isPersian) "میزهای یافت‌شده" else "Discovered Tables")
                 nearbyState.discoveredTables.forEach { table ->
                     Surface(
-                        onClick = { onConnectTable(table.endpointId, table.tableName, table.hostPlayerId) },
+                        onClick = {
+                            nearbyPermissionGate.runWithPermissions {
+                                onConnectTable(table.endpointId, table.tableName, table.hostPlayerId)
+                            }
+                        },
                         shape = RoundedCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, BurnishedGold),

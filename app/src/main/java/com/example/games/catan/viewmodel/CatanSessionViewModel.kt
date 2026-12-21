@@ -1518,11 +1518,13 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
                 when (packet.type) {
                     "HELLO" -> handleNearbyHello(endpointId, packet)
                     "SEAT_ASSIGNED" -> {
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         val assigned = packet.assignedPlayerId?.takeIf { it.isNotBlank() } ?: return@collect
                         nearbyEndpointToPlayerId[endpointId] = assigned
                         _uiState.update { it.copy(localPlayerId = assigned, viewingPlayerId = assigned) }
                     }
                     "ROSTER_SYNC" -> {
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         _uiState.update {
                             it.copy(
                                 nearbyRoster = packet.roster ?: it.nearbyRoster,
@@ -1531,9 +1533,7 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
                         }
                     }
                     "STATE_SYNC" -> {
-                        if (nearbyState.value.role == NearbyRole.HOST) return@collect
-                        val hostEp = nearbyState.value.hostEndpointId
-                        if (hostEp != null && endpointId != hostEp) return@collect
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         val remote = packet.stateJson?.let { CatanStateCodec.decodeState(it) } ?: return@collect
                         val prev = _uiState.value.matchState
                         if (prev != null && prev.matchId == remote.matchId && remote.revision <= prev.revision) return@collect
@@ -1551,10 +1551,12 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
                             emitMatchCompletion(remote, _uiState.value)
                         }
                     }
-                    "GAME_ACTION" -> {
+                    "GAME_ACTION", "PLAYER_ACTION" -> {
                         if (nearbyState.value.role != NearbyRole.HOST) return@collect
                         val decoded = packet.actionJson?.let { CatanStateCodec.decodeAction(it) } ?: return@collect
-                        val senderId = nearbyEndpointToPlayerId[endpointId] ?: return@collect
+                        val senderId = nearbyEndpointToPlayerId[endpointId]
+                            ?: nearbyManager.authenticatedPlayerIdForEndpoint(endpointId)
+                            ?: return@collect
                         val sanitized = CatanStateCodec.sanitizeNetworkAction(decoded)
                         if (senderId == sanitized.actorId) {
                             applyAuthoritativeAction(sanitized)

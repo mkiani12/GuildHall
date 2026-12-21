@@ -2590,6 +2590,9 @@ object RiskEngine {
         if (phase != RiskPhase.FORTIFY && phase != RiskPhase.ATTACK) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Finish reinforcing before ending turn.")
         }
+        if (!state.isRevisedMode() && active.cards.size >= 6) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "Trade a War Card set before ending turn.")
+        }
         // Award 1 War Card if at least 1 territory was conquered this turn OR Guaranteed Card reward is active
         var deck = state.cardDeck
         var discard = state.discardPile

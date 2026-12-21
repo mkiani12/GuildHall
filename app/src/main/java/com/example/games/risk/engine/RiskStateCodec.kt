@@ -58,9 +58,17 @@ object RiskStateCodec {
                 )
             }
         }
+        val redactedObjectives = state.objectives.map { obj ->
+            if (isGameOver || obj.claimedByPlayerId != null) {
+                obj
+            } else {
+                obj.copy(rewardType = "HIDDEN")
+            }
+        }
         return stateToJson(
             state.copy(
                 players = redactedPlayers,
+                objectives = redactedObjectives,
                 cardDeck = emptyList(),
                 botMinds = emptyMap(),
             )
@@ -262,11 +270,12 @@ object RiskStateCodec {
                 )
             },
             "objectives" to state.objectives.map { obj ->
+                val hideReward = redactSecrets && !isGameOver && obj.claimedByPlayerId == null
                 mutableMapOf<String, Any?>(
                     "id" to obj.id,
                     "tier" to obj.tier,
                     "type" to obj.type,
-                    "rewardType" to obj.rewardType,
+                    "rewardType" to if (hideReward) "HIDDEN" else obj.rewardType,
                     "claimedByPlayerId" to obj.claimedByPlayerId,
                     "claimedTurn" to obj.claimedTurn,
                 ).filterValues { it != null }.mapValues { it.value!! }

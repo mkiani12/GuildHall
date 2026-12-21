@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,6 +48,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -101,6 +103,12 @@ internal data class WalkieStrings(val isPersian: Boolean) {
     val unmutePeerDesc: String get() = if (isPersian) "فعال کردن صدای بازیکن" else "Unmute player"
     val enableMicTitle: String get() = if (isPersian) "فعال‌سازی میکروفون برای صحبت" else "Enable Microphone to Talk"
     val enableMicButton: String get() = if (isPersian) "اجازه میکروفون" else "Grant Mic"
+    val micBlockedTitle: String get() = if (isPersian) {
+        "دسترسی میکروفون مسدود است — از تنظیمات برنامه فعال کنید"
+    } else {
+        "Microphone blocked — enable it in App Settings"
+    }
+    val openSettingsButton: String get() = if (isPersian) "تنظیمات" else "Settings"
     val gestureHint: String get() = if (isPersian) {
         "نگه دارید برای صحبت · دو ضربه برای تنظیمات · بکشید برای چسباندن به لبه"
     } else {
@@ -228,6 +236,9 @@ internal fun WalkieTalkieCommandSheet(
     onToggleNoiseCancel: (Boolean) -> Unit,
     onToggleHandsFreeMic: () -> Unit = {},
     onOpenCallPrivacy: (() -> Unit)? = null,
+    isMicPermanentlyDenied: Boolean = false,
+    isMicDeniedBefore: Boolean = false,
+    onOpenAppSettings: () -> Unit = {},
 ) {
     val haptics = rememberBoardHaptics()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -585,42 +596,84 @@ internal fun WalkieTalkieCommandSheet(
                     shape = RoundedCornerShape(14.dp),
                     color = LacquerRed.copy(alpha = 0.12f),
                     border = BorderStroke(1.dp, LacquerRed.copy(alpha = 0.55f)),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("walkie_mic_permission_banner"),
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Icon(Icons.Default.MicOff, contentDescription = null, tint = LacquerRed, modifier = Modifier.size(20.dp))
-                            Text(
-                                text = strings.enableMicTitle,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Default.MicOff, contentDescription = null, tint = LacquerRed, modifier = Modifier.size(20.dp))
+                                Text(
+                                    text = if (isMicPermanentlyDenied) strings.micBlockedTitle else strings.enableMicTitle,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Button(
+                                onClick = {
+                                    haptics.cardTap()
+                                    if (isMicPermanentlyDenied) {
+                                        onOpenAppSettings()
+                                    } else {
+                                        onRequestMicPermission()
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag(
+                                        if (isMicPermanentlyDenied) {
+                                            "walkie_open_mic_settings_button"
+                                        } else {
+                                            "walkie_grant_mic_button"
+                                        },
+                                    ),
+                            ) {
+                                Icon(
+                                    imageVector = if (isMicPermanentlyDenied) Icons.Default.Settings else Icons.Default.Mic,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (isMicPermanentlyDenied) strings.openSettingsButton else strings.enableMicButton,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Button(
-                            onClick = {
-                                haptics.cardTap()
-                                onRequestMicPermission()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("walkie_grant_mic_button"),
-                        ) {
-                            Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(strings.enableMicButton, style = MaterialTheme.typography.labelMedium)
+
+                        if (!isMicPermanentlyDenied && isMicDeniedBefore) {
+                            OutlinedButton(
+                                onClick = {
+                                    haptics.cardTap()
+                                    onOpenAppSettings()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("walkie_open_mic_settings_button"),
+                            ) {
+                                Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(strings.openSettingsButton, style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
                 }

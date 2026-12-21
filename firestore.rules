@@ -336,6 +336,11 @@ service cloud.firestore {
       return dayKey is string && dayKey.size() == 10 && dayKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
     }
 
+    function maxPlayersForGame(gameId) {
+      return gameId == 'hokm_classic' ? 4 :
+        (gameId in ['chinatown_1965', 'terraforming_mars', 'dead_of_winter', 'shelem_classic', 'hearts_classic', 'haft_khabis'] ? 5 : 6);
+    }
+
     // Pillar 2: Standalone Validation Blueprints
     function isValidOnlineRoom(data) {
       return data.keys().hasAll([
@@ -350,14 +355,14 @@ service cloud.firestore {
         isValidGameId(data.gameId) &&
         isValidRoomCode(data.roomCode) &&
         data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
-        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 6 &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= maxPlayersForGame(data.gameId) &&
         data.memberUids[0] is string &&
         (
           !('activeMemberUids' in data) ||
           (
             data.activeMemberUids is list &&
             data.activeMemberUids.size() >= 0 &&
-            data.activeMemberUids.size() <= 6 &&
+            data.activeMemberUids.size() <= maxPlayersForGame(data.gameId) &&
             data.memberUids.hasAll(data.activeMemberUids)
           )
         ) &&
@@ -378,15 +383,15 @@ service cloud.firestore {
           (
             data.winnerUids is list &&
             data.winnerUids.size() >= 0 &&
-            data.winnerUids.size() <= 6 &&
+            data.winnerUids.size() <= maxPlayersForGame(data.gameId) &&
             data.memberUids.hasAll(data.winnerUids)
           )
         ) &&
         (
           !('finishedPlayerCount' in data) ||
-          (data.finishedPlayerCount is int && data.finishedPlayerCount >= 1 && data.finishedPlayerCount <= 6)
+          (data.finishedPlayerCount is int && data.finishedPlayerCount >= 1 && data.finishedPlayerCount <= maxPlayersForGame(data.gameId))
         ) &&
-        data.roster is list && data.roster.size() >= 1 && data.roster.size() <= 6 &&
+        data.roster is list && data.roster.size() >= 1 && data.roster.size() <= maxPlayersForGame(data.gameId) &&
         data.roster[0] is map &&
         isValidRoomStatus(data.status) &&
         data.year is int && data.year >= 1 && data.year <= 500 &&
@@ -545,6 +550,37 @@ service cloud.firestore {
         ]);
     }
 
+    function isValidExtendedGameCounterMap(m, maxVal) {
+      return isAllowedExtendedGameMap(m) &&
+        (!('dead_of_winter' in m) || (m.dead_of_winter is int && m.dead_of_winter >= 0 && m.dead_of_winter <= maxVal)) &&
+        (!('shelem_classic' in m) || (m.shelem_classic is int && m.shelem_classic >= 0 && m.shelem_classic <= maxVal)) &&
+        (!('hokm_classic' in m) || (m.hokm_classic is int && m.hokm_classic >= 0 && m.hokm_classic <= maxVal)) &&
+        (!('hearts_classic' in m) || (m.hearts_classic is int && m.hearts_classic >= 0 && m.hearts_classic <= maxVal)) &&
+        (!('haft_khabis' in m) || (m.haft_khabis is int && m.haft_khabis >= 0 && m.haft_khabis <= maxVal)) &&
+        (!('monopoly_classic' in m) || (m.monopoly_classic is int && m.monopoly_classic >= 0 && m.monopoly_classic <= maxVal)) &&
+        (!('catan_classic' in m) || (m.catan_classic is int && m.catan_classic >= 0 && m.catan_classic <= maxVal));
+    }
+
+    function sumExtendedGameMap(m) {
+      return m.get('dead_of_winter', 0) +
+        m.get('shelem_classic', 0) +
+        m.get('hokm_classic', 0) +
+        m.get('hearts_classic', 0) +
+        m.get('haft_khabis', 0) +
+        m.get('monopoly_classic', 0) +
+        m.get('catan_classic', 0);
+    }
+
+    function extendedWinsWithinMatches(gw, gm) {
+      return gw.get('dead_of_winter', 0) <= gm.get('dead_of_winter', 0) &&
+        gw.get('shelem_classic', 0) <= gm.get('shelem_classic', 0) &&
+        gw.get('hokm_classic', 0) <= gm.get('hokm_classic', 0) &&
+        gw.get('hearts_classic', 0) <= gm.get('hearts_classic', 0) &&
+        gw.get('haft_khabis', 0) <= gm.get('haft_khabis', 0) &&
+        gw.get('monopoly_classic', 0) <= gm.get('monopoly_classic', 0) &&
+        gw.get('catan_classic', 0) <= gm.get('catan_classic', 0);
+    }
+
     function isValidLeaderboardEntry(data) {
       return data.keys().hasOnly([
           'uid', 'displayName', 'avatarId',
@@ -570,16 +606,17 @@ service cloud.firestore {
         (!('marsWins' in data) || (data.marsWins is int && data.marsWins >= 0 && data.marsWins <= 100000)) &&
         (!('marsMatches' in data) || (data.marsMatches is int && data.marsMatches >= 0 && data.marsMatches <= 100000)) &&
         (!('marsPoints' in data) || (data.marsPoints is int && data.marsPoints >= 0 && data.marsPoints <= 10000000)) &&
-        (!('gameWins' in data) || isAllowedExtendedGameMap(data.gameWins)) &&
-        (!('gameMatches' in data) || isAllowedExtendedGameMap(data.gameMatches)) &&
-        (!('gamePoints' in data) || isAllowedExtendedGameMap(data.gamePoints)) &&
+        (!('gameWins' in data) || isValidExtendedGameCounterMap(data.gameWins, 100000)) &&
+        (!('gameMatches' in data) || isValidExtendedGameCounterMap(data.gameMatches, 100000)) &&
+        (!('gamePoints' in data) || isValidExtendedGameCounterMap(data.gamePoints, 10000000)) &&
         data.totalOnlineWins <= data.totalOnlineMatches &&
         data.riskWins <= data.riskMatches &&
         data.chinatownWins <= data.chinatownMatches &&
         data.get('marsWins', 0) <= data.get('marsMatches', 0) &&
-        data.totalOnlineMatches >= data.riskMatches + data.chinatownMatches + data.get('marsMatches', 0) &&
-        data.totalOnlineWins >= data.riskWins + data.chinatownWins + data.get('marsWins', 0) &&
-        data.ratingPoints >= data.riskPoints + data.chinatownPoints + data.get('marsPoints', 0) &&
+        extendedWinsWithinMatches(data.get('gameWins', {}), data.get('gameMatches', {})) &&
+        data.totalOnlineMatches >= data.riskMatches + data.chinatownMatches + data.get('marsMatches', 0) + sumExtendedGameMap(data.get('gameMatches', {})) &&
+        data.totalOnlineWins >= data.riskWins + data.chinatownWins + data.get('marsWins', 0) + sumExtendedGameMap(data.get('gameWins', {})) &&
+        data.ratingPoints >= data.riskPoints + data.chinatownPoints + data.get('marsPoints', 0) + sumExtendedGameMap(data.get('gamePoints', {})) &&
         (!('lastMatchRoomId' in data) || data.lastMatchRoomId == '' || isValidRoomCode(data.lastMatchRoomId)) &&
         data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -1009,7 +1046,7 @@ service cloud.firestore {
         isValidRoomCode(roomId) &&
         (
           request.auth.uid in existing().memberUids ||
-          (existing().status == 'LOBBY' && existing().memberUids.size() < 6)
+          (existing().status == 'LOBBY' && existing().memberUids.size() < maxPlayersForGame(existing().gameId))
         );
 
       // Strict membership enforcement on list queries (client MUST filter whereArrayContains('memberUids', uid))
@@ -1089,7 +1126,7 @@ service cloud.firestore {
               (
                 !(uid in ext.memberUids) &&
                 (uid in inc.memberUids) &&
-                ext.memberUids.size() < 6 &&
+                ext.memberUids.size() < maxPlayersForGame(ext.gameId) &&
                 inc.memberUids.size() == ext.memberUids.size() + 1 &&
                 inc.memberUids.hasAll(ext.memberUids) &&
                 changed.hasOnly(['memberUids', 'activeMemberUids', 'emptySince', 'roster', 'updatedAt']) &&
@@ -1158,14 +1195,20 @@ service cloud.firestore {
         );
 
       // Collection 2: Subcollection of Player Actions inside an Online Room
+      // Host-only read ensures non-host peers cannot read opponents' hidden-info actions (SEC-03 / SEC-08)
       match /actions/{actionId} {
         allow get: if isSignedIn() &&
           isValidRoomCode(roomId) &&
           isValidId(actionId) &&
-          request.auth.uid in existing().memberUids;
+          existing().hostUid == request.auth.uid &&
+          exists(/databases/$(database)/documents/onlineRooms/$(roomId)) &&
+          get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.hostUid == request.auth.uid;
 
         allow list: if isSignedIn() &&
-          request.auth.uid in existing().memberUids;
+          isValidRoomCode(roomId) &&
+          existing().hostUid == request.auth.uid &&
+          exists(/databases/$(database)/documents/onlineRooms/$(roomId)) &&
+          get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.hostUid == request.auth.uid;
 
         allow create: if isSignedIn() &&
           isValidRoomCode(roomId) &&
@@ -1238,7 +1281,7 @@ service cloud.firestore {
           );
       }
 
-      // Collection 2c: Online Walkie-Talkie Voice Packets Subcollection
+      // Collection 2c: Online Public Room Walkie-Talkie Voice Packets Subcollection
       match /voicePackets/{packetId} {
         allow get: if isSignedIn() &&
           isValidRoomCode(roomId) &&
@@ -1258,6 +1301,8 @@ service cloud.firestore {
           isValidRoomVoicePacket(incoming()) &&
           incoming().roomId == roomId &&
           incoming().senderUid == request.auth.uid &&
+          incoming().isPrivate == false &&
+          incoming().targetUid == '' &&
           exists(/databases/$(database)/documents/onlineRooms/$(roomId)) &&
           request.auth.uid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.memberUids;
 
@@ -1268,6 +1313,54 @@ service cloud.firestore {
           isValidId(packetId) &&
           (
             existing().senderUid == request.auth.uid ||
+            (
+              exists(/databases/$(database)/documents/onlineRooms/$(roomId)) &&
+              get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.hostUid == request.auth.uid
+            )
+          );
+      }
+
+      // Collection 2c-ii: Private 1-to-1 In-Room Voice Packets (Recipient-Only Read Isolation)
+      match /privateVoice/{recipientUid}/packets/{packetId} {
+        allow get: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          isValidId(recipientUid) &&
+          isValidId(packetId) &&
+          request.auth.uid == recipientUid &&
+          exists(/databases/$(database)/documents/onlineRooms/$(roomId)) &&
+          request.auth.uid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.memberUids;
+
+        allow list: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          isValidId(recipientUid) &&
+          request.auth.uid == recipientUid &&
+          request.query.limit <= 60 &&
+          exists(/databases/$(database)/documents/onlineRooms/$(roomId)) &&
+          request.auth.uid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.memberUids;
+
+        allow create: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          isValidId(recipientUid) &&
+          isValidId(packetId) &&
+          isValidRoomVoicePacket(incoming()) &&
+          incoming().roomId == roomId &&
+          incoming().senderUid == request.auth.uid &&
+          incoming().isPrivate == true &&
+          incoming().targetUid == recipientUid &&
+          recipientUid != request.auth.uid &&
+          exists(/databases/$(database)/documents/onlineRooms/$(roomId)) &&
+          request.auth.uid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.memberUids &&
+          recipientUid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.memberUids;
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          isValidId(recipientUid) &&
+          isValidId(packetId) &&
+          (
+            existing().senderUid == request.auth.uid ||
+            request.auth.uid == recipientUid ||
             (
               exists(/databases/$(database)/documents/onlineRooms/$(roomId)) &&
               get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.hostUid == request.auth.uid

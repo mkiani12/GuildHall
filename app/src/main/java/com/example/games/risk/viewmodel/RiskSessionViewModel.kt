@@ -1086,6 +1086,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                         }
                     }
                     "SEAT_ASSIGNED" -> {
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         val assigned = packet.assignedPlayerId?.takeIf { it.isNotBlank() } ?: return@collect
                         _uiState.update { current ->
                             current.copy(
@@ -1095,11 +1096,13 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                         }
                     }
                     "JOIN_REJECTED" -> {
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         val notice = packet.noticeMessage ?: "Match is already in progress."
                         postBanner(notice)
                         stopNearbySession()
                     }
                     "ROSTER_SYNC" -> {
+                        if (nearbyState.value.role != NearbyRole.GUEST || endpointId != nearbyState.value.hostEndpointId) return@collect
                         val syncedOptions = packet.riskOptionsJson
                             ?.takeIf { it.isNotBlank() }
                             ?.let { RiskStateCodec.optionsFromJson(it) }
@@ -1119,7 +1122,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                         }
                     }
                     "PREP_SYNC" -> {
-                        if (nearbyState.value.role != NearbyRole.HOST) {
+                        if (nearbyState.value.role == NearbyRole.GUEST && endpointId == nearbyState.value.hostEndpointId) {
                             val decodedPrep = packet.prepStateJson
                                 ?.takeIf { it.isNotBlank() }
                                 ?.let { GamePreparationCodec.decodeState(it) }
@@ -1135,7 +1138,10 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                         if (nearbyState.value.role == NearbyRole.HOST) {
                             val raw = packet.prepActionJson ?: return@collect
                             val action = GamePreparationCodec.decodeAction(raw) ?: return@collect
-                            if (!packet.senderPlayerId.isNullOrBlank() && packet.senderPlayerId != action.seatId) {
+                            val boundPlayerId = nearbyEndpointToPlayerId[endpointId]
+                                ?: nearbyManager.authenticatedPlayerIdForEndpoint(endpointId)
+                                ?: return@collect
+                            if (boundPlayerId != action.seatId) {
                                 return@collect
                             }
                             val currentPrep = _uiState.value.activePreparation ?: return@collect

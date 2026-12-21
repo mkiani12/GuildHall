@@ -67,7 +67,9 @@ import com.example.core.ui.GuildLobbyScaffold
 import com.example.core.ui.GuildLobbySettingsSummaryCard
 import com.example.core.ui.GuildMatchSettingsSheet
 import com.example.core.ui.GuildMenuSectionHeader
+import com.example.core.ui.NearbyPermissionStatusBanner
 import com.example.core.ui.PlayingCardLobbyDeckShowcase
+import com.example.core.ui.rememberNearbyPermissionGate
 import com.example.games.hearts.model.HeartsDifficulty
 import com.example.games.hearts.model.HeartsMatchState
 import com.example.games.hearts.model.HeartsRules
@@ -551,6 +553,7 @@ fun HeartsNearbyLobbyScreen(
 ) {
     val appStrings = LocalAppStrings.current
     val strings = remember(appStrings.isPersian) { HeartsStringBundle(appStrings.isPersian) }
+    val nearbyPermissionGate = rememberNearbyPermissionGate()
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showRulesDialog by remember { mutableStateOf(false) }
     val isCancelling = uiState.variant == HeartsVariant.CANCELLING
@@ -609,12 +612,18 @@ fun HeartsNearbyLobbyScreen(
                 onClick = { showSettingsSheet = true },
             )
 
+            NearbyPermissionStatusBanner(
+                gate = nearbyPermissionGate,
+                isPersian = strings.isPersian,
+                testTagPrefix = "hearts_nearby_permission",
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Button(
-                    onClick = onHostTable,
+                    onClick = { nearbyPermissionGate.runWithPermissions { onHostTable() } },
                     enabled = nearbyState.role != NearbyRole.HOST,
                     modifier = Modifier
                         .weight(1f)
@@ -624,7 +633,7 @@ fun HeartsNearbyLobbyScreen(
                     Text(if (strings.isPersian) "ایجاد میز" else "Host Table", fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
-                    onClick = onScanTables,
+                    onClick = { nearbyPermissionGate.runWithPermissions { onScanTables() } },
                     enabled = nearbyState.role != NearbyRole.GUEST,
                     modifier = Modifier
                         .weight(1f)
@@ -688,7 +697,14 @@ fun HeartsNearbyLobbyScreen(
                                 Text(table.tableName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
                                 Text(table.endpointId, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Button(onClick = { onConnectTable(table.endpointId, table.tableName, table.hostPlayerId) }) {
+                            Button(
+                                onClick = {
+                                    nearbyPermissionGate.runWithPermissions {
+                                        onConnectTable(table.endpointId, table.tableName, table.hostPlayerId)
+                                    }
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
                                 Text(if (strings.isPersian) "اتصال" else "Join")
                             }
                         }

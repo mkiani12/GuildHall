@@ -1617,21 +1617,20 @@ object CatanEngine {
         val nextTurn = state.turnNumber + 1
         val nextPlayer = state.players[nextIdx]
 
-        return Result.success(
-            state.copy(
-                phase = CatanPhase.PRE_ROLL,
-                activePlayerIndex = nextIdx,
-                turnNumber = nextTurn,
-                devCardPlayedThisTurn = false,
-                returnToPreRollAfterRobber = false,
-                freeRoadsRemaining = 0,
-                activeTrade = null,
-                revision = state.revision + 1,
-            ).appendLog(
-                en = "Turn $nextTurn · ${nextPlayer.name}'s turn to roll.",
-                fa = "نوبت $nextTurn · نوبت تاس انداختن ${nextPlayer.name} است.",
-            ),
+        val nextTurnState = state.copy(
+            phase = CatanPhase.PRE_ROLL,
+            activePlayerIndex = nextIdx,
+            turnNumber = nextTurn,
+            devCardPlayedThisTurn = false,
+            returnToPreRollAfterRobber = false,
+            freeRoadsRemaining = 0,
+            activeTrade = null,
+            revision = state.revision + 1,
+        ).appendLog(
+            en = "Turn $nextTurn · ${nextPlayer.name}'s turn to roll.",
+            fa = "نوبت $nextTurn · نوبت تاس انداختن ${nextPlayer.name} است.",
         )
+        return Result.success(checkVictory(nextTurnState))
     }
 
     // -------------------------------------------------------------------------

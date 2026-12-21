@@ -54,6 +54,7 @@ import com.example.core.preparation.PreparationPhase
 import com.example.core.registry.GameCatalog
 import com.example.core.registry.GuildPlayMode
 import com.example.core.theme.GuildHallTheme
+import com.example.core.ui.rememberMicrophonePermissionGate
 import com.example.core.update.GitHubUpdateManager
 import com.example.core.update.UpdateCheckState
 import com.example.core.voice.AndroidWalkieTelemetryProvider
@@ -1242,7 +1243,12 @@ fun GuildHallApp(
         }
     }
 
+    val globalMicPermissionGate = rememberMicrophonePermissionGate()
+
     val callFriendPreferringLocalNearby: (String, String, Int) -> Unit = { friendUid, friendName, friendAvatarId ->
+        if (!globalMicPermissionGate.hasPermission) {
+            globalMicPermissionGate.requestPermission()
+        }
         val localPeer = walkieController.findLocalPeerForOnlineUid(friendUid)
         if (localPeer != null) {
             walkieController.requestPrivateCall(localPeer.playerId)
@@ -2017,7 +2023,12 @@ fun GuildHallApp(
                 directCallState = uiState.directCallState,
                 soundManager = viewModel.soundManager,
                 isPersian = isPersian,
-                onAnswerIncoming = viewModel::answerIncomingDirectCall,
+                onAnswerIncoming = {
+                    if (!globalMicPermissionGate.hasPermission) {
+                        globalMicPermissionGate.requestPermission()
+                    }
+                    viewModel.answerIncomingDirectCall()
+                },
                 onDeclineIncoming = viewModel::declineIncomingDirectCall,
                 onCancelOutgoing = viewModel::cancelOutgoingDirectCall,
                 onDismissNotice = viewModel::clearDirectCallNotice,

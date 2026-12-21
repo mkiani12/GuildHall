@@ -119,10 +119,12 @@ import com.example.core.ui.GuildLobbyScaffold
 import com.example.core.ui.GuildLobbySettingsSummaryCard
 import com.example.core.ui.GuildMatchSettingsSheet
 import com.example.core.ui.LiveBeaconDot
+import com.example.core.ui.NearbyPermissionStatusBanner
 import com.example.core.ui.PressableTabletopCard
 import com.example.core.ui.ResumeOrRestartMatchDialog
 import com.example.core.ui.TabletopAtmosphereBackground
 import com.example.core.ui.TranslucentObsidianChip
+import com.example.core.ui.rememberNearbyPermissionGate
 import com.example.core.voice.NearbyHostVoicePolicyCard
 import com.example.core.multiplayer.nearby.NearbyRadioHelper
 import com.example.core.preparation.GamePreparationOverlay
@@ -863,30 +865,11 @@ fun RiskNearbyLobbyScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val haptics = rememberBoardHaptics()
     val isDark = LocalIsDarkTheme.current
-    var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var permissionDeniedNote by remember { mutableStateOf(false) }
+    val nearbyPermissionGate = rememberNearbyPermissionGate()
     var showSettingsSheet by remember { mutableStateOf(false) }
 
-    val permLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) {
-        if (NearbyRadioHelper.hasAllRequiredPermissions(context)) {
-            permissionDeniedNote = false
-            pendingAction?.invoke()
-        } else {
-            permissionDeniedNote = true
-        }
-        pendingAction = null
-    }
-
     fun runWithPerms(action: () -> Unit) {
-        if (NearbyRadioHelper.hasAllRequiredPermissions(context)) {
-            permissionDeniedNote = false
-            action()
-        } else {
-            pendingAction = action
-            permLauncher.launch(riskRequiredNearbyPermissions())
-        }
+        nearbyPermissionGate.runWithPermissions(action)
     }
 
     BackHandler(onBack = onStopAndBack)
@@ -963,28 +946,25 @@ fun RiskNearbyLobbyScreen(
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    if (permissionDeniedNote) {
+                    if (nearbyPermissionGate.deniedNotice) {
                         Text(
                             text = if (strings.isPersian) "دسترسی بلوتوث و دستگاه‌های نزدیک وای‌فای برای یافتن میزهای محلی لازم است." else "Bluetooth & Nearby Wi-Fi permissions are required to host or discover local tables.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )
                         OutlinedButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(
-                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                            data = Uri.fromParts("package", context.packageName, null)
-                                        }
-                                    )
-                                }
-                            },
+                            onClick = { nearbyPermissionGate.openSettings() },
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.testTag("risk_nearby_open_app_settings_btn"),
                         ) {
                             Text(if (strings.isPersian) "باز کردن تنظیمات برنامه" else "Open App Permissions")
                         }
                     }
+                    NearbyPermissionStatusBanner(
+                        gate = nearbyPermissionGate,
+                        isPersian = strings.isPersian,
+                        testTagPrefix = "risk_nearby_permission",
+                    )
                     if (nearbyState.errorMessage != null) {
                         Text(
                             text = nearbyState.errorMessage,
@@ -1111,7 +1091,11 @@ fun RiskNearbyLobbyScreen(
                 nearbyState.discoveredTables.forEach { table ->
                     val accent = if (table.inMatch) BurnishedGold else ImperialJade
                     PressableTabletopCard(
-                        onClick = { onConnectToTable(table.endpointId, table.tableName) },
+                        onClick = {
+                            runWithPerms {
+                                onConnectToTable(table.endpointId, table.tableName)
+                            }
+                        },
                         shape = RoundedCornerShape(16.dp),
                         containerColor = if (isDark) RiskPalette.Mahogany_FF1F1412 else MaterialTheme.colorScheme.surface,
                         borderBrush = Brush.linearGradient(listOf(accent, BurnishedGoldBright)),

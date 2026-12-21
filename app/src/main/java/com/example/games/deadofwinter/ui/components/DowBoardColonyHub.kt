@@ -222,7 +222,7 @@ fun DowStandaloneColonyBoard(
                     // Tap to open Main Objective / Scenario Story
                     Surface(
                         modifier = Modifier
-                            .defaultMinSize(minHeight = 36.dp)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .clickable {
                                 haptics.cardTap()
@@ -487,7 +487,7 @@ fun DowStandaloneColonyBoard(
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .defaultMinSize(minHeight = 44.dp)
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .clip(RoundedCornerShape(11.dp))
                                     .clickable(enabled = isMyTurn && selectedAtColony && selectedDieValue != null) {
                                         haptics.milestoneConfirm()
@@ -533,7 +533,7 @@ fun DowStandaloneColonyBoard(
                             Surface(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .defaultMinSize(minHeight = 44.dp)
+                                    .defaultMinSize(minHeight = 48.dp)
                                     .clip(RoundedCornerShape(11.dp))
                                     .clickable(enabled = isMyTurn && selectedDieValue != null) {
                                         haptics.milestoneConfirm()
@@ -660,10 +660,8 @@ fun DowStandaloneColonyBoard(
                                             if (doorCanBarricade) {
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(22.dp)
+                                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                                         .clip(CircleShape)
-                                                        .background(DeadOfWinterPalette.BarricadeTimber.copy(alpha = 0.9f))
-                                                        .border(1.dp, BurnishedGoldBright, CircleShape)
                                                         .clickable {
                                                             haptics.milestoneConfirm()
                                                             onBarricadeDoor(doorIdx)
@@ -671,12 +669,21 @@ fun DowStandaloneColonyBoard(
                                                         .testTag("dow_board_door_barricade_$doorIdx"),
                                                     contentAlignment = Alignment.Center,
                                                 ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Shield,
-                                                        contentDescription = strings.barricadeDoorLabel(doorIdx),
-                                                        tint = IvoryCardSurface,
-                                                        modifier = Modifier.size(12.dp),
-                                                    )
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(26.dp)
+                                                            .clip(CircleShape)
+                                                            .background(DeadOfWinterPalette.BarricadeTimber.copy(alpha = 0.9f))
+                                                            .border(1.dp, BurnishedGoldBright, CircleShape),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Shield,
+                                                            contentDescription = strings.barricadeDoorLabel(doorIdx),
+                                                            tint = IvoryCardSurface,
+                                                            modifier = Modifier.size(13.dp),
+                                                        )
+                                                    }
                                                 }
                                             } else {
                                                 Text(
@@ -715,7 +722,7 @@ fun DowStandaloneColonyBoard(
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
-                                .defaultMinSize(minHeight = 44.dp)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .clickable {
                                     haptics.cardTap()
@@ -750,7 +757,7 @@ fun DowStandaloneColonyBoard(
                         if (fuelCardId != null) {
                             Surface(
                                 modifier = Modifier
-                                    .defaultMinSize(minHeight = 44.dp)
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable {
                                         haptics.milestoneConfirm()

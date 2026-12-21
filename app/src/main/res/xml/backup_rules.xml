@@ -4,4 +4,6 @@
     <exclude domain="database" path="." />
     <exclude domain="sharedpref" path="." />
     <exclude domain="file" path="datastore" />
+    <exclude domain="file" path="guildhall_saved_matches" />
+    <exclude domain="file" path="guildhall_stats" />
 </full-backup-content>

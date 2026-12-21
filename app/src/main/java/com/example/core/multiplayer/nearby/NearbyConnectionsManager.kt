@@ -418,6 +418,53 @@ class NearbyConnectionsManager(context: Context) {
             )
         }
 
+        private val HOST_BOUND_PACKET_TYPES = setOf(
+            "HELLO",
+            "PLAYER_ACTION",
+            "GAME_ACTION",
+            "PREP_ACTION",
+        )
+
+        private val GUEST_BOUND_PACKET_TYPES = setOf(
+            "SEAT_ASSIGNED",
+            "JOIN_REJECTED",
+            "ROSTER_SYNC",
+            "PREP_SYNC",
+            "STATE_SYNC",
+        )
+
+        /**
+         * Central transport security gate (SEC-01 / SEC-02):
+         * - Enforces strict role & direction isolation (guests may never send host-only control
+         *   packets like SEAT_ASSIGNED, JOIN_REJECTED, ROSTER_SYNC, PREP_SYNC, or STATE_SYNC;
+         *   non-host endpoints may never send guest-bound packets).
+         * - Requires every guest -> host packet (including post-HELLO PLAYER_ACTION/GAME_ACTION/
+         *   PREP_ACTION) to come from an authenticated endpoint in [NearbyEndpointAuthRegistry]
+         *   and rewrites `senderPlayerId` to the registry's bound seat ID so VMs never trust
+         *   spoofable wire sender fields.
+         */
+        fun filterAuthenticatedIncomingPacket(
+            role: NearbyRole,
+            hostEndpointId: String?,
+            endpointId: String,
+            authenticatedPlayerId: String?,
+            packet: NearbyWirePacket,
+        ): NearbyWirePacket? {
+            return when (packet.type) {
+                in HOST_BOUND_PACKET_TYPES -> {
+                    if (role != NearbyRole.HOST) return null
+                    val boundPid = authenticatedPlayerId?.takeIf { it.isNotBlank() } ?: return null
+                    packet.copy(senderPlayerId = boundPid)
+                }
+                in GUEST_BOUND_PACKET_TYPES -> {
+                    if (role != NearbyRole.GUEST) return null
+                    if (hostEndpointId.isNullOrBlank() || endpointId != hostEndpointId) return null
+                    packet
+                }
+                else -> null
+            }
+        }
+
         @Volatile
         private var SHARED_INSTANCE: NearbyConnectionsManager? = null
 
@@ -579,7 +626,19 @@ class NearbyConnectionsManager(context: Context) {
                     return
                 }
 
-                _incomingPackets.tryEmit(endpointId to packet)
+                val currentState = _state.value
+                val filteredPacket = filterAuthenticatedIncomingPacket(
+                    role = currentState.role,
+                    hostEndpointId = currentState.hostEndpointId,
+                    endpointId = endpointId,
+                    authenticatedPlayerId = endpointAuth.playerForEndpoint(endpointId),
+                    packet = packet,
+                )
+                if (filteredPacket == null) {
+                    Log.w(TAG, "Dropped unauthorized/misdirected nearby packet type=${packet.type}")
+                    return
+                }
+                _incomingPackets.tryEmit(endpointId to filteredPacket)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to parse nearby packet")
             }
@@ -626,6 +685,9 @@ class NearbyConnectionsManager(context: Context) {
         }
         return true
     }
+
+    fun authenticatedPlayerIdForEndpoint(endpointId: String): String? =
+        endpointAuth.playerForEndpoint(endpointId)
 
     fun disconnectEndpoint(endpointId: String) {
         endpointAuth.removeEndpoint(endpointId)

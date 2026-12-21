@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.BluetoothConnected
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MusicOff
 import androidx.compose.material.icons.filled.NewReleases
@@ -99,6 +101,8 @@ import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
+import com.example.core.ui.rememberMicrophonePermissionGate
+import com.example.core.ui.rememberNearbyPermissionGate
 import com.example.core.update.GitHubReleaseInfo
 import com.example.core.update.GitHubUpdateManager
 import com.example.core.update.UpdateCheckState
@@ -142,6 +146,8 @@ fun SettingsScreen(
     val systemIsDark = isSystemInDarkTheme()
     val isDarkActive = themeMode.isDark(systemIsDark)
     var localeDropdownExpanded by remember { mutableStateOf(false) }
+    val micPermissionGate = rememberMicrophonePermissionGate()
+    val nearbyPermissionGate = rememberNearbyPermissionGate(autoPromptOnEnter = false)
 
     val localeDisplayName = when (appLanguage) {
         AppLanguage.SYSTEM -> if (fa) "زبان سیستم (خودکار)" else "System Default"
@@ -568,6 +574,67 @@ fun SettingsScreen(
                     }
                 }
 
+                // 2.5 APP PERMISSIONS SECTION (MICROPHONE & NEARBY DEVICES)
+                SettingsSectionCard(
+                    title = if (fa) "دسترسی‌های برنامه" else "App Permissions",
+                    subtitle = if (fa) "مدیریت مجوز میکروفون و دستگاه‌های نزدیک برای بازی و چت محلی" else "Grant Microphone and Nearby Devices access for voice chat and offline P2P tables",
+                    icon = Icons.Default.Security,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SettingsPermissionRow(
+                            icon = Icons.Default.Mic,
+                            title = if (fa) "میکروفون (چت صوتی و تماس)" else "Microphone (Voice Chat & Calls)",
+                            subtitle = when {
+                                micPermissionGate.hasPermission && fa -> "فعال — آماده گفت‌وگوی صوتی"
+                                micPermissionGate.hasPermission -> "Granted — ready for Walkie-Talkie & calls"
+                                micPermissionGate.isPermanentlyDenied && fa -> "مسدود در تنظیمات اندروید"
+                                micPermissionGate.isPermanentlyDenied -> "Blocked in Android Settings"
+                                fa -> "غیرفعال — برای صحبت نیاز به مجوز است"
+                                else -> "Not granted — needed to talk in matches & calls"
+                            },
+                            granted = micPermissionGate.hasPermission,
+                            actionLabel = when {
+                                micPermissionGate.isPermanentlyDenied && fa -> "تنظیمات"
+                                micPermissionGate.isPermanentlyDenied -> "Settings"
+                                fa -> "اجازه"
+                                else -> "Grant"
+                            },
+                            isPersian = fa,
+                            actionTestTag = "settings_grant_mic_permission_btn",
+                            onAction = {
+                                haptics.cardTap()
+                                micPermissionGate.requestPermission()
+                            },
+                        )
+
+                        SettingsPermissionRow(
+                            icon = Icons.Default.BluetoothConnected,
+                            title = if (fa) "دستگاه‌های نزدیک و بلوتوث" else "Nearby Devices & Bluetooth",
+                            subtitle = when {
+                                nearbyPermissionGate.hasPermissions && fa -> "فعال — آماده میزبانی و جستجوی میز محلی"
+                                nearbyPermissionGate.hasPermissions -> "Granted — ready to host or join local tables"
+                                nearbyPermissionGate.isPermanentlyDenied && fa -> "مسدود در تنظیمات اندروید"
+                                nearbyPermissionGate.isPermanentlyDenied -> "Blocked in Android Settings"
+                                fa -> "غیرفعال — برای بازی محلی بدون اینترنت لازم است"
+                                else -> "Not granted — required for offline Nearby tables"
+                            },
+                            granted = nearbyPermissionGate.hasPermissions,
+                            actionLabel = when {
+                                nearbyPermissionGate.isPermanentlyDenied && fa -> "تنظیمات"
+                                nearbyPermissionGate.isPermanentlyDenied -> "Settings"
+                                fa -> "اجازه"
+                                else -> "Grant"
+                            },
+                            isPersian = fa,
+                            actionTestTag = "settings_grant_nearby_permission_btn",
+                            onAction = {
+                                haptics.cardTap()
+                                nearbyPermissionGate.requestOrOpenSettings()
+                            },
+                        )
+                    }
+                }
+
                 // 3. GITHUB RELEASE UPDATES SECTION
                 SettingsSectionCard(
                     title = if (fa) "به‌روزرسانی برنامه" else "App Updates",
@@ -703,6 +770,84 @@ fun GuildHallSettingsScreen(
     onOpenUpdateDownload = onOpenUpdateDownload,
     onBack = onBack,
 )
+
+@Composable
+private fun SettingsPermissionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    granted: Boolean,
+    actionLabel: String,
+    isPersian: Boolean,
+    actionTestTag: String,
+    onAction: () -> Unit,
+) {
+    val accent = if (granted) ImperialJade else LacquerRed
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = accent,
+                modifier = Modifier.size(22.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (granted) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = ImperialJade.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, ImperialJade.copy(alpha = 0.65f)),
+                ) {
+                    Text(
+                        text = if (isPersian) "فعال" else "Allowed",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = ImperialJade,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            } else {
+                Button(
+                    onClick = onAction,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LacquerRed,
+                        contentColor = IvoryCardSurface,
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag(actionTestTag),
+                ) {
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun UpdateStatusCard(

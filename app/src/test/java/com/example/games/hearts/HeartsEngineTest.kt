@@ -300,7 +300,8 @@ class HeartsEngineTest {
         state = HeartsEngine.reduce(state, HeartsAction.SubmitPass(0, firstPass), Random(777L)).state
         val redactedForSeat1 = HeartsStateCodec.decodeState(HeartsStateCodec.encodeRedactedState(state, recipientSeat = 1))!!
         assertEquals(13, redactedForSeat1.playerAt(1)!!.hand.size)
-        assertTrue(redactedForSeat1.playerAt(0)!!.hand.isEmpty())
+        assertEquals(13, redactedForSeat1.playerAt(0)!!.hand.size)
+        assertTrue(redactedForSeat1.playerAt(0)!!.hand.all { it.id.startsWith("HIDDEN_") })
         assertTrue(redactedForSeat1.playerAt(0)!!.hasSubmittedPass)
         assertEquals(listOf("?", "?", "?"), redactedForSeat1.playerAt(0)!!.pendingPassCardIds)
 

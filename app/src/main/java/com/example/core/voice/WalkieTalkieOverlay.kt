@@ -100,6 +100,7 @@ import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
 import com.example.core.theme.MahoganyInk
+import com.example.core.ui.rememberMicrophonePermissionGate
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
@@ -152,40 +153,21 @@ fun WalkieTalkieFloatingOverlay(
     val density = LocalDensity.current
     val viewConfig = LocalViewConfiguration.current
 
-    var hasMicPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED,
-        )
-    }
+    val micGate = rememberMicrophonePermissionGate()
+    val hasMicPermission = micGate.hasPermission
     var autoStartedDirectCallId by remember { mutableStateOf<String?>(null) }
-    var pendingEnableHandsFreeAfterPermission by remember { mutableStateOf(false) }
+    var didAutoPromptSessionMic by remember { mutableStateOf(false) }
 
     val latestOnSetHandsFreeMic by rememberUpdatedState(onSetHandsFreeMic)
-    val micPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        hasMicPermission = granted
-        if (granted && pendingEnableHandsFreeAfterPermission) {
-            pendingEnableHandsFreeAfterPermission = false
-            latestOnSetHandsFreeMic(true)
-        } else if (!granted) {
-            pendingEnableHandsFreeAfterPermission = false
-        }
-    }
 
-    DisposableEffect(lifecycleOwner, context) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                hasMicPermission = ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.RECORD_AUDIO,
-                ) == PackageManager.PERMISSION_GRANTED
+    LaunchedEffect(uiState.isSessionActive, uiState.transportMode, uiState.isDirectFriendCall) {
+        if (!uiState.isSessionActive) {
+            didAutoPromptSessionMic = false
+        } else if (!uiState.isDirectFriendCall && !didAutoPromptSessionMic) {
+            didAutoPromptSessionMic = true
+            if (!micGate.hasPermission) {
+                micGate.requestAutoIfNeeded()
             }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
@@ -193,24 +175,19 @@ fun WalkieTalkieFloatingOverlay(
         val callId = uiState.directCallId
         if (!uiState.isDirectFriendCall || callId.isNullOrBlank()) {
             autoStartedDirectCallId = null
-            pendingEnableHandsFreeAfterPermission = false
         } else if (autoStartedDirectCallId != callId) {
             autoStartedDirectCallId = callId
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.RECORD_AUDIO,
-            ) == PackageManager.PERMISSION_GRANTED
-            hasMicPermission = granted
-            if (granted) {
+            if (micGate.hasPermission) {
                 latestOnSetHandsFreeMic(true)
             } else {
-                pendingEnableHandsFreeAfterPermission = true
-                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                micGate.requestAutoIfNeeded {
+                    latestOnSetHandsFreeMic(true)
+                }
             }
         }
     }
 
-    val latestHasMic by rememberUpdatedState(hasMicPermission)
+    val latestMicGate by rememberUpdatedState(micGate)
     val latestChannelMode by rememberUpdatedState(uiState.channelMode)
     val latestOnStartTransmit by rememberUpdatedState(onStartTransmit)
     val latestOnStopTransmit by rememberUpdatedState(onStopTransmit)
@@ -432,6 +409,9 @@ fun WalkieTalkieFloatingOverlay(
                                     onClick = {
                                         haptics.cardTap()
                                         onAnswerIncomingCall()
+                                        if (!micGate.hasPermission) {
+                                            micGate.requestPermission()
+                                        }
                                     },
                                     shape = RoundedCornerShape(12.dp),
                                     color = ImperialJade,
@@ -643,9 +623,10 @@ fun WalkieTalkieFloatingOverlay(
                             Surface(
                                 onClick = {
                                     haptics.cardTap()
-                                    if (!hasMicPermission && !uiState.isHandsFreeMicOn) {
-                                        pendingEnableHandsFreeAfterPermission = true
-                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    if (!micGate.hasPermission && !uiState.isHandsFreeMicOn) {
+                                        micGate.requestPermission {
+                                            latestOnSetHandsFreeMic(true)
+                                        }
                                     } else {
                                         onToggleHandsFreeMic()
                                     }
@@ -783,8 +764,12 @@ fun WalkieTalkieFloatingOverlay(
                                 if (latestChannelMode is WalkieChannelMode.IncomingRing) {
                                     return@launch
                                 }
-                                if (!latestHasMic) {
-                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                if (!latestMicGate.hasPermission) {
+                                    if (latestMicGate.isPermanentlyDenied) {
+                                        latestOnSetMenuOpen(true)
+                                    } else {
+                                        latestMicGate.requestPermission()
+                                    }
                                 } else {
                                     haptics.walkiePulse()
                                     latestOnStartTransmit()
@@ -863,6 +848,14 @@ fun WalkieTalkieFloatingOverlay(
                                     latestOnSetMenuOpen(true)
                                 } else {
                                     lastQuickTapAtMs = now
+                                    if (!latestMicGate.hasPermission) {
+                                        haptics.cardTap()
+                                        if (latestMicGate.isPermanentlyDenied) {
+                                            latestOnSetMenuOpen(true)
+                                        } else {
+                                            latestMicGate.requestPermission()
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1012,10 +1005,18 @@ fun WalkieTalkieFloatingOverlay(
             strings = strings,
             onDismiss = { onSetMenuOpen(false) },
             onRequestMicPermission = {
-                pendingEnableHandsFreeAfterPermission = uiState.isDirectFriendCall
-                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                micGate.requestPermission {
+                    if (uiState.isDirectFriendCall) {
+                        latestOnSetHandsFreeMic(true)
+                    }
+                }
             },
-            onCallPeer = onCallPeer,
+            onCallPeer = { peerId ->
+                onCallPeer(peerId)
+                if (!micGate.hasPermission) {
+                    micGate.requestPermission()
+                }
+            },
             onCancelOutgoingCall = onCancelOutgoingCall,
             onHangUpPrivateCall = onHangUpPrivateCall,
             onToggleMutePeer = onToggleMutePeer,
@@ -1025,9 +1026,10 @@ fun WalkieTalkieFloatingOverlay(
             onChangeMicBoost = onChangeMicBoost,
             onToggleNoiseCancel = onToggleNoiseCancel,
             onToggleHandsFreeMic = {
-                if (!hasMicPermission && !uiState.isHandsFreeMicOn) {
-                    pendingEnableHandsFreeAfterPermission = true
-                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                if (!micGate.hasPermission && !uiState.isHandsFreeMicOn) {
+                    micGate.requestPermission {
+                        latestOnSetHandsFreeMic(true)
+                    }
                 } else {
                     onToggleHandsFreeMic()
                 }
@@ -1038,6 +1040,9 @@ fun WalkieTalkieFloatingOverlay(
                     opener()
                 }
             },
+            isMicPermanentlyDenied = micGate.isPermanentlyDenied,
+            isMicDeniedBefore = micGate.deniedNotice,
+            onOpenAppSettings = { micGate.openSettings() },
         )
     }
 }

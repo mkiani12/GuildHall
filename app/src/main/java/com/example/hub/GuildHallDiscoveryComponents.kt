@@ -902,17 +902,24 @@ private fun GuildShortcutCapsule(
     val surfaceBg = if (isDark) HubPalette.Mahogany_FF261A17 else IvoryCardSurface
     val shape = RoundedCornerShape(999.dp)
 
-    Surface(
-        onClick = onClick,
-        shape = shape,
-        color = surfaceBg,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (showPulse) accentColor.copy(alpha = 0.85f) else BurnishedGold.copy(alpha = 0.36f),
-        ),
-        shadowElevation = 2.dp,
-        modifier = modifier.height(38.dp),
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(shape)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
+        Surface(
+            shape = shape,
+            color = surfaceBg,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (showPulse) accentColor.copy(alpha = 0.85f) else BurnishedGold.copy(alpha = 0.36f),
+            ),
+            shadowElevation = 2.dp,
+            modifier = Modifier.height(38.dp),
+        ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -954,6 +961,7 @@ private fun GuildShortcutCapsule(
                 }
             }
         }
+    }
     }
 }
 
@@ -1453,16 +1461,22 @@ internal fun GuildAdvancedFilterPanel(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     if (hasAnyFilter) {
-                        Text(
-                            text = if (strings.isPersian) "بازنشانی" else "Reset",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = LacquerRed,
+                        Box(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onResetAll)
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .clickable(role = Role.Button, onClick = onResetAll)
                                 .testTag("guildhall_filter_reset_btn"),
-                        )
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (strings.isPersian) "بازنشانی" else "Reset",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = LacquerRed,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
                     }
                 }
 
@@ -1603,16 +1617,22 @@ internal fun GuildGameLibraryContent(
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(
-                    text = if (strings.isPersian) "پاک کردن فیلترها" else "Clear all",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = LacquerRed,
+                Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onResetFilters)
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .clickable(role = Role.Button, onClick = onResetFilters)
                         .testTag("guildhall_active_filter_clear_btn"),
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (strings.isPersian) "پاک کردن فیلترها" else "Clear all",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LacquerRed,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
             }
         }
 
