@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -421,13 +423,14 @@ fun WingspanPrimaryButton(
 ) {
     val shape = RoundedCornerShape(16.dp)
     val start = if (enabled) {
-        if (dark) WingspanTokens.ForestLight else WingspanTokens.Gold
+        if (dark) WingspanTokens.ForestLight else WingspanArtPalette.C_FF8A5A1B
     } else WingspanArtPalette.C_FF8C8578
     val end = if (enabled) {
-        if (dark) WingspanTokens.Forest else WingspanArtPalette.C_FF9C6E24
+        if (dark) WingspanTokens.Forest else WingspanArtPalette.C_FF5E3F0C
     } else WingspanArtPalette.C_FF6E685E
     Box(
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(shape)
             .background(Brush.verticalGradient(listOf(start, end)))
             .border(
@@ -445,22 +448,55 @@ fun WingspanPrimaryButton(
             fontWeight = FontWeight.ExtraBold,
             fontSize = 14.sp,
             letterSpacing = 0.3.sp,
+            textAlign = TextAlign.Center,
         )
     }
 }
 
-/** Selectable pill chip. */
+/** Full-width outlined secondary action matching [WingspanPrimaryButton] with a 48dp touch target. */
+@Composable
+fun WingspanSecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val accent = WingspanTokens.accentGold()
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .clip(shape)
+            .background(WingspanTokens.uiSurface.copy(alpha = 0.72f))
+            .border(1.2.dp, accent.copy(alpha = if (enabled) 0.75f else 0.35f), shape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = if (enabled) WingspanTokens.uiTextPrimary else WingspanTokens.uiTextMuted,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 14.sp,
+            letterSpacing = 0.3.sp,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** Selectable pill chip with a guaranteed 48dp touch target. */
 @Composable
 fun WingspanPillChip(
     text: String,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    accent: Color = WingspanTokens.Gold,
+    accent: Color = WingspanTokens.accentGold(),
 ) {
     val shape = RoundedCornerShape(999.dp)
     Box(
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(shape)
             .background(if (selected) accent.copy(alpha = 0.22f) else Color.Transparent)
             .border(1.dp, if (selected) accent else accent.copy(alpha = 0.45f), shape)
@@ -470,9 +506,10 @@ fun WingspanPillChip(
     ) {
         Text(
             text = text,
-            color = if (selected) accent else WingspanTokens.uiTextMuted,
+            color = if (selected) WingspanTokens.uiTextPrimary else WingspanTokens.uiTextMuted,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
         )
     }
 }

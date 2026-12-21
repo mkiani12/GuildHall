@@ -73,12 +73,7 @@ class ContributingGuideComplianceTest {
             GuildPlayMode.ONLINE,
         )
         GameCatalog.allGames.forEach { game ->
-            val expectedModes = if (game.gameId == GameCatalog.WINGSPAN_ID) {
-                listOf(GuildPlayMode.PASS_AND_PLAY)
-            } else {
-                requiredModes
-            }
-            assertEquals("Supported modes mismatch for ${game.gameId}", expectedModes, game.supportedModes)
+            assertEquals("Supported modes mismatch for ${game.gameId}", requiredModes, game.supportedModes)
             assertTrue(game.titleEn.isNotBlank())
             assertTrue(game.titleFa.isNotBlank())
             assertTrue(game.subtitleEn.isNotBlank())
@@ -554,6 +549,7 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisLobbyScreens.kt",
             "app/src/main/java/com/example/games/monopoly/ui/screens/MonopolyLobbyScreens.kt",
             "app/src/main/java/com/example/games/catan/ui/screens/CatanLobbyScreens.kt",
+            "app/src/main/java/com/example/games/wingspan/ui/screens/WingspanSetupAndTutorialScreens.kt",
         )
         lobbyFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
@@ -573,6 +569,7 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/monopoly/ui/screens/MonopolyMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/catan/ui/screens/CatanMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/wingspan/ui/screens/WingspanMatchScreen.kt",
         )
         workspaceFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
@@ -590,6 +587,7 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyLandscapeTopHud.kt",
             "app/src/main/java/com/example/games/catan/ui/components/CatanLandscapeTopHud.kt",
+            "app/src/main/java/com/example/games/wingspan/ui/screens/WingspanMatchScreen.kt",
         )
         hudFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()

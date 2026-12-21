@@ -1272,6 +1272,77 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun recordWingspanMatchCompletion(completion: com.example.games.wingspan.viewmodel.WingspanMatchCompletion) {
+        val currentAch = _uiState.value.achievementState
+        val evaluated = AchievementEvaluator.evaluateWingspanMatchEnd(
+            playerName = completion.localPlayerName,
+            avatarId = completion.localAvatarId,
+            won = completion.wonMatch,
+            totalVp = completion.localTotalVp,
+            playerCount = completion.playerCount,
+            allExpansions = completion.allExpansions,
+            existingState = currentAch,
+        )
+        _uiState.update { state ->
+            state.copy(
+                achievementState = evaluated.updatedState,
+                pendingEndGameAwards = evaluated.newlyUnlocked,
+                lastMatchEarnedAwards = evaluated.newlyUnlocked,
+            )
+        }
+        viewModelScope.launch {
+            prefs.saveAchievementState(evaluated.updatedState)
+            val storageMode = when (completion.mode) {
+                com.example.core.registry.GuildPlayMode.ONLINE -> GameMode.ONLINE.name
+                com.example.core.registry.GuildPlayMode.NEARBY_LOCAL -> GameMode.NEARBY_LOCAL.name
+                com.example.core.registry.GuildPlayMode.PASS_AND_PLAY -> GameMode.PASS_AND_PLAY.name
+            }
+            val wingspanPlayerCount = completion.playerCount.coerceIn(1, 5)
+            localStorageRepo.recordCompletedMatch(
+                matchKey = "wingspan_${completion.matchId}",
+                gameId = GameCatalog.WINGSPAN_ID,
+                mode = storageMode,
+                playerName = completion.localPlayerName,
+                winnerName = completion.winnerName,
+                finalCash = completion.localTotalVp.coerceAtLeast(0),
+                rank = completion.localRank.coerceIn(1, wingspanPlayerCount),
+                playerCount = wingspanPlayerCount,
+                completedBusinesses = completion.birdsPlaced.coerceIn(0, 42),
+            )
+            val user = currentOnlineUser()
+            if (user != null) {
+                getFirestoreRepo()?.archiveMatchRecord(
+                    MatchRecord(
+                        gameId = GameCatalog.WINGSPAN_ID,
+                        mode = storageMode,
+                        playerName = completion.localPlayerName,
+                        winnerName = completion.winnerName,
+                        finalCash = completion.localTotalVp.coerceAtLeast(0),
+                        rank = completion.localRank.coerceIn(1, wingspanPlayerCount),
+                        playerCount = wingspanPlayerCount,
+                        completedBusinesses = completion.birdsPlaced.coerceIn(0, 42),
+                    ),
+                )
+                if (storageMode == GameMode.ONLINE.name) {
+                    val verifiedRoomCode = completion.onlineRoomCode
+                        ?: _uiState.value.activeOnlineRoomCode
+                        ?: _uiState.value.activeOnlineRoom?.roomCode
+                    if (!verifiedRoomCode.isNullOrBlank()) {
+                        getLeaderboardRepo()?.recordOnlineMatchResult(
+                            roomCode = verifiedRoomCode,
+                            gameId = GameCatalog.WINGSPAN_ID,
+                            won = completion.wonMatch,
+                            playerCount = wingspanPlayerCount,
+                            rank = completion.localRank.coerceIn(1, wingspanPlayerCount),
+                            displayName = _uiState.value.localDisplayName.ifBlank { user.displayName ?: completion.localPlayerName },
+                            avatarId = _uiState.value.localAvatarId,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     fun recordCatanMatchCompletion(completion: com.example.games.catan.viewmodel.CatanMatchCompletion) {
         val currentAch = _uiState.value.achievementState
         val evaluated = AchievementEvaluator.evaluateCatanMatchEnd(

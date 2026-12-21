@@ -311,7 +311,9 @@ object GameCatalog {
             maxPlayers = 5,
             estimatedMinutes = 45,
             supportedModes = listOf(
+                GuildPlayMode.NEARBY_LOCAL,
                 GuildPlayMode.PASS_AND_PLAY,
+                GuildPlayMode.ONLINE,
             ),
             hasInteractiveTutorial = true,
             hasRulesAid = true,

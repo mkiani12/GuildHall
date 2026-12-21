@@ -18,8 +18,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -34,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -113,6 +117,8 @@ fun WingspanDebugPanel(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -141,7 +147,7 @@ fun WingspanDebugPanel(
                 IconButton(
                     onClick = onClose,
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(48.dp)
                         .testTag("wingspan_debug_close"),
                 ) {
                     Icon(
@@ -190,6 +196,7 @@ private fun DebugChip(label: String, active: Boolean, tag: String? = null, onCli
         color = if (active) WingspanTokens.Gold.copy(alpha = 0.9f) else DebugPanelAlt,
         border = BorderStroke(1.dp, if (active) WingspanTokens.GoldBright else WingspanTokens.Gold.copy(alpha = 0.4f)),
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .clickable(onClick = onClick),
     ) {
@@ -211,6 +218,7 @@ private fun DebugButton(label: String, active: Boolean = false, tag: String? = n
         color = if (active) WingspanTokens.Gold.copy(alpha = 0.82f) else DebugPanelAlt,
         border = BorderStroke(1.dp, WingspanTokens.Gold.copy(alpha = 0.5f)),
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .clickable(onClick = onClick),
     ) {
@@ -463,6 +471,7 @@ private fun DebugScenariosTab(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .background(DebugPanel, RoundedCornerShape(6.dp))
                         .clickable {
                             viewModel.loadDebugScenario(info.id)

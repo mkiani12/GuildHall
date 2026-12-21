@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -102,28 +104,21 @@ fun WingspanCenterBoard(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Round tracker + title
+            // Round tracker (round telemetry lives in the top HUD to avoid duplication)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "WINGSPAN",
-                        color = WingspanTokens.GoldBright,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 2.4.sp,
-                    )
-                    Text(
-                        text = strings.roundsLeftText(state.round),
-                        color = WingspanArtPalette.C_FFFBF4E6,
-                        fontFamily = WingspanTokens.displayFont(),
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
+                Text(
+                    text = strings.roundTrackerLabel.uppercase(),
+                    color = WingspanTokens.GoldBright,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 2.0.sp,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     for (r in 1..4) {
                         val done = r < state.round
@@ -157,11 +152,13 @@ fun WingspanCenterBoard(
                 }
             }
 
-            // Round goal plaque
+            // Round goal plaque — title gets the full width; scoring mode sits beside the label
             val goal = state.currentRoundGoal
+            val modeColor = if (goal.mode == GoalScoringMode.GREEN_MAJORITY) WingspanArtPalette.C_FF7FC8A0 else WingspanArtPalette.C_FF8BC7EE
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .testTag("wingspan_round_goal_plaque")
                     .clip(RoundedCornerShape(16.dp))
                     .background(WingspanArtPalette.C_B313241F)
                     .border(1.dp, WingspanTokens.GoldBright.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
@@ -183,45 +180,59 @@ fun WingspanCenterBoard(
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = strings.currentGoal.uppercase(),
-                        color = WingspanTokens.GoldBright.copy(alpha = 0.85f),
-                        fontSize = 8.5.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.2.sp,
-                    )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = strings.currentGoal.uppercase(),
+                            color = WingspanTokens.GoldBright.copy(alpha = 0.85f),
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 1.0.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(modeColor.copy(alpha = 0.16f))
+                                .border(1.dp, modeColor.copy(alpha = 0.65f), RoundedCornerShape(9.dp))
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                            horizontalAlignment = Alignment.End,
+                        ) {
+                            Text(
+                                text = if (goal.mode == GoalScoringMode.GREEN_MAJORITY) strings.t("GREEN", "سبز") else strings.t("BLUE", "آبی"),
+                                color = modeColor,
+                                fontSize = 7.5.sp,
+                                lineHeight = 9.sp,
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 0.6.sp,
+                            )
+                            Text(
+                                text = strings.scoringMode(goal.mode),
+                                color = WingspanArtPalette.C_FFF0E8DA,
+                                fontSize = 8.sp,
+                                lineHeight = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                     Text(
                         text = strings.roundGoal(goal.type),
                         color = WingspanArtPalette.C_FFFCF6E8,
-                        fontSize = 13.sp,
+                        fontSize = 13.5.sp,
+                        lineHeight = 16.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                val modeColor = if (goal.mode == GoalScoringMode.GREEN_MAJORITY) WingspanArtPalette.C_FF7FC8A0 else WingspanArtPalette.C_FF8BC7EE
-                Column(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(modeColor.copy(alpha = 0.16f))
-                        .border(1.dp, modeColor.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    horizontalAlignment = Alignment.End,
-                ) {
-                    Text(
-                        text = if (goal.mode == GoalScoringMode.GREEN_MAJORITY) strings.t("GREEN", "سبز") else strings.t("BLUE", "آبی"),
-                        color = modeColor,
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 0.8.sp,
-                    )
-                    Text(
-                        text = strings.scoringMode(goal.mode),
-                        color = WingspanArtPalette.C_FFF0E8DA,
-                        fontSize = 8.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
                     )
                 }
             }
@@ -252,39 +263,40 @@ fun WingspanCenterBoard(
                     fontWeight = FontWeight.Bold,
                 )
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                state.tray.forEachIndexed { index, cardId ->
-                    val card = WingspanCatalog.birdsById[cardId] ?: return@forEachIndexed
-                    WingspanBirdCard(
-                        card = card,
-                        strings = strings,
-                        showPower = true,
-                        onClick = onTrayCardClick?.let { { it(cardId) } },
-                        modifier = Modifier
-                            .width(108.dp)
-                            .height(156.dp)
-                            .testTag("wingspan_tray_card_$index"),
+            if (state.tray.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(90.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(WingspanArtPalette.C_55101F1A)
+                        .border(1.dp, WingspanTokens.GoldBright.copy(alpha = 0.3f), RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = strings.t("The tray refills at round end.", "سینی در پایان دور پر می‌شود."),
+                        color = WingspanArtPalette.C_FFE7DBC5,
+                        fontSize = 11.sp,
                     )
                 }
-                if (state.tray.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(90.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(WingspanArtPalette.C_55101F1A)
-                            .border(1.dp, WingspanTokens.GoldBright.copy(alpha = 0.3f), RoundedCornerShape(14.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = strings.t("The tray refills at round end.", "سینی در پایان دور پر می‌شود."),
-                            color = WingspanArtPalette.C_FFE7DBC5,
-                            fontSize = 11.sp,
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    state.tray.forEachIndexed { index, cardId ->
+                        val card = WingspanCatalog.birdsById[cardId] ?: return@forEachIndexed
+                        WingspanBirdCard(
+                            card = card,
+                            strings = strings,
+                            showPower = true,
+                            onClick = onTrayCardClick?.let { { it(cardId) } },
+                            modifier = Modifier
+                                .width(108.dp)
+                                .height(156.dp)
+                                .testTag("wingspan_tray_card_$index"),
                         )
                     }
                 }
@@ -393,7 +405,13 @@ fun WingspanFeederDice(
                     )
                     .then(
                         if (enabled && food != null && onToggle != null) {
-                            Modifier.clickable { onToggle(i) }
+                            Modifier
+                                .testTag("wingspan_feeder_die_$i")
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.Checkbox,
+                                    onClick = { onToggle(i) },
+                                )
                         } else Modifier
                     ),
                 contentAlignment = Alignment.Center,
@@ -456,7 +474,7 @@ fun WingspanSelectableTrayCard(
         modifier = modifier
             .graphicsLayer { alpha = if (enabled) 1f else 0.5f }
             .clip(RoundedCornerShape(13.dp))
-            .clickable(enabled = enabled, onClick = onClick)
+            .selectable(selected = selected, enabled = enabled, role = Role.Checkbox, onClick = onClick)
             .padding(2.dp),
     ) {
         WingspanBirdCard(

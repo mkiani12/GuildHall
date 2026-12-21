@@ -1,5 +1,7 @@
 package com.example.games.wingspan.model
 
+import com.example.core.theme.WingspanArtPalette
+
 /**
  * Wingspan — core data model.
  * Base game + European, Oceania, Asia and Americas expansions.
@@ -282,7 +284,7 @@ data class SeatConfig(
     val id: String,
     val name: String,
     val avatarId: Int = 0,
-    val colorHex: Long = 0xFF1B6B52L,
+    val colorHex: Long = WingspanArtPalette.DEFAULT_SEAT_COLOR_HEX,
     val isBot: Boolean = false,
     val botLevel: Int = 2,
 )

@@ -12,12 +12,16 @@ import com.example.games.wingspan.model.BirdColor
 import com.example.games.wingspan.model.FoodType
 import com.example.games.wingspan.model.Habitat
 import com.example.games.wingspan.model.NestType
+import com.example.games.wingspan.model.PowerTrigger
 
 /**
  * Wingspan "Dawn Field Guide" design tokens: misty dawn greenery, aged parchment,
  * burnished gold and speckled egg-blue. Adapts cleanly to GuildHall's light & dark themes.
  */
 object WingspanTokens {
+    val isDark: Boolean
+        @Composable get() = LocalIsDarkTheme.current
+
     // Core palette
     val DawnCream = WingspanArtPalette.C_FFF7F0DF
     val Parchment = WingspanArtPalette.C_FFEFE3C8
@@ -84,6 +88,19 @@ object WingspanTokens {
         Habitat.WETLAND -> TealLight
     }
 
+    /** Gradient endpoints for the three primary habitat action buttons (high-contrast cream labels). */
+    fun habitatActionStart(habitat: Habitat): Color = when (habitat) {
+        Habitat.FOREST -> Forest
+        Habitat.GRASSLAND -> WingspanArtPalette.C_FF8C631C
+        Habitat.WETLAND -> Teal
+    }
+
+    fun habitatActionEnd(habitat: Habitat): Color = when (habitat) {
+        Habitat.FOREST -> ForestDeep
+        Habitat.GRASSLAND -> WingspanArtPalette.C_FF5E3F0C
+        Habitat.WETLAND -> TealDeep
+    }
+
     fun foodColor(type: FoodType): Color = when (type) {
         FoodType.INVERTEBRATE -> WingspanArtPalette.C_FFC77F52
         FoodType.SEED -> WingspanArtPalette.C_FFC2A24A
@@ -100,6 +117,41 @@ object WingspanTokens {
         FoodType.FRUIT -> WingspanArtPalette.C_FFE5B1BE
         FoodType.RODENT -> WingspanArtPalette.C_FFD8BCA3
         FoodType.NECTAR -> WingspanArtPalette.C_FFF6DF9C
+    }
+
+    /** High-contrast positive status text for pills, banners and toast bars. */
+    @Composable
+    fun positiveText(): Color = if (LocalIsDarkTheme.current) WingspanArtPalette.C_FF8FE3B7 else Forest
+
+    /** High-contrast error / warning text on dark and light surfaces. */
+    @Composable
+    fun dangerText(): Color = if (LocalIsDarkTheme.current) WingspanArtPalette.C_FFFF8A75 else WingspanArtPalette.C_FFB04A3E
+
+    /** Teal accent readable on both themes (bot thinking, auto-play badges). */
+    @Composable
+    fun tealText(): Color = if (LocalIsDarkTheme.current) TealLight else Teal
+
+    /** Habitat row label/strength accent that stays legible on the player mat in both themes. */
+    @Composable
+    fun habitatTextColor(habitat: Habitat): Color =
+        if (LocalIsDarkTheme.current) habitatLight(habitat) else habitatColor(habitat)
+
+    /** Power text accent tuned for bird cards in light & dark themes. */
+    @Composable
+    fun powerAccent(trigger: PowerTrigger): Color = if (LocalIsDarkTheme.current) {
+        when (trigger) {
+            PowerTrigger.WHEN_PLAYED -> WingspanArtPalette.C_FFE4D8C2
+            PowerTrigger.ACTIVATED -> WingspanArtPalette.C_FFF0B37A
+            PowerTrigger.ROUND_END -> TealLight
+            PowerTrigger.GAME_END -> GoldBright
+        }
+    } else {
+        when (trigger) {
+            PowerTrigger.WHEN_PLAYED -> WingspanArtPalette.C_FF7C6A52
+            PowerTrigger.ACTIVATED -> WingspanArtPalette.C_FFA85A32
+            PowerTrigger.ROUND_END -> WingspanArtPalette.C_FF1F7379
+            PowerTrigger.GAME_END -> WingspanArtPalette.C_FFB08A2E
+        }
     }
 
     fun birdColor(color: BirdColor): Color = when (color) {
@@ -132,7 +184,7 @@ object WingspanTokens {
     @Composable
     fun panelBorder(): Color = if (LocalIsDarkTheme.current) GoldBright.copy(alpha = 0.45f) else Gold.copy(alpha = 0.55f)
     @Composable
-    fun accentGold(): Color = if (LocalIsDarkTheme.current) GoldBright else Gold
+    fun accentGold(): Color = if (LocalIsDarkTheme.current) GoldBright else WingspanArtPalette.C_FF8A5A1B
     @Composable
     fun surfaceInk(): Color = MaterialTheme.colorScheme.onSurface
 }

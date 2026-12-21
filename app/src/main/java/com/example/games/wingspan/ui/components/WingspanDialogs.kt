@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,17 +44,20 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.audio.rememberBoardHaptics
 import com.example.core.ui.AsyncDrawableImage
 import com.example.core.ui.GuildEdgeToEdgeDialog
 import com.example.games.wingspan.data.WingspanCatalog
 import com.example.games.wingspan.engine.WingspanEngine
 import com.example.games.wingspan.model.FoodType
+import com.example.games.wingspan.model.GamePhase
 import com.example.games.wingspan.model.Habitat
 import com.example.games.wingspan.model.PlayerScore
 import com.example.games.wingspan.model.RoundGoalType
@@ -72,76 +74,95 @@ private fun WingspanDialogCard(
     subtitle: String? = null,
     onDismiss: () -> Unit,
     strings: WingspanStrings,
+    dialogTestTag: String = "wingspan_dialog_card",
     footer: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val shape = RoundedCornerShape(24.dp)
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth(0.94f)
-            .widthIn(max = 500.dp)
-            .heightIn(max = 780.dp),
-        shape = shape,
-        color = WingspanTokens.uiSurface,
-        border = BorderStroke(1.4.dp, WingspanTokens.uiGoldBorder),
-        shadowElevation = 18.dp,
+    GuildEdgeToEdgeDialog(
+        onDismissRequest = onDismiss,
+        scrimColor = WingspanTokens.uiScrim,
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(WingspanTokens.ForestDeep, WingspanTokens.Forest, WingspanTokens.Teal)
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 500.dp)
+                .heightIn(max = 760.dp)
+                .testTag(dialogTestTag),
+            shape = shape,
+            color = WingspanTokens.uiSurface,
+            border = BorderStroke(1.4.dp, WingspanTokens.uiGoldBorder),
+            shadowElevation = 18.dp,
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(WingspanTokens.ForestDeep, WingspanTokens.Forest, WingspanTokens.Teal)
+                            )
                         )
-                    )
-                    .padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        color = WingspanArtPalette.C_FFFFF7E6,
-                        fontFamily = WingspanTokens.displayFont(),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (!subtitle.isNullOrBlank()) {
+                        .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = subtitle,
-                            color = WingspanTokens.GoldPale.copy(alpha = 0.9f),
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 2,
+                            text = title,
+                            color = WingspanArtPalette.C_FFFFF7E6,
+                            fontFamily = WingspanTokens.displayFont(),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 19.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!subtitle.isNullOrBlank()) {
+                            Text(
+                                text = subtitle,
+                                color = WingspanTokens.GoldPale.copy(alpha = 0.9f),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("wingspan_dialog_close")
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClick = onDismiss),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = strings.closeLabel,
+                            tint = WingspanTokens.GoldPale,
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(38.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = strings.cancel, tint = WingspanTokens.GoldPale)
-                }
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(11.dp),
-            ) {
-                content()
-            }
-            if (footer != null) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(WingspanTokens.uiSurface)
-                        .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(11.dp),
                 ) {
-                    footer()
+                    content()
+                }
+                if (footer != null) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(WingspanTokens.uiSurface)
+                            .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        footer()
+                    }
                 }
             }
         }
@@ -164,6 +185,7 @@ fun WingspanGainFoodDialog(
     val rowCount = player.rowCount(Habitat.FOREST)
     val strength = WingspanRules.actionStrength(rowCount)
     val extraAllowed = WingspanRules.optionalExtraAvailable(rowCount)
+    val haptics = rememberBoardHaptics()
     var discardExtra by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<Int>()) }
     val discardCandidate = remember(player.hand) {
@@ -174,23 +196,16 @@ fun WingspanGainFoodDialog(
     }
     val canDiscard = extraAllowed && discardCandidate != null
     val total = strength + if (discardExtra && canDiscard) 1 else 0
+    LaunchedEffect(total) {
+        if (selected.size > total) selected = selected.take(total).toSet()
+    }
 
-    val extraOrdinal = if (strength + 1 == 3) "3rd" else "4th"
     WingspanDialogCard(
         title = strings.chooseFoodTitle,
-        subtitle = if (extraAllowed && canDiscard) {
-            strings.t(
-                "$rowCount forest birds → take $strength food ${if (strength == 1) "die" else "dice"}, or discard a card for a $extraOrdinal.",
-                "$rowCount پرنده در جنگل → برداشتن $strength تاس غذا، یا دور انداختن یک کارت برای تاس $extraOrdinal."
-            )
-        } else {
-            strings.t(
-                "$rowCount forest birds → take $strength food ${if (strength == 1) "die" else "dice"} from the birdfeeder.",
-                "$rowCount پرنده در جنگل → برداشتن $strength تاس غذا از دان‌خوری."
-            )
-        },
+        subtitle = strings.gainFoodSubtitle(rowCount, strength, extraAllowed, canDiscard),
         onDismiss = onDismiss,
         strings = strings,
+        dialogTestTag = "wingspan_gain_food_dialog",
         footer = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -199,12 +214,16 @@ fun WingspanGainFoodDialog(
                 WingspanPillChip(
                     text = strings.autoPick,
                     selected = false,
-                    onClick = onAuto,
+                    onClick = {
+                        haptics.cardTap()
+                        onAuto()
+                    },
                     modifier = Modifier.weight(1f).testTag("wingspan_gain_auto"),
                 )
                 WingspanPrimaryButton(
-                    text = if (total == 1) strings.t("Take 1 die", "برداشتن ۱ تاس") else strings.t("Take $total dice", "برداشتن $total تاس"),
+                    text = strings.takeDiceLabel(total),
                     onClick = {
+                        haptics.milestoneConfirm()
                         onConfirm(
                             WingspanAction.GainFood(
                                 dieIndices = selected.toList(),
@@ -230,10 +249,11 @@ fun WingspanGainFoodDialog(
         ) {
             WingspanFeederDice(
                 feeder = state.feeder,
-                dieSize = 46.dp,
+                dieSize = 48.dp,
                 selectedIndices = selected,
                 enabled = true,
                 onToggle = { index ->
+                    haptics.cardTap()
                     selected = if (index in selected) selected - index
                     else if (selected.size < total) selected + index
                     else selected
@@ -247,10 +267,7 @@ fun WingspanGainFoodDialog(
                     "روی تاس‌ها بزنید تا انتخاب شوند، یا تأیید کنید تا بهترین غذاها برای دست شما انتخاب شود.",
                 )
             } else {
-                strings.t(
-                    "${selected.size} of $total dice chosen · ${total - selected.size} will be auto-picked.",
-                    "${selected.size} از $total تاس انتخاب شد · ${total - selected.size} تاس به‌صورت خودکار انتخاب می‌شود.",
-                )
+                strings.diceChosenText(selected.size, total)
             },
             color = WingspanTokens.uiTextMuted,
             fontSize = 11.sp,
@@ -261,13 +278,17 @@ fun WingspanGainFoodDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .clip(shape)
                     .background(if (discardExtra) WingspanTokens.GoldPale.copy(alpha = 0.55f) else WingspanTokens.uiSurfaceAlt.copy(alpha = 0.65f))
                     .border(1.dp, if (discardExtra) WingspanTokens.Gold else WingspanTokens.uiBorder, shape)
                     .testTag("wingspan_gain_discard_toggle")
                     .clickable(enabled = canDiscard) {
-                        discardExtra = !discardExtra
-                        if (selected.size > total) selected = selected.take(total).toSet()
+                        haptics.cardTap()
+                        val nextExtra = !discardExtra
+                        val nextTotal = strength + if (nextExtra && canDiscard) 1 else 0
+                        discardExtra = nextExtra
+                        if (selected.size > nextTotal) selected = selected.take(nextTotal).toSet()
                     }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -292,7 +313,7 @@ fun WingspanGainFoodDialog(
                     )
                     Text(
                         text = if (discardCandidate != null) {
-                            strings.t("Discards ${discardCandidate.nameEn} (${discardCandidate.points} VP).", "کارت ${discardCandidate.nameEn} (${discardCandidate.points} امتیاز) دور انداخته می‌شود.")
+                            strings.discardCandidateText(discardCandidate.nameEn, discardCandidate.points)
                         } else {
                             strings.t("No bird card in hand to discard.", "کارت پرنده‌ای در دست نیست.")
                         },
@@ -338,38 +359,45 @@ fun WingspanLayEggsDialog(
     val rowCount = player.rowCount(Habitat.GRASSLAND)
     val strength = WingspanRules.actionStrength(rowCount)
     val extraAllowed = WingspanRules.optionalExtraAvailable(rowCount)
+    val haptics = rememberBoardHaptics()
     var payExtra by remember { mutableStateOf(false) }
-    val canPayExtra = extraAllowed && player.totalFood() > 0
+    val placedBirds = player.allPlaced().filter { pb ->
+        val card = WingspanCatalog.birdsById[pb.cardId]
+        card != null && card.eggLimit > 0
+    }
+    val freeEggCapacity = placedBirds.sumOf { pb ->
+        val card = WingspanCatalog.birdsById[pb.cardId]
+        if (card != null) (card.eggLimit - pb.eggs).coerceAtLeast(0) else 0
+    }
+    val canPayExtra = extraAllowed && player.totalFood() > 0 && freeEggCapacity >= strength + 1
     val total = strength + if (payExtra && canPayExtra) 1 else 0
     var allocations by remember { mutableStateOf(autoAllocations(player, total)) }
     LaunchedEffect(total) {
         allocations = autoAllocations(player, total)
     }
     val allocated = allocations.values.sum()
-    val placedBirds = player.allPlaced().filter { pb ->
-        val card = WingspanCatalog.birdsById[pb.cardId]
-        card != null && card.eggLimit > 0
-    }
 
     WingspanDialogCard(
         title = strings.chooseEggsTitle,
-        subtitle = strings.t(
-            "$rowCount grassland birds → lay $total egg${if (total == 1) "" else "s"}.",
-            "$rowCount پرنده در چمنزار → گذاشتن $total تخم."
-        ),
+        subtitle = strings.layEggsSubtitle(rowCount, total),
         onDismiss = onDismiss,
         strings = strings,
+        dialogTestTag = "wingspan_lay_eggs_dialog",
         footer = {
             if (extraAllowed) {
                 val shape = RoundedCornerShape(14.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .clip(shape)
                         .background(if (payExtra) WingspanTokens.GoldPale.copy(alpha = 0.55f) else WingspanTokens.uiSurfaceAlt.copy(alpha = 0.65f))
                         .border(1.dp, if (payExtra) WingspanTokens.Gold else WingspanTokens.uiBorder, shape)
                         .testTag("wingspan_egg_pay_extra")
-                        .clickable(enabled = canPayExtra) { payExtra = !payExtra }
+                        .clickable(enabled = canPayExtra) {
+                            haptics.cardTap()
+                            payExtra = !payExtra
+                        }
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -394,9 +422,10 @@ fun WingspanLayEggsDialog(
                 }
             }
             WingspanPrimaryButton(
-                text = "${strings.confirm} · ${strings.t("lay $allocated", "گذاشتن $allocated")}",
+                text = strings.layEggsConfirm(allocated),
                 enabled = allocated > 0 || (allocated == 0 && placedBirds.isEmpty()),
                 onClick = {
+                    haptics.milestoneConfirm()
                     onConfirm(
                         WingspanAction.LayEggs(
                             allocations = allocations.filterValues { it > 0 },
@@ -408,37 +437,44 @@ fun WingspanLayEggsDialog(
             )
         },
     ) {
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .border(1.2.dp, WingspanTokens.Gold, CircleShape),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                AsyncDrawableImage(
-                    resId = R.drawable.img_wingspan_egg,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    placeholderColor = WingspanTokens.Parchment,
-                    modifier = Modifier.fillMaxSize(),
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .border(1.2.dp, WingspanTokens.Gold, CircleShape),
+                ) {
+                    AsyncDrawableImage(
+                        resId = R.drawable.img_wingspan_egg,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        placeholderColor = WingspanTokens.Parchment,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                WingspanEggToken(size = 26.dp, count = allocated)
+                Text(
+                    text = strings.eggsPlacedText(allocated, total),
+                    color = WingspanTokens.uiTextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
             }
-            WingspanEggToken(size = 26.dp, count = allocated)
-            Text(
-                text = strings.t("$allocated of $total eggs placed", "$allocated از $total تخم گذاشته شد"),
-                color = WingspanTokens.uiTextPrimary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.ExtraBold,
-            )
-            Spacer(Modifier.weight(1f))
             Text(
                 text = strings.t("Each egg is 1 VP at game end", "هر تخم در پایان ۱ امتیاز است"),
                 color = WingspanTokens.uiTextMuted,
-                fontSize = 9.5.sp,
+                fontSize = 10.sp,
             )
         }
         if (placedBirds.isEmpty()) {
@@ -490,37 +526,43 @@ fun WingspanLayEggsDialog(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             WingspanEggToken(size = 13.dp)
                             Text(
-                                text = strings.t("${pb.eggs + currentAlloc} / ${card.eggLimit} eggs", "${pb.eggs + currentAlloc} / ${card.eggLimit} تخم"),
+                                text = strings.birdEggsText(pb.eggs + currentAlloc, card.eggLimit),
                                 color = WingspanTokens.uiTextMuted,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         RoundStepperButton(
                             icon = Icons.Default.Remove,
+                            contentDescription = strings.removeEgg,
                             enabled = currentAlloc > 0,
                             onClick = {
+                                haptics.cardTap()
                                 allocations = allocations.toMutableMap().also {
                                     if (currentAlloc - 1 <= 0) it.remove(pb.id) else it[pb.id] = currentAlloc - 1
                                 }
                             },
+                            testTag = "wingspan_egg_dec_${pb.id}",
                         )
                         Text(
                             text = strings.digits(currentAlloc),
                             color = WingspanTokens.uiTextPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Black,
-                            modifier = Modifier.width(18.dp),
+                            modifier = Modifier.width(20.dp),
                             textAlign = TextAlign.Center,
                         )
                         RoundStepperButton(
                             icon = Icons.Default.Add,
+                            contentDescription = strings.addEgg,
                             enabled = allocated < total && currentAlloc < roomLeft,
                             onClick = {
+                                haptics.cardTap()
                                 allocations = allocations.toMutableMap().also { it[pb.id] = currentAlloc + 1 }
                             },
+                            testTag = "wingspan_egg_inc_${pb.id}",
                         )
                     }
                 }
@@ -532,23 +574,33 @@ fun WingspanLayEggsDialog(
 @Composable
 private fun RoundStepperButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
     enabled: Boolean,
     onClick: () -> Unit,
+    testTag: String = "",
 ) {
     Box(
         modifier = Modifier
-            .size(30.dp)
+            .size(48.dp)
+            .then(if (testTag.isNotBlank()) Modifier.testTag(testTag) else Modifier)
             .clip(CircleShape)
-            .background(if (enabled) WingspanTokens.Forest else WingspanArtPalette.C_33807A70)
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (enabled) WingspanArtPalette.C_FFFFF8E8 else WingspanArtPalette.C_99FFFFFF,
-            modifier = Modifier.size(17.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(if (enabled) WingspanTokens.Forest else WingspanArtPalette.C_33807A70),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (enabled) WingspanArtPalette.C_FFFFF8E8 else WingspanArtPalette.C_99FFFFFF,
+                modifier = Modifier.size(17.dp),
+            )
+        }
     }
 }
 
@@ -567,24 +619,27 @@ fun WingspanDrawCardsDialog(
     val rowCount = player.rowCount(Habitat.WETLAND)
     val strength = WingspanRules.actionStrength(rowCount)
     val extraAllowed = WingspanRules.optionalExtraAvailable(rowCount)
+    val haptics = rememberBoardHaptics()
     var discardEgg by remember { mutableStateOf(false) }
     val canDiscardEgg = extraAllowed && player.totalEggs() > 0
     val total = strength + if (discardEgg && canDiscardEgg) 1 else 0
     var selected by remember { mutableStateOf(listOf<String>()) }
-    val deckCount = total - selected.size
+    val deckCount = (total - selected.size).coerceAtLeast(0)
+    LaunchedEffect(total) {
+        if (selected.size > total) selected = selected.take(total)
+    }
 
     WingspanDialogCard(
         title = strings.chooseCardsTitle,
-        subtitle = strings.t(
-            "$rowCount wetland birds → draw $total card${if (total == 1) "" else "s"}. Tap tray cards to take them; the rest come from the deck.",
-            "$rowCount پرنده در تالاب → کشیدن $total کارت. روی کارت‌های سینی بزنید؛ بقیه از دسته کشیده می‌شود."
-        ),
+        subtitle = strings.drawCardsSubtitle(rowCount, total),
         onDismiss = onDismiss,
         strings = strings,
+        dialogTestTag = "wingspan_draw_cards_dialog",
         footer = {
             WingspanPrimaryButton(
-                text = if (total == 1) strings.t("Draw 1 card", "کشیدن ۱ کارت") else strings.t("Draw $total cards", "کشیدن $total کارت"),
+                text = strings.drawCardsLabel(total),
                 onClick = {
+                    haptics.milestoneConfirm()
                     onConfirm(
                         WingspanAction.DrawCards(
                             trayCardIds = selected,
@@ -609,7 +664,7 @@ fun WingspanDrawCardsDialog(
             )
             Spacer(Modifier.weight(1f))
             Text(
-                text = strings.t("${selected.size} tray · $deckCount deck", "${selected.size} سینی · $deckCount دسته"),
+                text = strings.trayDeckSplit(selected.size, deckCount),
                 color = WingspanTokens.uiTextMuted,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -630,6 +685,7 @@ fun WingspanDrawCardsDialog(
                     selected = selectedAlready,
                     enabled = canSelect,
                     onClick = {
+                        haptics.cardTap()
                         selected = if (selectedAlready) selected - cardId else selected + cardId
                     },
                     modifier = Modifier
@@ -669,10 +725,7 @@ fun WingspanDrawCardsDialog(
                     fontWeight = FontWeight.ExtraBold,
                 )
                 Text(
-                    text = strings.t(
-                        "The next $deckCount card(s) are drawn blindly from the deck.",
-                        "$deckCount کارت بعدی به‌صورت تصادفی از دسته کشیده می‌شود."
-                    ),
+                    text = strings.deckDrawNote(deckCount),
                     color = WingspanTokens.uiTextMuted,
                     fontSize = 9.5.sp,
                 )
@@ -683,13 +736,17 @@ fun WingspanDrawCardsDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .clip(shape)
                     .background(if (discardEgg) WingspanTokens.GoldPale.copy(alpha = 0.55f) else WingspanTokens.uiSurfaceAlt.copy(alpha = 0.65f))
                     .border(1.dp, if (discardEgg) WingspanTokens.Gold else WingspanTokens.uiBorder, shape)
                     .testTag("wingspan_draw_egg_toggle")
                     .clickable(enabled = canDiscardEgg) {
-                        discardEgg = !discardEgg
-                        if (selected.size > total) selected = selected.take(total)
+                        haptics.cardTap()
+                        val nextDiscard = !discardEgg
+                        val nextTotal = strength + if (nextDiscard && canDiscardEgg) 1 else 0
+                        discardEgg = nextDiscard
+                        if (selected.size > nextTotal) selected = selected.take(nextTotal)
                     }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -703,7 +760,7 @@ fun WingspanDrawCardsDialog(
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.weight(1f),
                 )
-                if (discardEgg) Text("✓", color = WingspanTokens.Forest, fontSize = 14.sp, fontWeight = FontWeight.Black)
+                if (discardEgg) Text("✓", color = WingspanTokens.positiveText(), fontSize = 14.sp, fontWeight = FontWeight.Black)
             }
         }
     }
@@ -725,15 +782,44 @@ fun WingspanRivalsDialog(
         subtitle = strings.t("Every ornithologist at the table at a glance.", "نگاه کلی به همه پرنده‌نگران میز."),
         onDismiss = onDismiss,
         strings = strings,
+        dialogTestTag = "wingspan_rivals_dialog",
     ) {
+        val localHumanId = state.players.firstOrNull { !it.isBot }?.id
+        val viewerId = state.currentPlayer.takeIf { !it.isBot }?.id ?: localHumanId
+        val revealAll = state.phase == GamePhase.GAME_OVER
         state.players.forEach { player ->
-            WingspanPlayerHeader(
-                player = player,
-                state = state,
-                strings = strings,
-                score = scores[player.id],
-                isCurrent = state.phase.name == "PLAYING" && state.currentPlayer.id == player.id,
-            )
+            val rawScore = scores[player.id]
+            val isViewer = player.id == viewerId
+            val displayScore = if (revealAll || isViewer) {
+                rawScore
+            } else {
+                rawScore?.copy(
+                    total = (rawScore.total - rawScore.bonusPoints).coerceAtLeast(0),
+                    bonusPoints = 0,
+                )
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                WingspanPlayerHeader(
+                    player = player,
+                    state = state,
+                    strings = strings,
+                    score = displayScore,
+                    isCurrent = state.phase == GamePhase.PLAYING && state.currentPlayer.id == player.id,
+                    showBonusCard = revealAll || isViewer,
+                )
+                // Public habitat table so humans can follow what rivals are building
+                WingspanPlayerMat(
+                    player = player,
+                    state = state,
+                    strings = strings,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("wingspan_rivals_mat_${player.id}"),
+                )
+            }
         }
     }
 }
@@ -753,6 +839,7 @@ fun WingspanRulesDialog(
         subtitle = strings.t("Everything you need for your first flight.", "هر چه برای نخستین پرواز لازم دارید."),
         onDismiss = onDismiss,
         strings = strings,
+        dialogTestTag = "wingspan_rules_dialog",
     ) {
         Box(
             modifier = Modifier
@@ -797,8 +884,8 @@ fun WingspanRulesDialog(
         RulesSection(
             title = strings.t("2 · Playing a Bird", "۲ · بازی کردن پرنده"),
             body = strings.t(
-                "Pay the bird's food cost shown on its card, then pay eggs equal to the number of birds already in the chosen habitat row (slots 1–5 cost 0–4 eggs). Two food of any kind may substitute for one needed food, and Nectar (when enabled) is wild. When played, the bird's white power triggers immediately. On later habitat actions, each brown power in that row triggers automatically from left to right.",
-                "هزینه غذای کارت را بپردازید، سپس به تعداد پرندگان موجود در ردیف زیستگاه انتخاب‌شده تخم بپردازید (جایگاه‌های ۱ تا ۵ هزینه ۰ تا ۴ تخم دارند). دو غذای دلخواه می‌تواند جای یک غذای موردنیاز را بگیرد و شهد (در صورت فعال بودن) غذای همه‌کاره است. قدرت سفید هنگام بازی فوراً فعال می‌شود و قدرت‌های قهوه‌ای در کنش‌های بعدی همان ردیف از چپ به راست فعال می‌شوند."
+                "Pay the bird's food cost shown on its card, then pay eggs equal to the number of birds already in the chosen habitat row (slots 1–5 cost 0–4 eggs). Two food of any kind may substitute for one needed food, and Nectar (when enabled) is wild. When played, the bird's white power triggers immediately. On later habitat actions, each brown power in that row triggers automatically in row order.",
+                "هزینه غذای کارت را بپردازید، سپس به تعداد پرندگان موجود در ردیف زیستگاه انتخاب‌شده تخم بپردازید (جایگاه‌های ۱ تا ۵ هزینه ۰ تا ۴ تخم دارند). دو غذای دلخواه می‌تواند جای یک غذای موردنیاز را بگیرد و شهد (در صورت فعال بودن) غذای همه‌کاره است. قدرت سفید هنگام بازی فوراً فعال می‌شود و قدرت‌های قهوه‌ای در کنش‌های بعدی همان ردیف به‌ترتیب ردیف فعال می‌شوند."
             ),
         )
         RulesSection(
@@ -811,8 +898,8 @@ fun WingspanRulesDialog(
         RulesSection(
             title = strings.t("4 · Final Scoring", "۴ · امتیاز نهایی"),
             body = strings.t(
-                "Add up: printed bird points + 1 VP per egg + 1 VP per cached food + 1 VP per tucked card + bonus card matches + round-goal points (plus nectar majorities and Duet bonus when those expansions are on). Ties are broken by most unused food.",
-                "جمع کنید: امتیاز چاپی پرندگان + ۱ امتیاز برای هر تخم + ۱ امتیاز برای هر غذای ذخیره‌شده + ۱ امتیاز برای هر کارت جاسازی‌شده + امتیاز کارت جایزه + امتیاز اهداف دور (به‌همراه اکثریت شهد و پاداش دوئت اگر بسته‌ها فعال باشند). در تساوی، غذای استفاده‌نشده بیشتر برنده است."
+                "Add up: printed bird points + 1 VP per egg + 1 VP per cached food + 1 VP per tucked card + bonus card matches + round-goal points + yellow game-end bird powers (plus nectar majorities and Duet bonus when those expansions are on). Ties are broken by most unused food.",
+                "جمع کنید: امتیاز چاپی پرندگان + ۱ امتیاز برای هر تخم + ۱ امتیاز برای هر غذای ذخیره‌شده + ۱ امتیاز برای هر کارت جاسازی‌شده + امتیاز کارت جایزه + امتیاز اهداف دور + قدرت‌های پایان‌بازی زرد (به‌همراه اکثریت شهد و پاداش دوئت اگر بسته‌ها فعال باشند). در تساوی، غذای استفاده‌نشده بیشتر برنده است."
             ),
         )
         Text(
@@ -876,7 +963,9 @@ fun WingspanRulesDialog(
         WingspanPrimaryButton(
             text = strings.continueLabel,
             onClick = onDismiss,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("wingspan_rules_continue"),
         )
     }
 }
@@ -915,13 +1004,25 @@ fun WingspanLogDialog(
         subtitle = strings.t("A chronicle of your expedition.", "رویدادنامه سفر شما."),
         onDismiss = onDismiss,
         strings = strings,
+        dialogTestTag = "wingspan_log_dialog",
     ) {
+        val logGold = WingspanTokens.accentGold()
+        val logTeal = WingspanTokens.tealText()
+        val logPositive = WingspanTokens.positiveText()
+        val logDanger = WingspanTokens.dangerText()
+        if (state.log.isEmpty()) {
+            Text(
+                text = strings.t("No events have been logged yet.", "هنوز رویدادی ثبت نشده است."),
+                color = WingspanTokens.uiTextMuted,
+                fontSize = 11.5.sp,
+            )
+        }
         state.log.asReversed().forEach { entry ->
             val tone = when (entry.tone.name) {
-                "POWER" -> WingspanTokens.Rust
-                "ROUND" -> WingspanTokens.Teal
-                "SCORING" -> WingspanTokens.Gold
-                "ACTION" -> WingspanTokens.Forest
+                "POWER" -> logDanger
+                "ROUND" -> logTeal
+                "SCORING" -> logGold
+                "ACTION" -> logPositive
                 else -> WingspanTokens.uiTextMuted
             }
             Column(
@@ -966,15 +1067,15 @@ fun WingspanEndGameDialog(
     onExitToHub: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val winner = scores.firstOrNull()
+    val winner = scores.firstOrNull { it.rank == 1 } ?: scores.firstOrNull()
     val winners = scores.filter { it.rank == 1 }
-    val winnerHeadline = if (winners.size > 1) {
-        strings.t(
+    val winnerHeadline = when {
+        scores.isEmpty() -> strings.expeditionComplete
+        winners.size > 1 -> strings.t(
             "${winners.joinToString(" & ") { it.playerName }} share the dawn count!",
             "${winners.joinToString(" و ") { it.playerName }} در شمارش سپیده‌دم مساوی شدند!",
         )
-    } else {
-        strings.t(
+        else -> strings.t(
             "${winner?.playerName ?: ""} wins the dawn count!",
             "${winner?.playerName ?: ""} برنده شمارش سپیده‌دم شد!",
         )
@@ -1044,13 +1145,32 @@ fun WingspanEndGameDialog(
                             lineHeight = 25.sp,
                         )
                     }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                            .size(48.dp)
+                            .testTag("wingspan_end_close")
+                            .clip(CircleShape)
+                            .background(WingspanArtPalette.C_CC12201B)
+                            .border(1.dp, WingspanTokens.GoldBright, CircleShape)
+                            .clickable(role = Role.Button, onClick = onDismiss),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = strings.closeLabel,
+                            tint = WingspanTokens.GoldPale,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
                 Column(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     scores.forEach { score ->
-                        val playerColor = state.playerById(score.playerId)?.colorHex ?: 0xFF245B47L
+                        val playerColor = state.playerById(score.playerId)?.colorHex?.let { Color(it) } ?: WingspanTokens.Forest
                         val isWinner = score.rank == 1
                         val cardShape = RoundedCornerShape(16.dp)
                         Column(
@@ -1067,11 +1187,11 @@ fun WingspanEndGameDialog(
                                     modifier = Modifier
                                         .size(26.dp)
                                         .clip(CircleShape)
-                                        .background(Color(playerColor)),
+                                        .background(playerColor),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
-                                        text = score.rank.toString(),
+                                        text = strings.digits(score.rank),
                                         color = Color.White,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Black,
@@ -1083,14 +1203,17 @@ fun WingspanEndGameDialog(
                                     fontFamily = WingspanTokens.displayFont(),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 17.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
                                 Text(
-                                    text = "${strings.digits(score.total)} VP",
+                                    text = strings.vpShort(score.total),
                                     color = WingspanTokens.accentGold(),
                                     fontFamily = WingspanTokens.displayFont(),
                                     fontWeight = FontWeight.Black,
                                     fontSize = 22.sp,
+                                    maxLines = 1,
                                 )
                             }
                             ScoreBreakdownRow(strings, listOf(
@@ -1105,29 +1228,25 @@ fun WingspanEndGameDialog(
                                 strings.t("Powers", "قدرت‌ها") to score.extraPoints,
                             ).filter { it.second > 0 })
                             Text(
-                                text = strings.t(
-                                    "Tie-breaker · unused food: ${score.unusedFood}",
-                                    "شکستن تساوی · غذای استفاده‌نشده: ${score.unusedFood}"
-                                ),
+                                text = strings.tieBreakerText(score.unusedFood),
                                 color = WingspanTokens.uiTextMuted,
                                 fontSize = 9.5.sp,
                             )
                         }
                     }
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        WingspanPillChip(
-                            text = strings.exitToHub,
-                            selected = false,
-                            onClick = onExitToHub,
-                            modifier = Modifier.weight(1f).testTag("wingspan_end_exit"),
-                        )
                         WingspanPrimaryButton(
                             text = strings.playAgain,
                             onClick = onPlayAgain,
-                            modifier = Modifier.weight(1.2f).testTag("wingspan_end_play_again"),
+                            modifier = Modifier.fillMaxWidth().testTag("wingspan_end_play_again"),
+                        )
+                        WingspanSecondaryButton(
+                            text = strings.exitToHub,
+                            onClick = onExitToHub,
+                            modifier = Modifier.fillMaxWidth().testTag("wingspan_end_exit"),
                         )
                     }
                 }

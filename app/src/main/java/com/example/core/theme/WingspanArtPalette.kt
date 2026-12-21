@@ -4,6 +4,21 @@ import androidx.compose.ui.graphics.Color
 
 /** Centralized color literals extracted from Wingspan game artwork so no hex colors live outside core/theme. */
 object WingspanArtPalette {
+    /** Shared seat accent colors (forest, amber, teal, berry, gold) used by lobby, engine drafts and debug scenarios. */
+    val SEAT_COLOR_HEX: List<Long> = listOf(
+        0xFF2F7D5BL,
+        0xFFC17A3AL,
+        0xFF3D7EA6L,
+        0xFF9C4A63L,
+        0xFFB08A2EL,
+    )
+
+    const val DEFAULT_SEAT_COLOR_HEX: Long = 0xFF1B6B52L
+    const val EXPANSION_EUROPEAN_ACCENT_HEX: Long = 0xFFB4562EL
+    const val EXPANSION_OCEANIA_ACCENT_HEX: Long = 0xFF1C8A86L
+    const val EXPANSION_ASIA_ACCENT_HEX: Long = 0xFF2C6B58L
+    const val EXPANSION_AMERICAS_ACCENT_HEX: Long = 0xFF8C3A5EL
+
     val C_0F5C4B3A = Color(0x0F5C4B3A)
     val C_14000000 = Color(0x14000000)
     val C_14807A70 = Color(0x14807A70)
@@ -88,7 +103,10 @@ object WingspanArtPalette {
     val C_FF7C6A52 = Color(0xFF7C6A52)
     val C_FF7FC8A0 = Color(0xFF7FC8A0)
     val C_FF86BEC3 = Color(0xFF86BEC3)
+    val C_FF8A5A1B = Color(0xFF8A5A1B)
     val C_FF8A5A36 = Color(0xFF8A5A36)
+    val C_FF8C631C = Color(0xFF8C631C)
+    val C_FF5E3F0C = Color(0xFF5E3F0C)
     val C_FF8A6A50 = Color(0xFF8A6A50)
     val C_FF8BC7EE = Color(0xFF8BC7EE)
     val C_FF8C8578 = Color(0xFF8C8578)

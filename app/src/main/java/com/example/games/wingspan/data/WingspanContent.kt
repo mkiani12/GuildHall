@@ -2,6 +2,7 @@ package com.example.games.wingspan.data
 
 import androidx.annotation.DrawableRes
 import com.example.R
+import com.example.core.theme.WingspanArtPalette
 import com.example.games.wingspan.model.BirdCard
 import com.example.games.wingspan.model.BirdColor
 import com.example.games.wingspan.model.BirdPower
@@ -243,7 +244,7 @@ object WingspanCatalog {
             taglineEn = "Old-world woodlands & storks",
             taglineFa = "جنگل‌های کهن و لک‌لک‌ها",
             artRes = R.drawable.img_wingspan_exp_european,
-            accentHex = 0xFFB4562E,
+            accentHex = WingspanArtPalette.EXPANSION_EUROPEAN_ACCENT_HEX,
             featuresEn = listOf("12 European birds", "New bonus card: Five-Egg Birds", "Uses the full 4-round goal board"),
             featuresFa = listOf("۱۲ پرنده اروپایی", "کارت امتیاز جدید: پرندگان پنج‌تخمی", "تخته کامل ۴ دور و اهداف دور"),
         ),
@@ -252,7 +253,7 @@ object WingspanCatalog {
             taglineEn = "Nectar, parrots & star nests",
             taglineFa = "شهد، طوطی‌ها و آشیانه‌های ستاره‌ای",
             artRes = R.drawable.img_wingspan_exp_oceania,
-            accentHex = 0xFF1C8A86,
+            accentHex = WingspanArtPalette.EXPANSION_OCEANIA_ACCENT_HEX,
             featuresEn = listOf("13 Oceania birds incl. Tui", "Nectar wild food & nectar die", "Star nests count as any nest", "End-game nectar majority: 5 / 2 points"),
             featuresFa = listOf("۱۳ پرنده اقیانوسیه", "غذای شهد و تاس شهد", "آشیانه ستاره‌ای جای هر آشیانه", "امتیاز اکثریت شهد: ۵ / ۲"),
         ),
@@ -261,7 +262,7 @@ object WingspanCatalog {
             taglineEn = "Cranes, hornbills & the Duet charter",
             taglineFa = "درناها، شاخ‌نوک‌ها و پیمان دوئت",
             artRes = R.drawable.img_wingspan_exp_asia,
-            accentHex = 0xFF2C6B58,
+            accentHex = WingspanArtPalette.EXPANSION_ASIA_ACCENT_HEX,
             featuresEn = listOf("12 Asian birds", "+1 face-up card in the bird tray", "Duet Charter (2 players): +3 VP each if both players have birds in all three habitats"),
             featuresFa = listOf("۱۲ پرنده آسیایی", "+۱ کارت روبه‌رو در سینی", "پیمان دوئت (۲ نفره): اگر هر دو بازیکن در هر سه زیستگاه پرنده داشته باشند +۳ امتیاز"),
         ),
@@ -270,7 +271,7 @@ object WingspanCatalog {
             taglineEn = "Hummingbirds & cloud forests",
             taglineFa = "مرغ‌های مگس‌خوار و جنگل‌های ابری",
             artRes = R.drawable.img_wingspan_exp_americas,
-            accentHex = 0xFF8C3A5E,
+            accentHex = WingspanArtPalette.EXPANSION_AMERICAS_ACCENT_HEX,
             featuresEn = listOf("11 Americas birds", "+1 face-up card in the bird tray", "Nectar food enabled, +1 starting Nectar", "Nectar majority scoring needs Oceania"),
             featuresFa = listOf("۱۱ پرنده آمریکا", "+۱ کارت روبه‌رو در سینی", "غذای شهد فعال و +۱ شهد آغازین", "امتیاز اکثریت شهد نیازمند بسته اقیانوسیه است"),
         ),

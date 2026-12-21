@@ -1,7 +1,5 @@
 package com.example.games.wingspan.ui.components
 
-import com.example.core.theme.WingspanArtPalette
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,11 +26,15 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.profile.PixelAvatarMedallion
+import com.example.core.theme.WingspanArtPalette
 import com.example.core.ui.AsyncDrawableImage
 import com.example.games.wingspan.data.WingspanCatalog
 import com.example.games.wingspan.engine.WingspanEngine
@@ -55,10 +57,14 @@ fun WingspanPlayerHeader(
     score: PlayerScore? = null,
     isCurrent: Boolean = true,
     modifier: Modifier = Modifier,
+    showBonusCard: Boolean = true,
 ) {
     val shape = RoundedCornerShape(18.dp)
-    val playerColor = Color(player.colorHex)
+    val isDark = WingspanTokens.isDark
     val bonus = player.bonusCard
+    val accentGold = WingspanTokens.accentGold()
+    val cardInk = WingspanTokens.cardInk()
+    val cardInkMuted = WingspanTokens.cardInkMuted()
     val matched = if (bonus != null) {
         player.allPlaced().count { pb ->
             val card = WingspanCatalog.birdsById[pb.cardId]
@@ -71,7 +77,7 @@ fun WingspanPlayerHeader(
             .clip(shape)
             .background(
                 Brush.verticalGradient(
-                    if (WingspanTokens.uiBackground == WingspanTokens.Night) {
+                    if (isDark) {
                         listOf(WingspanArtPalette.C_EE1A2F29, WingspanArtPalette.C_EE12211D)
                     } else {
                         listOf(WingspanArtPalette.C_F7FCF6EA, WingspanArtPalette.C_F2EFE2C8)
@@ -91,26 +97,18 @@ fun WingspanPlayerHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(playerColor)
-                    .border(1.8.dp, WingspanTokens.GoldBright.copy(alpha = 0.9f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = player.name.take(1).uppercase(),
-                    color = WingspanArtPalette.C_FFFFF7E8,
-                    fontFamily = WingspanTokens.displayFont(),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
-                )
-            }
+            PixelAvatarMedallion(
+                avatarId = player.avatarId,
+                ringColor = Color(player.colorHex),
+                size = 36.dp,
+                isActive = isCurrent,
+                isBot = player.isBot,
+                modifier = Modifier.testTag("wingspan_player_avatar"),
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = player.name,
-                    color = WingspanTokens.cardInk(),
+                    color = cardInk,
                     fontFamily = WingspanTokens.displayFont(),
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
@@ -119,9 +117,11 @@ fun WingspanPlayerHeader(
                 )
                 Text(
                     text = "${strings.birdsCountText(player.totalBirds())} · ${strings.eggCount(player.totalEggs())} · ${strings.cardsCountText(player.hand.size)}",
-                    color = WingspanTokens.cardInkMuted(),
+                    color = cardInkMuted,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (score != null) {
@@ -129,7 +129,7 @@ fun WingspanPlayerHeader(
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
                             text = strings.digits(score.total),
-                            color = WingspanTokens.Gold,
+                            color = accentGold,
                             fontFamily = WingspanTokens.displayFont(),
                             fontWeight = FontWeight.Black,
                             fontSize = 22.sp,
@@ -137,14 +137,14 @@ fun WingspanPlayerHeader(
                         )
                         Text(
                             text = "VP",
-                            color = WingspanTokens.cardInkMuted(),
+                            color = cardInkMuted,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Black,
                         )
                     }
                     Text(
                         text = strings.t("on the table", "روی میز"),
-                        color = WingspanTokens.cardInkMuted(),
+                        color = cardInkMuted,
                         fontSize = 8.sp,
                     )
                 }
@@ -178,7 +178,7 @@ fun WingspanPlayerHeader(
                     WingspanFoodToken(type = type, size = 17.dp, dimmed = count == 0)
                     Text(
                         text = strings.digits(count),
-                        color = if (count > 0) WingspanTokens.cardInk() else WingspanTokens.cardInkMuted(),
+                        color = if (count > 0) cardInk else cardInkMuted,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                     )
@@ -197,13 +197,13 @@ fun WingspanPlayerHeader(
                 WingspanEggToken(size = 16.dp)
                 Text(
                     text = strings.digits(player.totalEggs()),
-                    color = WingspanTokens.cardInk(),
+                    color = cardInk,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                 )
             }
         }
-        if (bonus != null) {
+        if (showBonusCard && bonus != null) {
             WingspanBonusCardTile(
                 bonus = bonus,
                 strings = strings,
@@ -224,11 +224,10 @@ fun WingspanPlayerMat(
     state: WingspanMatchState,
     strings: WingspanStrings,
     modifier: Modifier = Modifier,
-    actionsEnabled: Boolean = false,
-    enabledHabitats: Set<Habitat> = Habitat.entries.toSet(),
-    onHabitatAction: (Habitat) -> Unit = {},
+    onPlacedBirdClick: ((String) -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(24.dp)
+    val isDark = WingspanTokens.isDark
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -247,11 +246,7 @@ fun WingspanPlayerMat(
             modifier = Modifier
                 .matchParentSize()
                 .background(
-                    if (WingspanTokens.uiBackground == WingspanTokens.Night) {
-                        WingspanArtPalette.C_D91B2E28
-                    } else {
-                        WingspanArtPalette.C_C4FBF5E7
-                    }
+                    if (isDark) WingspanArtPalette.C_D91B2E28 else WingspanArtPalette.C_C4FBF5E7
                 )
         )
         Column(
@@ -260,15 +255,14 @@ fun WingspanPlayerMat(
                 .padding(9.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            WingpanMatTitleRow(player = player, state = state, strings = strings)
+            WingspanMatTitleRow(strings = strings)
             Habitat.entries.forEach { habitat ->
                 WingspanHabitatRow(
                     habitat = habitat,
                     player = player,
                     state = state,
                     strings = strings,
-                    actionsEnabled = actionsEnabled && habitat in enabledHabitats,
-                    onAction = { onHabitatAction(habitat) },
+                    onPlacedBirdClick = onPlacedBirdClick,
                 )
             }
         }
@@ -276,11 +270,7 @@ fun WingspanPlayerMat(
 }
 
 @Composable
-private fun WingpanMatTitleRow(
-    player: WingspanPlayer,
-    state: WingspanMatchState,
-    strings: WingspanStrings,
-) {
+private fun WingspanMatTitleRow(strings: WingspanStrings) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -292,6 +282,7 @@ private fun WingpanMatTitleRow(
             fontSize = 8.5.sp,
             fontWeight = FontWeight.Black,
             letterSpacing = 1.3.sp,
+            maxLines = 1,
         )
         Box(
             modifier = Modifier
@@ -300,10 +291,12 @@ private fun WingpanMatTitleRow(
                 .background(WingspanTokens.Gold.copy(alpha = 0.4f))
         )
         Text(
-            text = strings.t("Slots fill left to right", "جایگاه‌ها از چپ پر می‌شوند"),
+            text = strings.slotsFillNote,
             color = WingspanTokens.cardInkMuted(),
             fontSize = 8.5.sp,
             fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -314,93 +307,74 @@ private fun WingspanHabitatRow(
     player: WingspanPlayer,
     state: WingspanMatchState,
     strings: WingspanStrings,
-    actionsEnabled: Boolean,
-    onAction: () -> Unit,
+    onPlacedBirdClick: ((String) -> Unit)? = null,
 ) {
     val row = player.row(habitat)
     val rowCount = row.size
     val strength = WingspanRules.actionStrength(rowCount)
     val extra = WingspanRules.optionalExtraAvailable(rowCount)
     val habitatBase = WingspanTokens.habitatColor(habitat)
-    val habitatLight = WingspanTokens.habitatLight(habitat)
+    val habitatText = WingspanTokens.habitatTextColor(habitat)
     val rowShape = RoundedCornerShape(14.dp)
-    Row(
+    val cardInk = WingspanTokens.cardInk()
+    val cardInkMuted = WingspanTokens.cardInkMuted()
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(rowShape)
             .background(habitatBase.copy(alpha = 0.075f))
             .border(0.9.dp, habitatBase.copy(alpha = 0.32f), rowShape)
-            .padding(horizontal = 6.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        // Action column
-        Column(
-            modifier = Modifier.width(72.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                WingspanHabitatBadge(habitat = habitat, size = 22.dp)
-                Text(
-                    text = strings.habitat(habitat),
-                    color = WingspanTokens.cardInk(),
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = "${strings.digits(strength)}× ${strings.habitatActionShort(habitat)}",
-                    color = habitatBase,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Black,
-                    maxLines = 1,
-                )
-                if (extra) {
+            WingspanHabitatBadge(habitat = habitat, size = 23.dp)
+            Text(
+                text = strings.habitat(habitat),
+                color = cardInk,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+            )
+            Text(
+                text = "${strings.digits(strength)}× ${strings.habitatActionShort(habitat)}",
+                color = habitatText,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Black,
+                maxLines = 1,
+            )
+            if (extra) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(WingspanTokens.Gold.copy(alpha = 0.18f))
+                        .border(0.8.dp, WingspanTokens.Gold.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                ) {
                     Text(
                         text = "+1",
-                        color = WingspanArtPalette.C_FFB08A2E,
+                        color = if (WingspanTokens.isDark) WingspanTokens.GoldBright else WingspanArtPalette.C_FFB08A2E,
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.Black,
                     )
                 }
             }
-            val actionShape = RoundedCornerShape(9.dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(actionShape)
-                    .background(
-                        if (actionsEnabled) {
-                            Brush.verticalGradient(listOf(habitatLight, habitatBase))
-                        } else {
-                            Brush.verticalGradient(listOf(habitatBase.copy(alpha = 0.35f), habitatBase.copy(alpha = 0.28f)))
-                        }
-                    )
-                    .border(
-                        0.8.dp,
-                        if (actionsEnabled) WingspanArtPalette.C_FFFFF4DA.copy(alpha = 0.75f) else habitatBase.copy(alpha = 0.3f),
-                        actionShape,
-                    )
-                    .clickable(enabled = actionsEnabled, onClick = onAction)
-                    .padding(horizontal = 5.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = strings.habitatActionShort(habitat),
-                    color = WingspanArtPalette.C_FFFFF9EC,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                )
-            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "${strings.digits(rowCount)}/${strings.digits(WingspanRules.MAX_BIRDS_PER_HABITAT)}",
+                color = cardInkMuted,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+            )
         }
 
         // 5 bird slots
         Row(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -411,9 +385,10 @@ private fun WingspanHabitatRow(
                         PlacedBirdSlot(
                             placed = pb,
                             strings = strings,
+                            onClick = onPlacedBirdClick?.let { click -> { click(pb.cardId) } },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .aspectRatio(0.74f),
+                                .aspectRatio(0.78f),
                         )
                     } else {
                         EmptyBirdSlot(
@@ -424,7 +399,7 @@ private fun WingspanHabitatRow(
                             isNext = slot == rowCount,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .aspectRatio(0.74f),
+                                .aspectRatio(0.78f),
                         )
                     }
                 }
@@ -442,44 +417,51 @@ private fun EmptyBirdSlot(
     isNext: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(9.dp)
+    val shape = RoundedCornerShape(10.dp)
     val habitatColor = WingspanTokens.habitatColor(habitat)
+    val cardInk = WingspanTokens.cardInk()
+    val cardInkMuted = WingspanTokens.cardInkMuted()
     Box(
         modifier = modifier
             .clip(shape)
             .background(
-                if (isNext) habitatColor.copy(alpha = 0.12f) else WingspanArtPalette.C_0F5C4B3A
+                if (isNext) habitatColor.copy(alpha = 0.14f) else WingspanArtPalette.C_0F5C4B3A
             )
             .border(
-                width = if (isNext) 1.2.dp else 0.8.dp,
-                color = if (isNext) habitatColor.copy(alpha = 0.6f) else WingspanTokens.cardInkMuted().copy(alpha = 0.28f),
+                width = if (isNext) 1.3.dp else 0.8.dp,
+                color = if (isNext) habitatColor.copy(alpha = 0.7f) else cardInkMuted.copy(alpha = 0.28f),
                 shape = shape,
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
             if (eggCost > 0) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(1.dp)) {
-                    WingspanEggToken(size = 12.dp)
+                    WingspanEggToken(size = 13.dp)
                     Text(
                         text = strings.digits(eggCost),
-                        color = WingspanTokens.cardInkMuted(),
-                        fontSize = 8.5.sp,
+                        color = cardInk,
+                        fontSize = 9.sp,
                         fontWeight = FontWeight.Bold,
                     )
                 }
             } else {
                 Text(
-                    text = "0",
-                    color = WingspanTokens.cardInkMuted().copy(alpha = 0.75f),
-                    fontSize = 8.5.sp,
+                    text = strings.freeSlot,
+                    color = WingspanTokens.habitatTextColor(habitat),
+                    fontSize = 8.sp,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
                 )
             }
             Text(
-                text = strings.t("slot", "جایگاه") + " ${strings.digits(columnIndex + 1)}",
-                color = WingspanTokens.cardInkMuted().copy(alpha = 0.65f),
-                fontSize = 7.sp,
+                text = "${strings.t("slot", "جایگاه")} ${strings.digits(columnIndex + 1)}",
+                color = cardInkMuted.copy(alpha = 0.85f),
+                fontSize = 7.5.sp,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
             )
         }
@@ -491,15 +473,17 @@ private fun PlacedBirdSlot(
     placed: PlacedBird,
     strings: WingspanStrings,
     modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
 ) {
     val card = WingspanCatalog.birdsById[placed.cardId] ?: return
-    val shape = RoundedCornerShape(9.dp)
+    val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = modifier
             .shadow(3.dp, shape)
             .clip(shape)
             .background(WingspanTokens.cardBackground())
-            .border(1.dp, WingspanTokens.Gold.copy(alpha = 0.75f), shape),
+            .border(1.dp, WingspanTokens.Gold.copy(alpha = 0.75f), shape)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
     ) {
         AsyncDrawableImage(
             resId = wingspanBirdArtRes(card),
@@ -514,7 +498,7 @@ private fun PlacedBirdSlot(
                 .background(
                     Brush.verticalGradient(
                         0.0f to WingspanArtPalette.C_14000000,
-                        0.62f to Color.Transparent,
+                        0.55f to Color.Transparent,
                         1.0f to WingspanArtPalette.C_D9101B17,
                     )
                 )
@@ -569,7 +553,8 @@ private fun PlacedBirdSlot(
             Text(
                 text = card.nameEn,
                 color = WingspanArtPalette.C_FFFFF8E8,
-                fontSize = 7.sp,
+                fontSize = 8.sp,
+                lineHeight = 9.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -577,7 +562,8 @@ private fun PlacedBirdSlot(
             Text(
                 text = "${strings.digits(card.points)} VP · ${strings.digits(placed.eggs)}/${strings.digits(card.eggLimit)}",
                 color = WingspanArtPalette.C_FFEBDDC3,
-                fontSize = 6.5.sp,
+                fontSize = 7.sp,
+                lineHeight = 8.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
             )
@@ -585,7 +571,7 @@ private fun PlacedBirdSlot(
     }
 }
 
-/** Compact table strip for rival players (name, score, birds, eggs, hand, hidden bonus). */
+/** Compact table card for rival players (name, score, live board counters, hidden bonus). */
 @Composable
 fun WingspanRivalStrip(
     player: WingspanPlayer,
@@ -597,61 +583,67 @@ fun WingspanRivalStrip(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(14.dp)
-    Row(
+    val isDark = WingspanTokens.isDark
+    val accentGold = WingspanTokens.accentGold()
+    val ink = WingspanTokens.uiTextPrimary
+    val muted = WingspanTokens.uiTextMuted
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (isCurrent) WingspanTokens.GoldPale.copy(alpha = 0.32f) else WingspanTokens.uiSurface.copy(alpha = 0.72f))
+            .background(
+                when {
+                    isCurrent && isDark -> WingspanTokens.GoldBright.copy(alpha = 0.15f)
+                    isCurrent -> WingspanTokens.GoldPale.copy(alpha = 0.32f)
+                    else -> WingspanTokens.uiSurface.copy(alpha = 0.82f)
+                }
+            )
             .border(
-                width = if (isCurrent) 1.4.dp else 0.8.dp,
+                width = if (isCurrent) 1.4.dp else 0.9.dp,
                 color = if (isCurrent) WingspanTokens.GoldBright else WingspanTokens.uiBorder,
                 shape = shape,
             )
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(horizontal = 7.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(26.dp)
-                .clip(CircleShape)
-                .background(Color(player.colorHex))
-                .border(1.dp, WingspanTokens.GoldBright.copy(alpha = 0.8f), CircleShape),
-            contentAlignment = Alignment.Center,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(
-                text = player.name.take(1).uppercase(),
-                color = WingspanArtPalette.C_FFFFF7E8,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Black,
+            PixelAvatarMedallion(
+                avatarId = player.avatarId,
+                ringColor = Color(player.colorHex),
+                size = 26.dp,
+                isActive = isCurrent,
+                isBot = player.isBot,
             )
-        }
-        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = player.name,
-                color = WingspanTokens.uiTextPrimary,
+                color = ink,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
             Text(
-                text = if (isThinking) strings.t("thinking…", "در حال فکر…")
-                else "${strings.birdsCountText(player.totalBirds())} · ${strings.eggCount(player.totalEggs())} · ${strings.cardsCountText(player.hand.size)} · ${strings.foodLabel} ${strings.digits(player.totalFood())}",
-                color = if (isThinking) WingspanTokens.Gold else WingspanTokens.uiTextMuted,
-                fontSize = 8.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                text = strings.digits(score?.total ?: 0),
+                color = accentGold,
+                fontFamily = WingspanTokens.displayFont(),
+                fontWeight = FontWeight.Black,
+                fontSize = 17.sp,
             )
         }
         Text(
-            text = strings.digits(score?.total ?: 0),
-            color = WingspanTokens.accentGold(),
-            fontFamily = WingspanTokens.displayFont(),
-            fontWeight = FontWeight.Black,
-            fontSize = 17.sp,
+            text = if (isThinking) strings.t("thinking…", "در حال فکر…")
+            else "${strings.birdsCountText(player.totalBirds())} · ${strings.eggCount(player.totalEggs())} · ${strings.cardsCountText(player.hand.size)} · ${strings.foodLabel} ${strings.digits(player.totalFood())}",
+            color = if (isThinking) accentGold else muted,
+            fontSize = 7.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

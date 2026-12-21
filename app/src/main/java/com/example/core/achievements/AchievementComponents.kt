@@ -172,6 +172,11 @@ fun achievementIcon(id: AchievementId): ImageVector = when (id) {
     AchievementId.CATAN_LARGEST_ARMY -> Icons.Default.MilitaryTech
     AchievementId.CATAN_METROPOLIS_BUILDER -> Icons.Default.Domain
     AchievementId.CATAN_HARBOR_MERCHANT -> Icons.Default.Handshake
+    AchievementId.WINGSPAN_FIRST_EXPEDITION -> Icons.Default.Flag
+    AchievementId.WINGSPAN_GRAND_AVIARY -> Icons.Default.AutoAwesome
+    AchievementId.WINGSPAN_ALL_EXPANSIONS -> Icons.Default.Public
+    AchievementId.WINGSPAN_FULL_TABLE -> Icons.Default.WorkspacePremium
+    AchievementId.WINGSPAN_MASTER_NATURALIST -> Icons.Default.EmojiEvents
 }
 
 fun achievementTierAccent(tier: AchievementTier): Color = when (tier) {

@@ -7,7 +7,7 @@
       "properties": {
         "gameId": {
           "type": "string",
-          "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis", "monopoly_classic", "catan_classic"],
+          "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis", "monopoly_classic", "catan_classic", "wingspan"],
           "description": "Registered GuildHall GameCatalog identifier for the game played in this room."
         },
         "roomCode": {
@@ -163,7 +163,7 @@
       "properties": {
         "roomId": { "type": "string" },
         "seatUid": { "type": "string" },
-        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis", "monopoly_classic", "catan_classic"] },
+        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis", "monopoly_classic", "catan_classic", "wingspan"] },
         "revision": { "type": "integer" },
         "payload": { "type": "object" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -175,7 +175,7 @@
       "description": "Completed GuildHall match summary archived in a user's personal career ledger.",
       "type": "object",
       "properties": {
-        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis", "monopoly_classic", "catan_classic"] },
+        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis", "monopoly_classic", "catan_classic", "wingspan"] },
         "mode": { "type": "string", "enum": ["PASS_AND_PLAY", "NEARBY_LOCAL", "ONLINE"] },
         "playerName": { "type": "string" },
         "winnerName": { "type": "string" },
@@ -289,7 +289,7 @@
         "recipientUid": { "type": "string" },
         "participantUids": { "type": "array" },
         "roomCode": { "type": "string" },
-        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis", "monopoly_classic", "catan_classic"] },
+        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis", "monopoly_classic", "catan_classic", "wingspan"] },
         "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "DECLINED"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -375,7 +375,7 @@
       "properties": {
         "userId": { "type": "string" },
         "roomId": { "type": "string" },
-        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis", "monopoly_classic", "catan_classic"] },
+        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis", "monopoly_classic", "catan_classic", "wingspan"] },
         "won": { "type": "boolean" },
         "pointsAwarded": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" }

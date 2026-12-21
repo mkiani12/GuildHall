@@ -17,6 +17,8 @@ import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskPhase
 import com.example.games.shelem.model.ShelemMatchState
 import com.example.games.shelem.model.ShelemPhase
+import com.example.games.wingspan.model.WingspanMatchState
+import com.example.games.wingspan.model.WingspanRules
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import java.io.File
@@ -176,6 +178,7 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
         GameCatalog.HAFT_KHABIS_ID -> File(storageDir, "haft_khabis_local.json")
         GameCatalog.MONOPOLY_ID -> File(storageDir, "monopoly_local.json")
         GameCatalog.CATAN_ID -> File(storageDir, "catan_local.json")
+        GameCatalog.WINGSPAN_ID -> File(storageDir, "wingspan_local.json")
         else -> null
     }
 
@@ -225,6 +228,7 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
             GameCatalog.HAFT_KHABIS_ID,
             GameCatalog.MONOPOLY_ID,
             GameCatalog.CATAN_ID,
+            GameCatalog.WINGSPAN_ID,
             GameCatalog.CHINATOWN_ID,
         )
 
@@ -442,6 +446,25 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
                 playerCount = state.players.size,
                 progressEn = "Turn ${state.turnNumber} · $phaseEn · Lead $topVp/${state.rules.targetVictoryPoints} VP",
                 progressFa = "نوبت ${toPersianDigits(state.turnNumber)} · $phaseFa · صدر ${toPersianDigits(topVp)}/${toPersianDigits(state.rules.targetVictoryPoints)}",
+                savedAtEpochMs = savedAtEpochMs,
+            )
+        }
+
+        fun buildWingspanSummary(
+            state: WingspanMatchState,
+            viewingPlayerId: String?,
+            savedAtEpochMs: Long = System.currentTimeMillis(),
+        ): SavedLocalMatchSummary {
+            val leadingBirds = state.players.maxOfOrNull { it.totalBirds() } ?: 0
+            return SavedLocalMatchSummary(
+                gameId = GameCatalog.WINGSPAN_ID,
+                sessionId = state.matchId,
+                playMode = "PASS_AND_PLAY",
+                viewingPlayerId = viewingPlayerId,
+                playerNames = state.players.map { it.name },
+                playerCount = state.players.size,
+                progressEn = "Round ${state.round}/${WingspanRules.ROUNDS} · $leadingBirds birds · ${state.actionCounter} actions",
+                progressFa = "دور ${toPersianDigits(state.round)} از ${toPersianDigits(WingspanRules.ROUNDS)} · ${toPersianDigits(leadingBirds)} پرنده",
                 savedAtEpochMs = savedAtEpochMs,
             )
         }

@@ -41,7 +41,8 @@ enum class LeaderboardGameFilter(
     HEARTS("gamePoints.${GameCatalog.HEARTS_ID}", GameCatalog.HEARTS_ID, "Hearts", "دل"),
     HAFT_KHABIS("gamePoints.${GameCatalog.HAFT_KHABIS_ID}", GameCatalog.HAFT_KHABIS_ID, "Haft Khabis", "هفت خبیث"),
     MONOPOLY("gamePoints.${GameCatalog.MONOPOLY_ID}", GameCatalog.MONOPOLY_ID, "Monopoly", "مونوپولی"),
-    CATAN("gamePoints.${GameCatalog.CATAN_ID}", GameCatalog.CATAN_ID, "Catan", "کاتان");
+    CATAN("gamePoints.${GameCatalog.CATAN_ID}", GameCatalog.CATAN_ID, "Catan", "کاتان"),
+    WINGSPAN("gamePoints.${GameCatalog.WINGSPAN_ID}", GameCatalog.WINGSPAN_ID, "Wingspan", "وینگ‌اسپن");
 
     fun label(isPersian: Boolean): String = if (isPersian) labelFa else labelEn
 }
@@ -453,6 +454,7 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
             GameCatalog.HAFT_KHABIS_ID,
             GameCatalog.MONOPOLY_ID,
             GameCatalog.CATAN_ID,
+            GameCatalog.WINGSPAN_ID,
         )
 
         fun calculateOnlineRatingPoints(

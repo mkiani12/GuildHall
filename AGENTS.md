@@ -6,8 +6,8 @@ This document is the **single source of truth** for all AI coding agents (Antigr
 
 ## 1. Repository Architecture & Strict Module Boundaries
 
-GuildHall is a Kotlin + Jetpack Compose (Material 3) Android tabletop platform hosting 10 games:
-`catan`, `chinatown`, `deadofwinter`, `haftkhabis`, `hearts`, `hokm`, `mars`, `monopoly`, `risk`, `shelem`.
+GuildHall is a Kotlin + Jetpack Compose (Material 3) Android tabletop platform hosting 11 games:
+`catan`, `chinatown`, `deadofwinter`, `haftkhabis`, `hearts`, `hokm`, `mars`, `monopoly`, `risk`, `shelem`, `wingspan`.
 
 ```text
 app/src/main/java/com/example/

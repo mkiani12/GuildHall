@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.theme.GuildHallTheme
@@ -93,8 +95,11 @@ class WingspanScreenshotTest {
         }
         composeTestRule.waitForIdle()
         capture("wingspan_setup_light")
-        composeTestRule.onNodeWithTag("wingspan_start_btn").performScrollTo()
+        composeTestRule.onNodeWithTag("wingspan_lobby_settings_summary").performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("guild_match_settings_done_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("wingspan_start_btn").assertIsDisplayed()
         capture("wingspan_setup_light_bottom")
     }
 

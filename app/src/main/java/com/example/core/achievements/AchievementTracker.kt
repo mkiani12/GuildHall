@@ -70,6 +70,11 @@ enum class AchievementId {
     CATAN_LARGEST_ARMY,
     CATAN_METROPOLIS_BUILDER,
     CATAN_HARBOR_MERCHANT,
+    WINGSPAN_FIRST_EXPEDITION,
+    WINGSPAN_GRAND_AVIARY,
+    WINGSPAN_ALL_EXPANSIONS,
+    WINGSPAN_FULL_TABLE,
+    WINGSPAN_MASTER_NATURALIST,
 }
 
 data class AchievementSpec(
@@ -597,6 +602,51 @@ object AchievementCatalog {
             descEn = "Complete 4 or more player or maritime harbor trades in a single match.",
             descFa = "در یک مسابقه حداقل ۴ معامله بازیکنی یا بندری انجام دهید.",
             gameId = GameCatalog.CATAN_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.WINGSPAN_FIRST_EXPEDITION,
+            tier = AchievementTier.BRONZE,
+            titleEn = "First Flight",
+            titleFa = "نخستین پرواز",
+            descEn = "Complete your first Wingspan expedition through all four rounds.",
+            descFa = "نخستین سفر وینگ‌اسپن خود را در هر چهار دور به پایان برسانید.",
+            gameId = GameCatalog.WINGSPAN_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.WINGSPAN_GRAND_AVIARY,
+            tier = AchievementTier.GOLD,
+            titleEn = "Grand Aviary",
+            titleFa = "پرنده‌ستان باشکوه",
+            descEn = "Win a Wingspan expedition with 80 or more victory points.",
+            descFa = "یک سفر وینگ‌اسپن را با ۸۰ امتیاز یا بیشتر ببرید.",
+            gameId = GameCatalog.WINGSPAN_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.WINGSPAN_ALL_EXPANSIONS,
+            tier = AchievementTier.SILVER,
+            titleEn = "Four Horizons",
+            titleFa = "چهار افق",
+            descEn = "Finish a Wingspan match with all four expansions enabled.",
+            descFa = "یک مسابقه وینگ‌اسپن را با هر چهار بسته الحاقی فعال به پایان برسانید.",
+            gameId = GameCatalog.WINGSPAN_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.WINGSPAN_FULL_TABLE,
+            tier = AchievementTier.SILVER,
+            titleEn = "Full Flock",
+            titleFa = "گله کامل",
+            descEn = "Finish a five-player Wingspan expedition.",
+            descFa = "یک سفر پنج‌نفره وینگ‌اسپن را به پایان برسانید.",
+            gameId = GameCatalog.WINGSPAN_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.WINGSPAN_MASTER_NATURALIST,
+            tier = AchievementTier.IMPERIAL,
+            titleEn = "Master Naturalist",
+            titleFa = "پرنده‌نگر استاد",
+            descEn = "Score 100 or more victory points in a single Wingspan expedition.",
+            descFa = "در یک سفر وینگ‌اسپن ۱۰۰ امتیاز یا بیشتر کسب کنید.",
+            gameId = GameCatalog.WINGSPAN_ID,
         ),
     )
 
@@ -1222,6 +1272,61 @@ object AchievementEvaluator {
         val matchMilestones = mutableListOf<UnlockedBadgeAward>()
 
         for (spec in AchievementCatalog.byGame(GameCatalog.CATAN_ID)) {
+            if (spec.id !in earned) continue
+            val isFirst = spec.id.name !in existingState.unlockedIds
+            val award = UnlockedBadgeAward(
+                spec = spec,
+                earnedByPlayerName = playerName,
+                earnedByAvatarId = avatarId,
+                isFirstTimeUnlock = isFirst,
+            )
+            matchMilestones.add(award)
+            if (isFirst) {
+                newlyUnlocked.add(award)
+                updatedUnlockedIds.add(spec.id.name)
+                updatedTimestamps[spec.id.name] = nowEpochMs
+            }
+        }
+
+        val updatedState = existingState.copy(
+            unlockedIds = updatedUnlockedIds,
+            unlockedAtEpochMs = updatedTimestamps,
+            matchesCompleted = existingState.matchesCompleted + 1,
+            totalWins = existingState.totalWins + if (won) 1 else 0,
+        )
+        return MatchAchievementResult(
+            newlyUnlocked = newlyUnlocked,
+            matchMilestones = matchMilestones,
+            updatedState = updatedState,
+        )
+    }
+
+    /**
+     * Evaluates end-of-match Wingspan achievements for the local naturalist summary.
+     */
+    fun evaluateWingspanMatchEnd(
+        playerName: String,
+        avatarId: Int,
+        won: Boolean,
+        totalVp: Int,
+        playerCount: Int,
+        allExpansions: Boolean,
+        existingState: LocalAchievementState,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): MatchAchievementResult {
+        val earned = linkedSetOf<AchievementId>()
+        earned.add(AchievementId.WINGSPAN_FIRST_EXPEDITION)
+        if (won && totalVp >= 80) earned.add(AchievementId.WINGSPAN_GRAND_AVIARY)
+        if (allExpansions) earned.add(AchievementId.WINGSPAN_ALL_EXPANSIONS)
+        if (playerCount >= 5) earned.add(AchievementId.WINGSPAN_FULL_TABLE)
+        if (totalVp >= 100) earned.add(AchievementId.WINGSPAN_MASTER_NATURALIST)
+
+        val updatedUnlockedIds = existingState.unlockedIds.toMutableSet()
+        val updatedTimestamps = existingState.unlockedAtEpochMs.toMutableMap()
+        val newlyUnlocked = mutableListOf<UnlockedBadgeAward>()
+        val matchMilestones = mutableListOf<UnlockedBadgeAward>()
+
+        for (spec in AchievementCatalog.byGame(GameCatalog.WINGSPAN_ID)) {
             if (spec.id !in earned) continue
             val isFirst = spec.id.name !in existingState.unlockedIds
             val award = UnlockedBadgeAward(

@@ -87,11 +87,14 @@ class WingspanStrings(val isPersian: Boolean) {
         val amount = digits(power.amount)
         val foodName = power.foodType?.let { foodShort(it) } ?: t("wild food", "غذای دلخواه")
         return when (power.effect) {
-            PowerEffect.GAIN_FOOD -> t("gain $amount $foodName", "گرفتن $amount $foodName")
-            PowerEffect.LAY_EGG -> t("lay $amount egg", "گذاشتن $amount تخم")
-            PowerEffect.DRAW_CARD -> t("draw $amount card", "کشیدن $amount کارت")
+            PowerEffect.GAIN_FOOD -> t(
+                "gain $amount $foodName",
+                "گرفتن $amount $foodName"
+            )
+            PowerEffect.LAY_EGG -> if (power.amount == 1) t("lay 1 egg", "گذاشتن ۱ تخم") else t("lay $amount eggs", "گذاشتن $amount تخم")
+            PowerEffect.DRAW_CARD -> if (power.amount == 1) t("draw 1 card", "کشیدن ۱ کارت") else t("draw $amount cards", "کشیدن $amount کارت")
             PowerEffect.CACHE_FOOD -> t("cache $amount food (+$amount VP)", "ذخیره $amount غذا (+$amount امتیاز)")
-            PowerEffect.TUCK_CARD -> t("tuck $amount card (+$amount VP)", "جاسازی $amount کارت (+$amount امتیاز)")
+            PowerEffect.TUCK_CARD -> if (power.amount == 1) t("tuck 1 card (+1 VP)", "جاسازی ۱ کارت (+۱ امتیاز)") else t("tuck $amount cards (+$amount VP)", "جاسازی $amount کارت (+$amount امتیاز)")
             PowerEffect.SCORE_VP -> t("+$amount VP", "+$amount امتیاز")
         }
     }
@@ -150,6 +153,36 @@ class WingspanStrings(val isPersian: Boolean) {
     val rules: String get() = t("Rules", "قوانین")
     val howToPlay: String get() = t("How to Play", "آموزش")
     val startExpedition: String get() = t("Begin Expedition", "آغاز سفر")
+    val passAndPlaySubtitle: String get() = t("Pass & Play", "نوبتی روی دستگاه")
+    val nearbySubtitle: String get() = t("Nearby P2P", "شبکه محلی")
+    val hostTableLabel: String get() = t("Host Table", "میزبان شوید")
+    val scanTablesLabel: String get() = t("Scan Tables", "جستجوی میز")
+    val stopNearbyLabel: String get() = t("Stop", "توقف")
+    val discoveredTablesLabel: String get() = t("Discovered Tables", "میزهای یافت‌شده")
+    val connectedNaturalistsLabel: String get() = t("Connected Naturalists", "پرنده‌نگران متصل")
+    val hostLabel: String get() = t("Host", "میزبان")
+    val joinLabel: String get() = t("Join", "اتصال")
+    val nearbyVoiceChatLabel: String get() = t("Nearby Voice Chat", "گفتگوی صوتی محلی")
+    val scanPromptLabel: String get() = t("Tap Scan Tables to find nearby Wingspan tables.", "برای یافتن میزهای وینگ‌اسپن روی «جستجوی میز» بزنید.")
+    val nearbyBotsHintLabel: String get() = t("Open seats are filled with Smart Bots when you launch.", "صندلی‌های خالی هنگام شروع با ربات هوشمند پر می‌شوند.")
+    val tableSeatsTitle: String get() = t("Table & Seats", "میز و صندلی‌ها")
+    val expeditionSettingsTitle: String get() = t("Expedition Settings", "تنظیمات سفر")
+    val expeditionSettingsSubtitle: String get() = t("Expansions & Bots", "بسته‌ها و ربات‌ها")
+    val customizeLabel: String get() = t("Customize", "سفارشی‌سازی")
+    val botsTitle: String get() = t("Smart Bot Difficulty", "سطح ربات هوشمند")
+    val noBotSeats: String get() = t("All seats are human — switch a seat to Smart Bot in the lobby to choose difficulty.", "همه صندلی‌ها انسانی هستند — برای انتخاب سطح، صندلی را در لابی به ربات هوشمند تغییر دهید.")
+    val botLevelOne: String get() = t("Smart I", "هوشمند ۱")
+    val botLevelTwo: String get() = t("Smart II", "هوشمند ۲")
+    val decreasePlayers: String get() = t("Remove player", "کم کردن بازیکن")
+    val increasePlayers: String get() = t("Add player", "افزودن بازیکن")
+    val removeEgg: String get() = t("Remove an egg", "کم کردن یک تخم")
+    val addEgg: String get() = t("Add an egg", "افزودن یک تخم")
+    val closeLabel: String get() = t("Close", "بستن")
+    val roundTrackerLabel: String get() = t("Rounds", "دورها")
+    val slotsFillNote: String get() = t("Slots fill in order", "جایگاه‌ها به‌ترتیب پر می‌شوند")
+    val freeSlot: String get() = t("Free", "رایگان")
+    val handHidden: String get() = t("Hand hidden", "دست پنهان")
+    val handHiddenNote: String get() = t("Bird cards stay face down during another player's turn.", "کارت‌های پرنده در نوبت بازیکن دیگر پشت‌رو می‌مانند.")
     val expansionsTitle: String get() = t("Expansions", "بسته‌های الحاقی")
     val expansionsSubtitle: String get() = t("Base game included. Switch on any combination of expansions.", "بازی پایه همراه است. هر ترکیبی از بسته‌ها را روشن کنید.")
     val baseOnly: String get() = t("Base only", "فقط پایه")
@@ -209,9 +242,113 @@ class WingspanStrings(val isPersian: Boolean) {
     val foodLabel: String get() = t("Food", "غذا")
     val viewAll: String get() = t("View all", "مشاهده همه")
     fun roundsLeftText(round: Int): String = t("Round $round of 4", "دور ${digits(round)} از ۴")
-    fun turnsLeftText(n: Int): String = t("$n turns left", "${digits(n)} نوبت باقی‌مانده")
+    fun turnsLeftText(n: Int): String =
+        if (n == 1) t("1 turn left", "۱ نوبت باقی‌مانده") else t("$n turns left", "${digits(n)} نوبت باقی‌مانده")
     fun playerTurnText(name: String): String = t("$name's turn", "نوبت $name")
-    fun birdsCountText(n: Int): String = t("$n birds", "${digits(n)} پرنده")
-    fun cardsCountText(n: Int): String = t("$n cards", "${digits(n)} کارت")
-    fun diceCountText(n: Int): String = t("$n dice", "${digits(n)} تاس")
+    fun birdsCountText(n: Int): String =
+        if (n == 1) t("1 bird", "۱ پرنده") else t("$n birds", "${digits(n)} پرنده")
+    fun cardsCountText(n: Int): String =
+        if (n == 1) t("1 card", "۱ کارت") else t("$n cards", "${digits(n)} کارت")
+    fun diceCountText(n: Int): String =
+        if (n == 1) t("1 die", "۱ تاس") else t("$n dice", "${digits(n)} تاس")
+    fun vpShort(n: Int): String =
+        if (isPersian) "${digits(n)} امتیاز" else "$n VP"
+
+    fun expansionSummary(count: Int): String = when {
+        count <= 0 -> t("Base game", "بازی پایه")
+        count >= 4 -> t("4 of 4 expansions", "۴ از ۴ بسته الحاقی")
+        else -> t("$count of 4 expansions", "${digits(count)} از ۴ بسته الحاقی")
+    }
+
+    fun botSummary(levels: Set<Int>): String = when {
+        levels.isEmpty() -> ""
+        levels == setOf(1) -> t("Smart Bots · I", "ربات‌ها · هوشمند ۱")
+        levels == setOf(2) -> t("Smart Bots · II", "ربات‌ها · هوشمند ۲")
+        else -> t("Smart Bots · I/II", "ربات‌ها · هوشمند ۱ و ۲")
+    }
+
+    fun seatsSummary(count: Int): String =
+        if (isPersian) "${digits(count)} پرنده‌نگر" else "$count Naturalists"
+
+    fun seatsBadge(count: Int): String =
+        if (isPersian) "${digits(count)} نفره" else "${count}P"
+
+    fun seatNameLabel(index: Int): String =
+        if (index == 0) t("Name", "نام") else t("Seat ${index + 1}", "صندلی ${digits(index + 1)}")
+
+    fun seatBotRowTitle(index: Int, name: String): String =
+        "${t("Seat", "صندلی")} ${digits(index + 1)} · $name"
+
+    fun habitatGuideBody(habitat: Habitat): String = when (habitat) {
+        Habitat.FOREST -> t("Take food dice from the birdfeeder.", "تاس‌های غذا را از دان‌خوری بردارید.")
+        Habitat.GRASSLAND -> t("Place eggs on your birds (1 VP each).", "روی پرندگان خود تخم بگذارید (هر تخم ۱ امتیاز).")
+        Habitat.WETLAND -> t("Draw from the tray or the deck.", "از سینی یا دسته کارت بکشید.")
+    }
+
+    fun gainFoodSubtitle(rowCount: Int, strength: Int, extraAllowed: Boolean, canDiscard: Boolean): String {
+        val n = digits(rowCount)
+        val s = digits(strength)
+        val dieWordEn = if (strength == 1) "die" else "dice"
+        val ordinal = if (strength + 1 == 3) t("3rd", "سوم") else t("4th", "چهارم")
+        return if (extraAllowed && canDiscard) {
+            t(
+                "$n forest birds → take $s food $dieWordEn, or discard a card for a $ordinal.",
+                "$n پرنده در جنگل ← برداشتن $s تاس غذا، یا دور انداختن یک کارت برای تاس $ordinal."
+            )
+        } else {
+            t(
+                "$n forest birds → take $s food $dieWordEn from the birdfeeder.",
+                "$n پرنده در جنگل ← برداشتن $s تاس غذا از دان‌خوری."
+            )
+        }
+    }
+
+    fun takeDiceLabel(total: Int): String =
+        if (total == 1) t("Take 1 die", "برداشتن ۱ تاس") else t("Take $total dice", "برداشتن ${digits(total)} تاس")
+
+    fun diceChosenText(selected: Int, total: Int): String = t(
+        "$selected of $total dice chosen · ${total - selected} will be auto-picked.",
+        "${digits(selected)} از ${digits(total)} تاس انتخاب شد · ${digits(total - selected)} تاس به‌صورت خودکار انتخاب می‌شود."
+    )
+
+    fun discardCandidateText(cardName: String, points: Int): String = t(
+        "Discards $cardName ($points VP).",
+        "کارت $cardName (${digits(points)} امتیاز) دور انداخته می‌شود."
+    )
+
+    fun layEggsSubtitle(rowCount: Int, total: Int): String = t(
+        "$rowCount grassland birds → lay $total egg${if (total == 1) "" else "s"}.",
+        "${digits(rowCount)} پرنده در چمنزار ← گذاشتن ${digits(total)} تخم."
+    )
+
+    fun layEggsConfirm(allocated: Int): String =
+        "${confirm} · ${t("lay $allocated", "گذاشتن ${digits(allocated)}")}"
+
+    fun eggsPlacedText(allocated: Int, total: Int): String =
+        t("$allocated of $total eggs placed", "${digits(allocated)} از ${digits(total)} تخم گذاشته شد")
+
+    fun birdEggsText(current: Int, limit: Int): String =
+        t("$current / $limit eggs", "${digits(current)} / ${digits(limit)} تخم")
+
+    fun drawCardsSubtitle(rowCount: Int, total: Int): String = t(
+        "$rowCount wetland birds → draw $total card${if (total == 1) "" else "s"}. Tap tray cards to take them; the rest come from the deck.",
+        "${digits(rowCount)} پرنده در تالاب ← کشیدن ${digits(total)} کارت. روی کارت‌های سینی بزنید؛ بقیه از دسته کشیده می‌شود."
+    )
+
+    fun drawCardsLabel(total: Int): String =
+        if (total == 1) t("Draw 1 card", "کشیدن ۱ کارت") else t("Draw $total cards", "کشیدن ${digits(total)} کارت")
+
+    fun trayDeckSplit(selected: Int, deck: Int): String =
+        t("$selected tray · $deck deck", "${digits(selected)} سینی · ${digits(deck)} دسته")
+
+    fun deckDrawNote(deckCount: Int): String = t(
+        "The next $deckCount card(s) are drawn blindly from the deck.",
+        "${digits(deckCount)} کارت بعدی به‌صورت تصادفی از دسته کشیده می‌شود."
+    )
+
+    fun roundGoalResultText(previousRound: Int, goalName: String): String =
+        t("Round $previousRound goal — $goalName", "هدف دور ${digits(previousRound)} — $goalName")
+
+    fun tieBreakerText(food: Int): String =
+        t("Tie-breaker · unused food: $food", "شکستن تساوی · غذای استفاده‌نشده: ${digits(food)}")
 }

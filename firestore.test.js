@@ -3129,6 +3129,158 @@ test("Catan Classic (catan_classic): online room lifecycle, CATAN_ACTION queue, 
   );
 });
 
+test("Wingspan (wingspan): online room lifecycle, WINGSPAN_ACTION queue, and match archive", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  const wingspanRoom = "WS1955";
+
+  // 1. Create Wingspan online room in PLAYING phase
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(wingspanRoom).set(
+      makeRoomPayload({
+        gameId: "wingspan",
+        roomCode: wingspanRoom,
+        phase: "PLAYING",
+      })
+    )
+  );
+
+  // 2. Bob joins the lobby, Alice starts the match
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(wingspanRoom).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(1700),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(wingspanRoom).update({
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "PLAYING",
+      revision: 1,
+      boardState: { engine: "WINGSPAN_V1", stateJson: "{\"revision\":1,\"players\":[]}" },
+      updatedAt: nowPast(1600),
+    })
+  );
+
+  // 3. Seated member Bob submits WINGSPAN_ACTION; unknown action and outsider are denied
+  await assertSucceeds(
+    bobDb
+      .collection("onlineRooms")
+      .doc(wingspanRoom)
+      .collection("actions")
+      .doc("wingspan_act_1")
+      .set({
+        roomId: wingspanRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "WINGSPAN_ACTION",
+        payload: { actionJson: "{\"type\":\"GAIN_FOOD\"}" },
+        processed: false,
+        createdAt: nowPast(1500),
+        updatedAt: nowPast(1500),
+      })
+  );
+
+  await assertFails(
+    bobDb
+      .collection("onlineRooms")
+      .doc(wingspanRoom)
+      .collection("actions")
+      .doc("wingspan_bad_act")
+      .set({
+        roomId: wingspanRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "WINGSPAN_GIVE_FREE_VP",
+        payload: {},
+        processed: false,
+        createdAt: nowPast(1450),
+        updatedAt: nowPast(1450),
+      })
+  );
+  await assertFails(carolDb.collection("onlineRooms").doc(wingspanRoom).get());
+
+  // 4. Heartbeat and reclaim actions are accepted; match finishes
+  await assertSucceeds(
+    bobDb
+      .collection("onlineRooms")
+      .doc(wingspanRoom)
+      .collection("actions")
+      .doc("wingspan_heartbeat_1")
+      .set({
+        roomId: wingspanRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "WINGSPAN_HEARTBEAT",
+        payload: { ts: 1700000000000 },
+        processed: false,
+        createdAt: nowPast(1300),
+        updatedAt: nowPast(1300),
+      })
+  );
+  await assertSucceeds(
+    bobDb
+      .collection("onlineRooms")
+      .doc(wingspanRoom)
+      .collection("actions")
+      .doc("wingspan_reclaim_1")
+      .set({
+        roomId: wingspanRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "WINGSPAN_RECLAIM_SEAT",
+        payload: { ts: 1700000000001 },
+        processed: false,
+        createdAt: nowPast(1250),
+        updatedAt: nowPast(1250),
+      })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(wingspanRoom).update({
+      status: "FINISHED",
+      year: 100,
+      phase: "GAME_OVER",
+      revision: 2,
+      winnerUids: [ALICE_UID],
+      finishedPlayerCount: 2,
+      boardState: { engine: "WINGSPAN_V1", stateJson: "{\"revision\":2,\"phase\":\"GAME_OVER\"}" },
+      updatedAt: nowPast(600),
+    })
+  );
+
+  // 5. Archiving a Wingspan match record succeeds
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("matchHistory")
+      .doc("wingspan_match_1")
+      .set({
+        gameId: "wingspan",
+        mode: "ONLINE",
+        playerName: "Alice",
+        winnerName: "Alice",
+        finalCash: 86,
+        rank: 1,
+        playerCount: 3,
+        completedBusinesses: 8,
+        createdAt: nowPast(400),
+      })
+  );
+});
+
 test("SEC-01: Forged friendship doc ID rejected and cannot bypass direct-call friend gate", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();

@@ -12,6 +12,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import com.example.core.multiplayer.nearby.NearbyConnectionUiState
+import com.example.core.multiplayer.nearby.NearbyRole
+import com.example.core.registry.GuildPlayMode
+import com.example.core.storage.SavedLocalMatchSummary
 import com.example.core.theme.GuildHallTheme
 import com.example.games.wingspan.debug.WingspanDebugScenarios
 import com.example.games.wingspan.engine.WingspanBotAi
@@ -29,11 +33,13 @@ import com.example.games.wingspan.ui.components.WingspanEndGameDialog
 import com.example.games.wingspan.ui.components.WingspanGainFoodDialog
 import com.example.games.wingspan.ui.components.WingspanLayEggsDialog
 import com.example.games.wingspan.ui.screens.WingspanMatchScreen
+import com.example.games.wingspan.ui.screens.WingspanNearbyLobbyScreen
 import com.example.games.wingspan.ui.screens.WingspanSetupScreen
 import com.example.games.wingspan.ui.screens.WingspanTutorialScreen
 import com.example.games.wingspan.viewmodel.WingspanSessionViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -66,6 +72,7 @@ class WingspanUiTest {
                     onUpdateSeatName = viewModel::updateSeatName,
                     onToggleSeatBot = viewModel::toggleSeatBot,
                     onCycleBotDifficulty = viewModel::cycleSeatBotDifficulty,
+                    onSetSeatBotLevel = viewModel::setSeatBotLevel,
                     onStartMatch = viewModel::startMatch,
                     onOpenTutorial = {},
                     onBack = {},
@@ -73,11 +80,17 @@ class WingspanUiTest {
             }
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("All expansions").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("wingspan_setup_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("wingspan_lobby_settings_summary").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("wingspan_match_settings_sheet").assertExists()
+        composeTestRule.onNodeWithTag("wingspan_expansion_all").performClick()
         composeTestRule.waitForIdle()
         assertEquals(4, viewModel.uiState.value.expansions.size)
-        composeTestRule.onNodeWithText("4 of 4 expansions", substring = true).performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("wingspan_start_btn").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("guild_match_settings_done_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("4 of 4 expansions").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("wingspan_start_btn").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         val state = viewModel.uiState.value.matchState
         assertNotNull(state)
@@ -85,6 +98,47 @@ class WingspanUiTest {
         assertEquals(WingspanExpansion.entries.toSet(), state.expansions)
         assertEquals(5, state.tray.size)
         assertNotNull(state.players[0].bonusCard)
+    }
+
+    @Test
+    fun setupLobbyPreservesSeatZeroNameAndDeduplicatesDuplicateNames() {
+        val viewModel = newViewModel()
+        viewModel.updateSeatName(0, "Ali")
+        viewModel.setPlayerCount(2)
+        assertEquals("Ali", viewModel.uiState.value.seats[0].name)
+        viewModel.updateSeatName(1, "ali")
+        viewModel.startMatch()
+        val state = viewModel.uiState.value.matchState
+        assertNotNull(state)
+        assertEquals(listOf("Ali 1", "ali 2"), state!!.players.map { it.name })
+    }
+
+    @Test
+    fun matchMenuOpensSharedSheetAndWiresLeaveConfirmation() {
+        val viewModel = newViewModel()
+        viewModel.setPlayerCount(1)
+        viewModel.startMatch()
+        composeTestRule.setContent {
+            val state by viewModel.uiState.collectAsState()
+            GuildHallTheme(darkTheme = false) {
+                WingspanMatchScreen(
+                    uiState = state,
+                    viewModel = viewModel,
+                    onBack = {},
+                    onExitToHub = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("guild_match_menu_btn").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("guild_in_game_menu_sheet").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("guild_menu_leave_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("leave_table_confirm_btn").assertExists()
+        composeTestRule.onNodeWithTag("leave_table_stay_btn").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, viewModel.uiState.value.matchState?.players?.size)
     }
 
     @Test
@@ -286,6 +340,196 @@ class WingspanUiTest {
     }
 
     @Test
+    fun nearbyLobbyUsesSharedKitAndOpensSettingsSheet() {
+        val viewModel = newViewModel()
+        var voiceEnabled = true
+        var hosted = false
+        composeTestRule.setContent {
+            val state by viewModel.uiState.collectAsState()
+            GuildHallTheme(darkTheme = false) {
+                WingspanNearbyLobbyScreen(
+                    uiState = state,
+                    nearbyState = NearbyConnectionUiState(role = NearbyRole.HOST),
+                    onBack = {},
+                    onHostTable = { hosted = true },
+                    onScanTables = {},
+                    onConnectTable = { _, _, _ -> },
+                    onStopNearby = {},
+                    onSetPlayerCount = {},
+                    onToggleExpansion = {},
+                    onSelectAllExpansions = {},
+                    onClearExpansions = {},
+                    onSetVoiceEnabled = { voiceEnabled = it },
+                    onStartNearbyMatch = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("wingspan_nearby_lobby").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("wingspan_nearby_scan_btn").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("wingspan_nearby_host_btn").performClick()
+        assertTrue(hosted)
+        composeTestRule.onNodeWithTag("wingspan_nearby_settings_summary").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("wingspan_nearby_settings_sheet").assertExists()
+        composeTestRule.onNodeWithTag("wingspan_nearby_voice_off").performClick()
+        assertTrue(!voiceEnabled)
+        composeTestRule.onNodeWithTag("guild_match_settings_done_btn").performClick()
+        composeTestRule.waitForIdle()
+    }
+
+    @Test
+    fun setupResumeBannerInvokesResumeAndDiscardCallbacks() {
+        val viewModel = newViewModel()
+        var resumed = false
+        var discarded = false
+        val summary = SavedLocalMatchSummary(
+            gameId = com.example.core.registry.GameCatalog.WINGSPAN_ID,
+            sessionId = "saved_1",
+            playMode = "PASS_AND_PLAY",
+            playerNames = listOf("Alice", "Aria"),
+            playerCount = 2,
+            progressEn = "Round 2/4 · 3 birds",
+            progressFa = "دور ۲ از ۴ · ۳ پرنده",
+        )
+        composeTestRule.setContent {
+            val state by viewModel.uiState.collectAsState()
+            GuildHallTheme(darkTheme = false) {
+                WingspanSetupScreen(
+                    uiState = state.copy(savedLocalMatch = summary),
+                    onToggleExpansion = {},
+                    onSelectAllExpansions = {},
+                    onClearExpansions = {},
+                    onSetPlayerCount = {},
+                    onUpdateSeatName = { _, _ -> },
+                    onToggleSeatBot = {},
+                    onCycleBotDifficulty = {},
+                    onStartMatch = {},
+                    onOpenTutorial = {},
+                    onBack = {},
+                    onResumeSavedMatch = { resumed = true },
+                    onDiscardSavedMatch = { discarded = true },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("wingspan_resume_saved_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("wingspan_resume_saved_btn").performClick()
+        assertTrue(resumed)
+        composeTestRule.onNodeWithTag("wingspan_discard_saved_btn").performClick()
+        assertTrue(discarded)
+    }
+
+    @Test
+    fun onlineOpponentTurnHidesHandAndShowsWaitingBadge() {
+        val viewModel = newViewModel()
+        val base = WingspanEngine.createMatch(
+            matchId = "online_wait",
+            seed = 321L,
+            expansions = emptySet(),
+            seats = listOf(
+                SeatConfig("alice", "Alice", 0, 0xFF2F7D5BL, isBot = false),
+                SeatConfig("bob", "Bob", 1, 0xFFC17A3AL, isBot = false),
+            ),
+        )
+        val bobTurn = base.copy(currentPlayerIndex = 1)
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                WingspanMatchScreen(
+                    uiState = com.example.games.wingspan.viewmodel.WingspanUiState(
+                        playMode = GuildPlayMode.ONLINE,
+                        localPlayerId = "alice",
+                        matchState = bobTurn,
+                    ),
+                    viewModel = viewModel,
+                    onBack = {},
+                    onExitToHub = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("wingspan_hand_hidden").assertExists()
+        composeTestRule.onNodeWithText("WAITING").assertExists()
+        composeTestRule.onNodeWithText("YOUR TURN").assertDoesNotExist()
+    }
+
+    @Test
+    fun onlineLocalTurnRevealsHandAndYourTurnBadge() {
+        val viewModel = newViewModel()
+        val base = WingspanEngine.createMatch(
+            matchId = "online_turn",
+            seed = 322L,
+            expansions = emptySet(),
+            seats = listOf(
+                SeatConfig("alice", "Alice", 0, 0xFF2F7D5BL, isBot = false),
+                SeatConfig("bob", "Bob", 1, 0xFFC17A3AL, isBot = false),
+            ),
+        )
+        val bobTurn = base.copy(currentPlayerIndex = 1)
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                WingspanMatchScreen(
+                    uiState = com.example.games.wingspan.viewmodel.WingspanUiState(
+                        playMode = GuildPlayMode.ONLINE,
+                        localPlayerId = "bob",
+                        matchState = bobTurn,
+                    ),
+                    viewModel = viewModel,
+                    onBack = {},
+                    onExitToHub = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("YOUR TURN").assertExists()
+        composeTestRule.onNodeWithTag("wingspan_hand_hidden").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("wingspan_hand_card_0").performScrollTo().assertExists()
+    }
+
+    @Test
+    fun passAndPlayWithTwoHumansShowsHandoffCurtainBetweenTurns() {
+        val viewModel = newViewModel()
+        viewModel.setPlayerCount(2)
+        viewModel.toggleSeatBot(1)
+        assertTrue(viewModel.uiState.value.seats.none { it.isBot })
+        viewModel.startMatch()
+        viewModel.performAction(WingspanAction.GainFood())
+        val after = viewModel.uiState.value
+        assertEquals(1, after.matchState!!.actionCounter)
+        val nextPlayer = after.matchState!!.currentPlayer
+        assertEquals(nextPlayer.name, after.handoffPlayerName)
+        viewModel.dismissHandoff()
+        assertNull(viewModel.uiState.value.handoffPlayerName)
+    }
+
+    @Test
+    fun matchMenuCanExposeOnlineRoomChatAction() {
+        val viewModel = newViewModel()
+        viewModel.setPlayerCount(1)
+        viewModel.startMatch()
+        var chatOpened = false
+        composeTestRule.setContent {
+            val state by viewModel.uiState.collectAsState()
+            GuildHallTheme(darkTheme = false) {
+                WingspanMatchScreen(
+                    uiState = state,
+                    viewModel = viewModel,
+                    onBack = {},
+                    onExitToHub = {},
+                    showRoomChat = true,
+                    unreadChatCount = 2,
+                    onOpenOnlineChat = { chatOpened = true },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("guild_match_menu_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("guild_menu_chat_btn").assertExists().performClick()
+        assertTrue(chatOpened)
+    }
+
+    @Test
     fun endGameDialogShowsStandingsAndInvokesCallbacks() {
         var state = WingspanEngine.createMatch(
             matchId = "ui_end",
@@ -320,8 +564,44 @@ class WingspanUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("wingspan_end_dialog").assertExists()
         composeTestRule.onNodeWithText("EXPEDITION COMPLETE").assertExists()
-        composeTestRule.onNodeWithText("New Expedition").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("wingspan_end_play_again").performScrollTo().performClick()
         assertTrue(playAgain)
         assertTrue(!exit)
+    }
+
+    @Test
+    fun gainFoodDiscardToggleOffPrunesStaleDiceSelection() {
+        WingspanDebugScenarios.resetCacheForTests()
+        val state = WingspanDebugScenarios.build("food_eggs_optional_slots")!!.state
+        val player = state.players[0]
+        var captured: WingspanAction.GainFood? = null
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                WingspanGainFoodDialog(
+                    state = state,
+                    player = player,
+                    strings = remember { WingspanStrings(false) },
+                    onConfirm = { captured = it },
+                    onAuto = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("wingspan_feeder_die_0").performClick()
+        composeTestRule.onNodeWithTag("wingspan_feeder_die_1").performClick()
+        composeTestRule.onNodeWithTag("wingspan_gain_discard_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("wingspan_feeder_die_2").performClick()
+        composeTestRule.onNodeWithTag("wingspan_gain_discard_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("wingspan_gain_confirm").performClick()
+        composeTestRule.waitForIdle()
+        val action = captured
+        assertNotNull(action)
+        assertEquals(2, action!!.dieIndices.size)
+        assertEquals(null, action.discardCardId)
+        val res = WingspanEngine.applyAction(state, action)
+        assertTrue(res.error, res.ok)
     }
 }

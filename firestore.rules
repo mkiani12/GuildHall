@@ -311,7 +311,11 @@ service cloud.firestore {
         'CATAN_ACTION',
         'CATAN_HEARTBEAT',
         'CATAN_DISCONNECT',
-        'CATAN_RECLAIM_SEAT'
+        'CATAN_RECLAIM_SEAT',
+        'WINGSPAN_ACTION',
+        'WINGSPAN_HEARTBEAT',
+        'WINGSPAN_DISCONNECT',
+        'WINGSPAN_RECLAIM_SEAT'
       ];
     }
 
@@ -321,7 +325,7 @@ service cloud.firestore {
 
     // Registered GuildHall GameCatalog IDs
     function isValidGameId(gameId) {
-      return gameId in ['chinatown_1965', 'risk_world', 'terraforming_mars', 'dead_of_winter', 'shelem_classic', 'hokm_classic', 'hearts_classic', 'haft_khabis', 'monopoly_classic', 'catan_classic'];
+      return gameId in ['chinatown_1965', 'risk_world', 'terraforming_mars', 'dead_of_winter', 'shelem_classic', 'hokm_classic', 'hearts_classic', 'haft_khabis', 'monopoly_classic', 'catan_classic', 'wingspan'];
     }
 
     function isValidMissionGameId(gameId) {
@@ -533,22 +537,16 @@ service cloud.firestore {
 
     function isAllowedExtendedGameMap(m) {
       return m is map &&
-        m.size() <= 7 &&
+        m.size() <= 8 &&
         m.keys().hasOnly([
           'dead_of_winter', 'shelem_classic', 'hokm_classic',
-          'hearts_classic', 'haft_khabis', 'monopoly_classic', 'catan_classic'
+          'hearts_classic', 'haft_khabis', 'monopoly_classic', 'catan_classic',
+          'wingspan'
         ]);
     }
 
     function isValidLeaderboardEntry(data) {
-      return data.keys().hasAll([
-          'uid', 'displayName', 'avatarId',
-          'totalOnlineWins', 'totalOnlineMatches', 'ratingPoints',
-          'riskWins', 'riskMatches', 'riskPoints',
-          'chinatownWins', 'chinatownMatches', 'chinatownPoints',
-          'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
+      return data.keys().hasOnly([
           'uid', 'displayName', 'avatarId',
           'totalOnlineWins', 'totalOnlineMatches', 'ratingPoints',
           'riskWins', 'riskMatches', 'riskPoints',
@@ -587,8 +585,7 @@ service cloud.firestore {
     }
 
     function isValidOnlineMatchReceipt(data) {
-      return data.keys().hasAll(['userId', 'roomId', 'gameId', 'won', 'pointsAwarded', 'createdAt']) &&
-        data.keys().hasOnly(['userId', 'roomId', 'gameId', 'won', 'pointsAwarded', 'createdAt']) &&
+      return data.keys().hasOnly(['userId', 'roomId', 'gameId', 'won', 'pointsAwarded', 'createdAt']) &&
         isValidId(data.userId) &&
         isValidRoomCode(data.roomId) &&
         isValidGameId(data.gameId) &&

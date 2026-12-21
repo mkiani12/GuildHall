@@ -1,5 +1,6 @@
 package com.example.games.wingspan.debug
 
+import com.example.core.theme.WingspanArtPalette
 import com.example.games.wingspan.data.WingspanCatalog
 import com.example.games.wingspan.engine.WingspanEngine
 import com.example.games.wingspan.model.BonusCard
@@ -42,9 +43,7 @@ object WingspanDebugScenarios {
 
     val groups: List<String> = listOf(GROUP_FULL, GROUP_ROUNDS, GROUP_BOARDS, GROUP_ENDINGS, GROUP_EDGE)
 
-    private val SEAT_COLORS = listOf(
-        0xFF2F7D5BL, 0xFFC17A3AL, 0xFF3D7EA6L, 0xFF9C4A63L, 0xFFB08A2EL,
-    )
+    private val SEAT_COLORS = WingspanArtPalette.SEAT_COLOR_HEX
 
     private val staticInfos: List<WingspanDebugScenarioInfo> = listOf(
         WingspanDebugScenarioInfo(

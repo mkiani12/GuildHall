@@ -159,6 +159,7 @@ object GuildHallRoutes {
     const val CATAN_MATCH = "catan_match"
     const val WINGSPAN_TUTORIAL = "wingspan_tutorial"
     const val WINGSPAN_PASS_AND_PLAY = "wingspan_pass_and_play"
+    const val WINGSPAN_NEARBY = "wingspan_nearby"
     const val WINGSPAN_MATCH = "wingspan_match"
 
     fun gameLauncher(gameId: String): String = "game_launcher/$gameId"
@@ -234,6 +235,7 @@ fun GuildHallApp(
     val catanUiState by catanViewModel.uiState.collectAsStateWithLifecycle()
     val catanNearbyState by catanViewModel.nearbyState.collectAsStateWithLifecycle()
     val wingspanUiState by wingspanViewModel.uiState.collectAsStateWithLifecycle()
+    val wingspanNearbyState by wingspanViewModel.nearbyState.collectAsStateWithLifecycle()
 
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
@@ -517,9 +519,25 @@ fun GuildHallApp(
         }
     }
 
-    // Sync shared GuildHall profile with WingspanSessionViewModel
+    // Sync shared GuildHall sound, profile, online room, Daily Missions & match statistics with WingspanSessionViewModel
+    LaunchedEffect(viewModel.soundManager) {
+        wingspanViewModel.attachSoundManager(viewModel.soundManager)
+    }
     LaunchedEffect(uiState.localDisplayName, uiState.localAvatarId) {
         wingspanViewModel.syncProfile(uiState.localDisplayName, uiState.localAvatarId)
+    }
+    LaunchedEffect(uiState.activeOnlineRoom) {
+        wingspanViewModel.syncOnlineRoom(uiState.activeOnlineRoom)
+    }
+    LaunchedEffect(wingspanViewModel) {
+        wingspanViewModel.missionEvents.collect { event ->
+            viewModel.recordExternalMissionEvent(event)
+        }
+    }
+    LaunchedEffect(wingspanViewModel) {
+        wingspanViewModel.matchCompletions.collect { summary ->
+            viewModel.recordWingspanMatchCompletion(summary)
+        }
     }
 
     // Automatically transition into the active Match Workspace whenever a Nearby or Online host starts a game
@@ -613,6 +631,15 @@ fun GuildHallApp(
             }
         }
     }
+    LaunchedEffect(wingspanUiState.matchState?.matchId) {
+        if (wingspanUiState.matchState != null &&
+            navController.currentDestination?.route != GuildHallRoutes.WINGSPAN_MATCH
+        ) {
+            navController.navigate(GuildHallRoutes.WINGSPAN_MATCH) {
+                launchSingleTop = true
+            }
+        }
+    }
 
     // Shared Local Network Walkie-Talkie Controller (active across all games' Nearby lobbies & local matches)
     val walkieTelemetry = remember(context.applicationContext) {
@@ -680,6 +707,7 @@ fun GuildHallApp(
         haftKhabisUiState.matchState == null,
         monopolyUiState.matchState == null,
         catanUiState.matchState == null,
+        wingspanUiState.matchState == null,
         uiState.activeOnlineRoom == null,
     ) {
         if (signedInUid == null || uiState.activeOnlineRoom != null) return@LaunchedEffect
@@ -694,6 +722,7 @@ fun GuildHallApp(
             currentRoute == GuildHallRoutes.HAFT_KHABIS_MATCH && haftKhabisUiState.matchState == null -> GameCatalog.HAFT_KHABIS_ID
             currentRoute == GuildHallRoutes.MONOPOLY_MATCH && monopolyUiState.matchState == null -> GameCatalog.MONOPOLY_ID
             currentRoute == GuildHallRoutes.CATAN_MATCH && catanUiState.matchState == null -> GameCatalog.CATAN_ID
+            currentRoute == GuildHallRoutes.WINGSPAN_MATCH && wingspanUiState.matchState == null -> GameCatalog.WINGSPAN_ID
             else -> null
         }
         if (recoveryGameId != null) {
@@ -718,6 +747,7 @@ fun GuildHallApp(
         haftKhabisUiState.savedLocalMatch,
         monopolyUiState.savedLocalMatch,
         catanUiState.savedLocalMatch,
+        wingspanUiState.savedLocalMatch,
         uiState.savedLocalMatch,
     ) {
         listOfNotNull(
@@ -730,6 +760,7 @@ fun GuildHallApp(
             haftKhabisUiState.savedLocalMatch,
             monopolyUiState.savedLocalMatch,
             catanUiState.savedLocalMatch,
+            wingspanUiState.savedLocalMatch,
             uiState.savedLocalMatch,
         ).sortedByDescending { it.savedAtEpochMs }
     }
@@ -799,6 +830,13 @@ fun GuildHallApp(
                     navController.navigate(GuildHallRoutes.CATAN_PASS_AND_PLAY) { launchSingleTop = true }
                 }
             }
+            GameCatalog.WINGSPAN_ID -> {
+                if (wingspanViewModel.resumeSavedLocalMatch()) {
+                    navController.navigate(GuildHallRoutes.WINGSPAN_MATCH) { launchSingleTop = true }
+                } else {
+                    navController.navigate(GuildHallRoutes.WINGSPAN_PASS_AND_PLAY) { launchSingleTop = true }
+                }
+            }
             else -> {
                 if (viewModel.resumeSavedLocalMatch()) {
                     navController.navigate(GuildHallRoutes.CHINATOWN_MATCH) { launchSingleTop = true }
@@ -846,6 +884,10 @@ fun GuildHallApp(
             GameCatalog.CATAN_ID -> {
                 catanViewModel.discardSavedLocalMatch()
                 navController.navigate(GuildHallRoutes.CATAN_PASS_AND_PLAY) { launchSingleTop = true }
+            }
+            GameCatalog.WINGSPAN_ID -> {
+                wingspanViewModel.discardSavedLocalMatch()
+                navController.navigate(GuildHallRoutes.WINGSPAN_PASS_AND_PLAY) { launchSingleTop = true }
             }
             else -> {
                 viewModel.discardSavedLocalMatch()
@@ -916,7 +958,8 @@ fun GuildHallApp(
             (currentRoute == GuildHallRoutes.HEARTS_MATCH && heartsUiState.matchState?.mode == HeartsPlayMode.ONLINE) ||
             (currentRoute == GuildHallRoutes.HAFT_KHABIS_MATCH && haftKhabisUiState.matchState?.mode == HaftKhabisPlayMode.ONLINE) ||
             (currentRoute == GuildHallRoutes.MONOPOLY_MATCH && monopolyUiState.isOnline) ||
-            (currentRoute == GuildHallRoutes.CATAN_MATCH && catanUiState.isOnline)
+            (currentRoute == GuildHallRoutes.CATAN_MATCH && catanUiState.isOnline) ||
+            (currentRoute == GuildHallRoutes.WINGSPAN_MATCH && wingspanUiState.isOnline)
 
         val chinatownLocalConnected = nearbyState.connectedEndpoints.isNotEmpty() &&
             nearbyState.activeGameId == GameCatalog.CHINATOWN_ID
@@ -1295,6 +1338,7 @@ fun GuildHallApp(
                     haftKhabisViewModel.onAppForegrounded()
                     monopolyViewModel.onAppForegrounded()
                     catanViewModel.onAppForegrounded()
+                    wingspanViewModel.onAppForegrounded()
                 }
                 else -> Unit
             }
@@ -1571,7 +1615,7 @@ fun GuildHallApp(
                         GameCatalog.HAFT_KHABIS_ID -> haftKhabisUiState.savedLocalMatch
                         GameCatalog.MONOPOLY_ID -> monopolyUiState.savedLocalMatch
                         GameCatalog.CATAN_ID -> catanUiState.savedLocalMatch
-                        GameCatalog.WINGSPAN_ID -> null
+                        GameCatalog.WINGSPAN_ID -> wingspanUiState.savedLocalMatch
                         else -> uiState.savedLocalMatch
                     }
                     GameLauncherScreen(
@@ -1638,8 +1682,9 @@ fun GuildHallApp(
                                     GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                                 }
                                 GameCatalog.WINGSPAN_ID -> when (mode) {
+                                    GuildPlayMode.NEARBY_LOCAL -> navController.navigate(GuildHallRoutes.WINGSPAN_NEARBY)
                                     GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.WINGSPAN_PASS_AND_PLAY)
-                                    else -> Unit
+                                    GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                                 }
                                 else -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                             }
@@ -1738,6 +1783,7 @@ fun GuildHallApp(
                                     GameCatalog.HAFT_KHABIS_ID -> haftKhabisViewModel.startOnlineMatchAsHost(activeRoom)
                                     GameCatalog.MONOPOLY_ID -> monopolyViewModel.startOnlineMatchAsHost(activeRoom)
                                     GameCatalog.CATAN_ID -> catanViewModel.startOnlineMatchAsHost(activeRoom)
+                                    GameCatalog.WINGSPAN_ID -> wingspanViewModel.startOnlineMatchAsHost(activeRoom)
                                     else -> viewModel.startOnlineMatchAsHost()
                                 }
                             }
@@ -1770,6 +1816,9 @@ fun GuildHallApp(
                                 }
                                 GameCatalog.CATAN_ID -> if (catanUiState.matchState != null) {
                                     navController.navigate(GuildHallRoutes.CATAN_MATCH) { launchSingleTop = true }
+                                }
+                                GameCatalog.WINGSPAN_ID -> if (wingspanUiState.matchState != null) {
+                                    navController.navigate(GuildHallRoutes.WINGSPAN_MATCH) { launchSingleTop = true }
                                 }
                                 else -> if (uiState.gameState != null) {
                                     navController.navigate(GuildHallRoutes.CHINATOWN_MATCH) { launchSingleTop = true }
@@ -1822,6 +1871,10 @@ fun GuildHallApp(
                                         overrideSeats = finalSeats,
                                     )
                                     GameCatalog.CATAN_ID -> catanViewModel.startOnlineMatchAsHost(
+                                        room = activeRoom,
+                                        overrideSeats = finalSeats,
+                                    )
+                                    GameCatalog.WINGSPAN_ID -> wingspanViewModel.startOnlineMatchAsHost(
                                         room = activeRoom,
                                         overrideSeats = finalSeats,
                                     )

@@ -340,6 +340,7 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         GameCatalog.HAFT_KHABIS_ID -> "PLAYING"
         GameCatalog.MONOPOLY_ID -> "ROLL_DICE"
         GameCatalog.CATAN_ID -> "SETUP_SETTLEMENT_1"
+        GameCatalog.WINGSPAN_ID -> "PLAYING"
         else -> GamePhase.DEAL_LOTS.name
     }
 

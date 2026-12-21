@@ -470,34 +470,69 @@ object WingspanEngine {
                         pw.addFood(foodType, 1)
                     }
                     val label = power.foodType?.name?.lowercase()?.replaceFirstChar { it.uppercase() } ?: "food"
+                    val faFood = when (power.foodType) {
+                        FoodType.INVERTEBRATE -> "بی‌مهره"
+                        FoodType.SEED -> "دانه"
+                        FoodType.FISH -> "ماهی"
+                        FoodType.FRUIT -> "میوه"
+                        FoodType.RODENT -> "جونده"
+                        FoodType.NECTAR -> "شهد"
+                        null -> "غذا"
+                    }
                     log(
                         actorName,
                         "$sourceName power: gained ${power.amount} $label.",
+                        messageFa = "$sourceName قدرت: ${power.amount} $faFood گرفت.",
                         tone = LogTone.POWER,
                     )
                 }
                 PowerEffect.LAY_EGG -> {
                     val placed = pw.placeEggsAuto(power.amount, targetBirdId)
                     if (placed > 0) {
-                        log(actorName, "$sourceName power: laid $placed egg(s).", tone = LogTone.POWER)
+                        log(
+                            actorName,
+                            "$sourceName power: laid $placed egg(s).",
+                            messageFa = "$sourceName قدرت: $placed تخم گذاشت.",
+                            tone = LogTone.POWER,
+                        )
                     }
                 }
                 PowerEffect.DRAW_CARD -> {
                     repeat(power.amount) { pw.hand.add(drawFromDeck()) }
-                    log(actorName, "$sourceName power: drew ${power.amount} card(s).", tone = LogTone.POWER)
+                    log(
+                        actorName,
+                        "$sourceName power: drew ${power.amount} card(s).",
+                        messageFa = "$sourceName قدرت: ${power.amount} کارت کشید.",
+                        tone = LogTone.POWER,
+                    )
                 }
                 PowerEffect.CACHE_FOOD -> {
                     pw.updateBird(targetBirdId) { it.copy(cachedFood = it.cachedFood + power.amount) }
-                    log(actorName, "$sourceName power: cached ${power.amount} food (+${power.amount} VP).", tone = LogTone.POWER)
+                    log(
+                        actorName,
+                        "$sourceName power: cached ${power.amount} food (+${power.amount} VP).",
+                        messageFa = "$sourceName قدرت: ${power.amount} غذا ذخیره کرد (+${power.amount} امتیاز).",
+                        tone = LogTone.POWER,
+                    )
                 }
                 PowerEffect.TUCK_CARD -> {
                     repeat(power.amount) { drawFromDeck() }
                     pw.updateBird(targetBirdId) { it.copy(tuckedCards = it.tuckedCards + power.amount) }
-                    log(actorName, "$sourceName power: tucked ${power.amount} card(s) (+${power.amount} VP).", tone = LogTone.POWER)
+                    log(
+                        actorName,
+                        "$sourceName power: tucked ${power.amount} card(s) (+${power.amount} VP).",
+                        messageFa = "$sourceName قدرت: ${power.amount} کارت جاسازی کرد (+${power.amount} امتیاز).",
+                        tone = LogTone.POWER,
+                    )
                 }
                 PowerEffect.SCORE_VP -> {
                     pw.extraVp += power.amount
-                    log(actorName, "$sourceName power: gained ${power.amount} VP.", tone = LogTone.POWER)
+                    log(
+                        actorName,
+                        "$sourceName power: gained ${power.amount} VP.",
+                        messageFa = "$sourceName قدرت: ${power.amount} امتیاز گرفت.",
+                        tone = LogTone.POWER,
+                    )
                 }
             }
         }
@@ -560,9 +595,15 @@ object WingspanEngine {
                 val newId = "pb_${state.actionCounter + 1}_${playerIndex}_${placedCounter}_${card.id}"
                 actor.birds.getValue(habitat).add(PlacedBird(id = newId, cardId = card.id))
                 val costText = card.foodCost.entries.joinToString(" + ") { "${it.value} ${it.key.name.lowercase()}" }
+                val faHabitat = when (habitat) {
+                    Habitat.FOREST -> "جنگل"
+                    Habitat.GRASSLAND -> "چمنزار"
+                    Habitat.WETLAND -> "تالاب"
+                }
                 log(
                     actorName,
                     "Played ${card.nameEn} into ${habitat.name.lowercase()} (cost: $costText${ if (eggCost > 0) ", $eggCost egg" else "" }).",
+                    messageFa = "${card.nameEn} را در $faHabitat بازی کرد (هزینه: $costText${ if (eggCost > 0) "، $eggCost تخم" else "" }).",
                     tone = LogTone.ACTION,
                 )
                 if (card.power.trigger == PowerTrigger.WHEN_PLAYED && card.power.amount > 0) {
@@ -619,7 +660,12 @@ object WingspanEngine {
                     taken += 1
                 }
                 val gainedText = gained.entries.joinToString(", ") { "${it.value} ${it.key.name.lowercase()}" }
-                log(actorName, "Gained food from the birdfeeder: $gainedText.", tone = LogTone.ACTION)
+                log(
+                    actorName,
+                    "Gained food from the birdfeeder: $gainedText.",
+                    messageFa = "از دان‌خوری غذا گرفت: $gainedText.",
+                    tone = LogTone.ACTION,
+                )
                 activateRowPowers(playerIndex, Habitat.FOREST)
                 successMessage = "Gained $gainedText."
             }
@@ -677,7 +723,7 @@ object WingspanEngine {
                         placedTotal += count
                     }
                 }
-                log(actorName, "Laid $placedTotal egg(s).", tone = LogTone.ACTION)
+                log(actorName, "Laid $placedTotal egg(s).", messageFa = "$placedTotal تخم گذاشت.", tone = LogTone.ACTION)
                 activateRowPowers(playerIndex, Habitat.GRASSLAND)
                 successMessage = "Laid $placedTotal egg(s)."
             }
@@ -718,7 +764,7 @@ object WingspanEngine {
                     actor.hand.add(drawFromDeck())
                     drawn += 1
                 }
-                log(actorName, "Drew $drawn bird card(s).", tone = LogTone.ACTION)
+                log(actorName, "Drew $drawn bird card(s).", messageFa = "$drawn کارت پرنده کشید.", tone = LogTone.ACTION)
                 activateRowPowers(playerIndex, Habitat.WETLAND)
                 successMessage = "Drew $drawn bird card(s)."
             }
@@ -779,6 +825,7 @@ object WingspanEngine {
             log(
                 "Wingspan",
                 "Round ${state.round} ends — goal scored.",
+                messageFa = "دور ${state.round} پایان یافت — هدف دور امتیازدهی شد.",
                 tone = LogTone.ROUND,
             )
             // Oceania: discard unused nectar at round end.
@@ -806,6 +853,7 @@ object WingspanEngine {
                 log(
                     "Wingspan",
                     "Round $nextRound begins. ${playerName(nextFirstPlayer)} has the first-player token.",
+                    messageFa = "دور $nextRound آغاز شد. ${playerName(nextFirstPlayer)} نشانه شروع را دارد.",
                     tone = LogTone.ROUND,
                 )
             }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -76,13 +78,6 @@ fun wingspanBirdArtRes(card: BirdCard): Int {
     }
 }
 
-private fun powerAccent(trigger: PowerTrigger): Color = when (trigger) {
-    PowerTrigger.WHEN_PLAYED -> WingspanArtPalette.C_FF7C6A52
-    PowerTrigger.ACTIVATED -> WingspanArtPalette.C_FFA85A32
-    PowerTrigger.ROUND_END -> WingspanArtPalette.C_FF1F7379
-    PowerTrigger.GAME_END -> WingspanArtPalette.C_FFB08A2E
-}
-
 /**
  * Birds on Wingspan cards: real species photography in an ornate parchment frame with
  * food cost, victory points, habitats, nest, egg limit, wingspan and power.
@@ -98,7 +93,7 @@ fun WingspanBirdCard(
 ) {
     val shape = RoundedCornerShape(13.dp)
     val accent = WingspanTokens.birdColor(card.color)
-    val triggerColor = powerAccent(card.power.trigger)
+    val triggerColor = WingspanTokens.powerAccent(card.power.trigger)
     val art = wingspanBirdArtRes(card)
     val cardBg = WingspanTokens.cardBackground()
     Column(
@@ -253,10 +248,10 @@ fun WingspanBirdCard(
                 color = WingspanTokens.cardInk(),
                 fontFamily = WingspanTokens.bodyFont(),
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 11.5.sp,
-                maxLines = 1,
+                fontSize = 11.sp,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                lineHeight = 13.sp,
+                lineHeight = 12.5.sp,
             )
             Text(
                 text = card.scientificName,
@@ -371,6 +366,8 @@ fun WingspanBirdDetailDialog(
 ) {
     val art = wingspanBirdArtRes(card)
     val shape = RoundedCornerShape(26.dp)
+    val danger = WingspanTokens.dangerText()
+    val positive = WingspanTokens.positiveText()
     GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
         scrimColor = WingspanTokens.uiScrim,
@@ -393,7 +390,7 @@ fun WingspanBirdDetailDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(220.dp),
+                        .height(172.dp),
                 ) {
                     AsyncDrawableImage(
                         resId = art,
@@ -416,16 +413,21 @@ fun WingspanBirdDetailDialog(
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(10.dp)
-                            .size(38.dp)
+                            .padding(6.dp)
+                            .size(48.dp)
+                            .testTag("wingspan_detail_close")
                             .clip(CircleShape)
                             .background(WingspanArtPalette.C_CC12201B)
-                            .border(1.dp, WingspanTokens.GoldBright, CircleShape),
+                            .border(1.dp, WingspanTokens.GoldBright, CircleShape)
+                            .clickable(role = Role.Button, onClick = onDismiss),
                         contentAlignment = Alignment.Center,
                     ) {
-                        IconButton(onClick = onDismiss, modifier = Modifier.size(38.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = strings.cancel, tint = WingspanTokens.GoldPale)
-                        }
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = strings.closeLabel,
+                            tint = WingspanTokens.GoldPale,
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
                     Column(
                         modifier = Modifier
@@ -448,8 +450,8 @@ fun WingspanBirdDetailDialog(
                             color = WingspanArtPalette.C_FFFFF8E8,
                             fontFamily = WingspanTokens.displayFont(),
                             fontWeight = FontWeight.Bold,
-                            fontSize = 25.sp,
-                            lineHeight = 28.sp,
+                            fontSize = 22.sp,
+                            lineHeight = 25.sp,
                         )
                         Text(
                             text = card.scientificName,
@@ -489,8 +491,8 @@ fun WingspanBirdDetailDialog(
                 }
 
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     // Stats row
                     Row(
@@ -546,13 +548,13 @@ fun WingspanBirdDetailDialog(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(WingspanTokens.Forest.copy(alpha = 0.14f))
-                                    .border(1.dp, WingspanTokens.Forest.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                                    .background(positive.copy(alpha = 0.14f))
+                                    .border(1.dp, positive.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
                                     .padding(horizontal = 8.dp, vertical = 4.dp),
                             ) {
                                 Text(
                                     text = "+${strings.digits(bonus.pointsPerMatch)} ${strings.bonusName(bonus)}",
-                                    color = WingspanTokens.Forest,
+                                    color = positive,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                 )
@@ -561,7 +563,7 @@ fun WingspanBirdDetailDialog(
                     }
 
                     // Power panel
-                    val accent = powerAccent(card.power.trigger)
+                    val accent = WingspanTokens.powerAccent(card.power.trigger)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -654,9 +656,12 @@ fun WingspanBirdDetailDialog(
                                     if (reason != null) {
                                         Text(
                                             text = "· $reason",
-                                            color = WingspanArtPalette.C_FFB04A3E,
+                                            color = danger,
                                             fontSize = 10.5.sp,
                                             fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.weight(1f),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
@@ -678,7 +683,7 @@ fun WingspanBirdDetailDialog(
                         Text(
                             text = "${strings.notEnoughFood} — ${strings.t("you need", "نیاز دارید به")} " +
                                 card.foodCost.entries.joinToString(" + ") { "${strings.digits(it.value)} ${strings.food(it.key)}" },
-                            color = WingspanArtPalette.C_FFB04A3E,
+                            color = danger,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -773,7 +778,7 @@ fun WingspanBonusCardTile(
         ) {
             Text("★", color = WingspanArtPalette.C_FF2E220A, fontSize = 12.sp, fontWeight = FontWeight.Black)
         }
-        Column(modifier = Modifier.weight(1f, fill = false)) {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = strings.bonusCardLabel,
                 color = WingspanTokens.GoldBright.copy(alpha = 0.85f),
@@ -796,6 +801,8 @@ fun WingspanBonusCardTile(
                 color = WingspanTokens.GoldBright,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Black,
+                maxLines = 1,
+                modifier = Modifier.padding(start = 6.dp),
             )
         }
     }

@@ -546,6 +546,7 @@ interface AppStrings {
         GameCatalog.HAFT_KHABIS_ID -> if (isPersian) "میز هفت خبیث" else "Haft Khabis"
         GameCatalog.MONOPOLY_ID -> if (isPersian) "تخته آتلانتیک سیتی" else "Atlantic City Board"
         GameCatalog.CATAN_ID -> if (isPersian) "جزیره کاتان · ${digits(completedBusinesses)} شهر" else "Catan Island · ${digits(completedBusinesses)} cities"
+        GameCatalog.WINGSPAN_ID -> if (isPersian) "سفر وینگ‌اسپن · ${digits(completedBusinesses)} پرنده" else "Wingspan Expedition · ${digits(completedBusinesses)} birds"
         else -> "${digits(completedBusinesses)} $completedShopsUnit"
     }
 
@@ -562,6 +563,7 @@ interface AppStrings {
             "${digits(finalCash)} pts"
         }
         GameCatalog.CATAN_ID -> "${digits(finalCash)} $matchMetricVpSuffix"
+        GameCatalog.WINGSPAN_ID -> "${digits(finalCash)} $matchMetricVpSuffix"
         GameCatalog.MONOPOLY_ID -> formatUsd(finalCash)
         else -> formatUsd(finalCash)
     }
