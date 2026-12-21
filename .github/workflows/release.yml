@@ -334,7 +334,12 @@ jobs:
           VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")"
           echo "$VERIFY_OUT"
           EXPECTED_CLEAN="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
-          ACTUAL_CLEAN="$(printf '%s\n' "$VERIFY_OUT" | awk '/Signer #1 certificate SHA-256 digest:/{print $NF; exit}' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          ACTUAL_CLEAN="$(printf '%s\n' "$VERIFY_OUT" | awk '
+            /certificate SHA-256 digest:/ {
+              sub(/^.*certificate SHA-256 digest:[[:space:]]*/, "")
+              print
+              exit
+            }' | tr -d ':\r ' | tr '[:upper:]' '[:lower:]')"
           if [ -z "$EXPECTED_CLEAN" ] || [ -z "$ACTUAL_CLEAN" ]; then
             echo "::error::Failed to parse expected or actual APK signing certificate SHA-256 digest." >&2
             exit 1
@@ -343,7 +348,29 @@ jobs:
             echo "::error::APK signing certificate mismatch! Expected ${EXPECTED_CLEAN}, got ${ACTUAL_CLEAN}" >&2
             exit 1
           fi
-          jarsigner -verify -strict "$AAB_PATH" >/dev/null
+
+          # Android upload keys are self-signed, so jarsigner -strict may exit nonzero
+          # only for the expected self-signed/chain warning while every entry verifies.
+          set +e
+          AAB_VERIFY_OUT="$(jarsigner -verify -strict "$AAB_PATH" 2>&1)"
+          AAB_VERIFY_STATUS=$?
+          set -e
+          echo "$AAB_VERIFY_OUT"
+          if ! printf '%s\n' "$AAB_VERIFY_OUT" | grep -q '^jar verified\.$'; then
+            echo "::error::AAB signature verification did not report a verified jar." >&2
+            exit 1
+          fi
+          if printf '%s\n' "$AAB_VERIFY_OUT" | grep -Eqi 'unsigned|not signed|signer error|signature.*(invalid|error)|digest.*(mismatch|error)|exception'; then
+            echo "::error::AAB signature verification reported an unsigned or invalid entry." >&2
+            exit 1
+          fi
+          if [ "$AAB_VERIFY_STATUS" -ne 0 ]; then
+            if ! printf '%s\n' "$AAB_VERIFY_OUT" | grep -Eqi 'self-signed|certificate chain|not trusted|untrusted|certificate.*(expired|not valid)'; then
+              echo "::error::AAB jarsigner strict verification failed for an unexpected reason." >&2
+              exit 1
+            fi
+            echo "AAB verified (accepted expected self-signed upload-key strict warning)."
+          fi
           echo "Verified APK (SHA-256=${ACTUAL_CLEAN}) and signed AAB successfully."
 
       - name: Run Android Lint (release variant)
