@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -44,6 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +60,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -353,8 +356,10 @@ fun DowColonyLocationSearchCard(
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .size(40.dp)
-                                        .clickable {
+                                        .minimumInteractiveComponentSize()
+                                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                        .clip(CircleShape)
+                                        .clickable(role = Role.Button) {
                                             haptics.cardTap()
                                             noiseHintExpanded = !noiseHintExpanded
                                         }
@@ -848,8 +853,10 @@ private fun DowNoiseStatusHintPopover(
                         )
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
-                                .clickable { onDismiss() }
+                                .minimumInteractiveComponentSize()
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) { onDismiss() }
                                 .testTag("dow_status_hint_popover_search_noise_close"),
                             contentAlignment = Alignment.Center,
                         ) {

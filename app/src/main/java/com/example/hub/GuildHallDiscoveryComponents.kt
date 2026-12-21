@@ -64,7 +64,6 @@ import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -577,21 +576,32 @@ internal fun GuildHallStreamlinedHeader(
                             enter = fadeIn(tween(140)),
                             exit = fadeOut(tween(120)),
                         ) {
-                            Surface(
-                                onClick = { onSearchQueryChange("") },
-                                shape = CircleShape,
-                                color = IvoryCardSurface.copy(alpha = 0.14f),
+                            Box(
                                 modifier = Modifier
-                                    .size(28.dp)
-                                    .testTag("guildhall_search_clear_btn"),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = if (strings.isPersian) "پاک کردن جستجو" else "Clear search",
-                                        tint = IvoryCardSurface,
-                                        modifier = Modifier.size(14.dp),
+                                    .minimumInteractiveComponentSize()
+                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                    .clip(CircleShape)
+                                    .clickable(
+                                        role = Role.Button,
+                                        onClickLabel = if (strings.isPersian) "پاک کردن جستجو" else "Clear search",
+                                        onClick = { onSearchQueryChange("") },
                                     )
+                                    .testTag("guildhall_search_clear_btn"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = IvoryCardSurface.copy(alpha = 0.14f),
+                                    modifier = Modifier.size(28.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = if (strings.isPersian) "پاک کردن جستجو" else "Clear search",
+                                            tint = IvoryCardSurface,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1032,70 +1042,101 @@ internal fun GuildRandomPickSpotlightCard(
                 )
             }
 
-            Surface(
-                onClick = onReroll,
-                shape = CircleShape,
-                color = BurnishedGold.copy(alpha = 0.18f),
-                border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.55f)),
+            Box(
                 modifier = Modifier
-                    .size(38.dp)
                     .minimumInteractiveComponentSize()
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = if (strings.isPersian) "پیشنهاد دیگر" else "Roll again",
+                        onClick = onReroll,
+                    )
                     .testTag("guildhall_random_pick_reroll_btn"),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = if (strings.isPersian) "پیشنهاد دیگر" else "Roll again",
-                        tint = BurnishedGoldBright,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-
-            Surface(
-                onClick = onPlayGame,
-                shape = RoundedCornerShape(12.dp),
-                color = LacquerRed,
-                border = BorderStroke(1.dp, BurnishedGoldBright),
-                modifier = Modifier
-                    .height(38.dp)
-                    .minimumInteractiveComponentSize()
-                    .testTag("guildhall_random_pick_play_btn"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                Surface(
+                    shape = CircleShape,
+                    color = BurnishedGold.copy(alpha = 0.18f),
+                    border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.55f)),
+                    modifier = Modifier.size(38.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
-                        contentDescription = null,
-                        tint = IvoryCardSurface,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = if (strings.isPersian) "بازی" else "Play",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
-                        color = IvoryCardSurface,
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = if (strings.isPersian) "پیشنهاد دیگر" else "Roll again",
+                            tint = BurnishedGoldBright,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
 
-            Surface(
-                onClick = onDismiss,
-                shape = CircleShape,
-                color = Color.Transparent,
+            Box(
                 modifier = Modifier
-                    .size(30.dp)
-                    .testTag("guildhall_random_pick_dismiss_btn"),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = if (strings.isPersian) "بستن" else "Dismiss",
-                        tint = IvoryCardSurface.copy(alpha = 0.65f),
-                        modifier = Modifier.size(16.dp),
+                    .minimumInteractiveComponentSize()
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = if (strings.isPersian) "بازی" else "Play",
+                        onClick = onPlayGame,
                     )
+                    .testTag("guildhall_random_pick_play_btn"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = LacquerRed,
+                    border = BorderStroke(1.dp, BurnishedGoldBright),
+                    modifier = Modifier.height(38.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = IvoryCardSurface,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = if (strings.isPersian) "بازی" else "Play",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = IvoryCardSurface,
+                        )
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = if (strings.isPersian) "بستن" else "Dismiss",
+                        onClick = onDismiss,
+                    )
+                    .testTag("guildhall_random_pick_dismiss_btn"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    modifier = Modifier.size(30.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = if (strings.isPersian) "بستن" else "Dismiss",
+                            tint = IvoryCardSurface.copy(alpha = 0.65f),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
                 }
             }
         }
@@ -1157,44 +1198,55 @@ internal fun GuildDiscoveryControlRow(
         }
 
         // 1-tap Smart Filter Toggle (Players & Duration)
-        Surface(
-            onClick = onToggleFilters,
-            shape = RoundedCornerShape(12.dp),
-            color = if (filterActive) {
-                LacquerRed
-            } else if (isDark) {
-                HubPalette.Mahogany_FF261A17
-            } else {
-                IvoryCardSurface
-            },
-            border = BorderStroke(
-                width = 1.dp,
-                color = if (filterActive) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.42f),
-            ),
+        Box(
             modifier = Modifier
-                .height(38.dp)
-                .testTag("guildhall_filter_toggle_btn"),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Tune,
-                    contentDescription = if (strings.isPersian) "فیلترها" else "Filters",
-                    tint = if (filterActive) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(16.dp),
+                .minimumInteractiveComponentSize()
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = if (strings.isPersian) "فیلترها" else "Filters",
+                    onClick = onToggleFilters,
                 )
-                if (activeAdvancedFilterCount > 0) {
-                    Text(
-                        text = strings.digits(activeAdvancedFilterCount),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 10.sp,
-                        ),
-                        color = IvoryCardSurface,
+                .testTag("guildhall_filter_toggle_btn"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (filterActive) {
+                    LacquerRed
+                } else if (isDark) {
+                    HubPalette.Mahogany_FF261A17
+                } else {
+                    IvoryCardSurface
+                },
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (filterActive) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.42f),
+                ),
+                modifier = Modifier.height(38.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Tune,
+                        contentDescription = if (strings.isPersian) "فیلترها" else "Filters",
+                        tint = if (filterActive) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(16.dp),
                     )
+                    if (activeAdvancedFilterCount > 0) {
+                        Text(
+                            text = strings.digits(activeAdvancedFilterCount),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 10.sp,
+                            ),
+                            color = IvoryCardSurface,
+                        )
+                    }
                 }
             }
         }
@@ -1205,7 +1257,7 @@ internal fun GuildDiscoveryControlRow(
             color = if (isDark) HubPalette.Mahogany_FF261A17 else IvoryCardSurface,
             border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.42f)),
             modifier = Modifier
-                .height(38.dp)
+                .heightIn(min = 48.dp)
                 .testTag("guildhall_view_mode_toggle"),
         ) {
             Row(
@@ -1252,43 +1304,51 @@ private fun RefinedGenrePill(
 
     Box(
         modifier = modifier
-            .height(38.dp)
-            .shadow(if (selected) 4.dp else 1.dp, chipShape)
+            .minimumInteractiveComponentSize()
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .clip(chipShape)
-            .background(bgBrush)
-            .border(
-                width = if (selected) 1.2.dp else 0.9.dp,
-                color = if (selected) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.38f),
-                shape = chipShape,
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp),
+            .clickable(role = Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Box(
+            modifier = Modifier
+                .height(38.dp)
+                .shadow(if (selected) 4.dp else 1.dp, chipShape)
+                .clip(chipShape)
+                .background(bgBrush)
+                .border(
+                    width = if (selected) 1.2.dp else 0.9.dp,
+                    color = if (selected) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.38f),
+                    shape = chipShape,
+                )
+                .padding(horizontal = 13.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
-                ),
-                color = if (selected) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-            )
-            Text(
-                text = strings.digits(count),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
-                color = if (selected) {
-                    BurnishedGoldBright
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f)
-                },
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
+                    ),
+                    color = if (selected) IvoryCardSurface else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+                Text(
+                    text = strings.digits(count),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = if (selected) {
+                        BurnishedGoldBright
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f)
+                    },
+                )
+            }
         }
     }
 }
@@ -1468,29 +1528,37 @@ private fun SmallFilterToggleChip(
         else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
     }
 
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        color = bgColor,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (selected) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.28f),
-        ),
-        modifier = modifier.height(34.dp),
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 11.dp),
-            contentAlignment = Alignment.Center,
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = bgColor,
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (selected) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.28f),
+            ),
+            modifier = Modifier.height(34.dp),
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                    fontSize = 11.5.sp,
-                ),
-                color = if (selected) MahoganyInk else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-            )
+            Box(
+                modifier = Modifier.padding(horizontal = 11.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        fontSize = 11.5.sp,
+                    ),
+                    color = if (selected) MahoganyInk else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -2092,7 +2160,7 @@ private fun GuildEmptySearchState(
                 shape = RoundedCornerShape(14.dp),
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
                 modifier = Modifier
-                    .height(44.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("guildhall_empty_reset_btn"),
             ) {
                 Text(

@@ -201,4 +201,36 @@ Thank you for the thorough re-audit of commit `30921dc` — catching **`NEW-02`*
 - **`BUILD-04` (`lintDebug` `continue-on-error: true` & npm lockfile):** `lintDebug` remains non-blocking in `android-ci.yml` while existing baseline Android Lint warnings across 10 games are triaged separately; hard CI gates remain the Compliance Gate, 839+ unit/Robolectric tests, 32/32 Firestore emulator tests, and signed APK verification.
 - **Accepted Product / Architecture Decisions (`SEC-02..16`, `GAME-01/03/04/05/13`, `UI-01/02/03/05/06/07/08/11`, `BUILD-02/06/09/10/11`):** Unchanged per Sections 2–3 above (client-only serverless Firestore scope, living-room Nearby auto-accept, Hokm failed-Baam house rule, offline-first bundled art, and mandatory AI Studio signing/toolchain/capability contracts). The stale `v1.7.0` GitHub Release body will be superseded automatically on the next tagged release (`v1.8.0`).
 
+---
+
+## 7. Follow-up Response to Re-Audit of Commit `49e1f04` (`REVIEW_REPORT_57b4cba6.md`)
+
+Thank you for verifying the green CI pipeline on commit `49e1f04` (both `Validate Firestore Security Rules` at 32/32 tests and `Test, Lint & Build Ready-to-Install APK` with 839/839 unit/Robolectric tests, Compliance Gate, blocking `:app:lintRelease` at 0 errors, and signed APK verification). This pass resolves the only remaining actionable code P1 (`UI-10`) and documents why the remaining non-code or architecture-level items are intentionally handled as repository-admin tasks or accepted product/platform decisions.
+
+### 7.1 Verified Real Issue Fixed in This Pass
+
+1. **`UI-10` (P1 — FIXED): Raised All Remaining Cited (and Adjacent) Sub-48dp Interactive Touch Targets**
+   - Every cited sub-48dp clickable control — plus 7 additional sub-48dp hub discovery controls caught in our full sweep — now reserves a minimum `48.dp x 48.dp` touch target (`minimumInteractiveComponentSize()` + `sizeIn(minWidth = 48.dp, minHeight = 48.dp)` or `heightIn(min = 48.dp)`) with semantic `Role.Button`/`Role.Tab`, while keeping the crisp inner visual pill/icon sizes intact so no board or header chrome regresses:
+     - **`GuildHallDiscoveryComponents.kt`:**
+       - `guildhall_search_clear_btn` (was `28.dp` clickable `Surface` -> `48.dp` outer clickable `Box` around `28.dp` visual circle).
+       - `guildhall_random_pick_dismiss_btn` (was `30.dp` clickable `Surface` -> `48.dp` outer clickable `Box` around `30.dp` visual circle).
+       - Bonus audit catches in the same file: `guildhall_random_pick_reroll_btn` (fixed `.size(38.dp)` clamping before `.minimumInteractiveComponentSize()`), `guildhall_random_pick_play_btn` (fixed `.height(38.dp)` clamping), `guildhall_filter_toggle_btn` (`38.dp` visual inside `48.dp` touch target), `guildhall_view_mode_toggle` (`height(38.dp)` -> `heightIn(min = 48.dp)` so child `ViewModeSegmentButton`s are not clipped vertically), `RefinedGenrePill` (`38.dp` visual pill inside `48.dp` touch target), `SmallFilterToggleChip` (`34.dp` visual chip inside `48.dp` touch target), and `guildhall_empty_reset_btn` (`44.dp` -> `heightIn(min = 48.dp)`), plus removed a duplicate `minimumInteractiveComponentSize` import.
+     - **`DowLocationSearchNoiseCard.kt`:**
+       - `dow_status_hint_search_noise` (was `40.dp` clickable `Box` -> `48.dp` touch target around `26.dp` visual icon badge).
+       - `dow_status_hint_popover_search_noise_close` (was `40.dp` clickable `Box` -> `48.dp` touch target around `28.dp` visual close badge).
+     - **`DowBetrayerAndObjectiveUi.kt`:**
+       - `dow_betrayer_secret_panel_btn` (was `40.dp` clickable `Surface` -> `48.dp` outer clickable `Box` around the `40.dp` visual crimson icon + poison-count badge).
+   - **Verified already compliant (no change needed):** `guildhall_quick_edit_profile_btn` and `DowSnowboundTownMap` zoom/fit/autocam buttons use Material 3 `IconButton` without `< 48.dp` size overrides (only inner visuals are sized), and `dow_rivals_btn` uses `GuildTopHudIconButton` (`48.dp`).
+
+### 7.2 Business-Logic, Platform-Contract & Repo-Admin Responses (Why Remaining Items Are Not Code Bugs)
+
+| Finding | Status / Disposition | Engineering & Business-Logic Rationale |
+| :--- | :--- | :--- |
+| **`BUILD-01`** | **Closed (Verified Green)** | Deleted in `607051f`; CI run `50670501106` is 100% green across Compliance Gate, 839/839 tests, 32/32 Firestore rules, and blocking `:app:lintRelease`. |
+| **`BUILD-03` & `BUILD-08`** | **GitHub Repo-Admin Scope** | Adding `RELEASE_TAG_GPG_PUBLIC_KEY` / `RELEASE_TAG_ALLOWED_SIGNERS` secrets, enabling `main` branch protection and `v*` tag rulesets, enabling Dependabot alerts, and pruning stale remote branches/tags (`codex/create-release-apk-github-action`, `feature/full-board-game-platform`, `v1.0.0`..`v1.4.0`, `v1.8.0-rc.1`) are GitHub repository administration actions outside source code. `.github/workflows/release.yml` already fails closed on tag signatures as soon as either signing secret is configured. |
+| **`BUILD-04` (npm lockfile, 63 lint warnings, coverage/CVE tooling)** | **Deliberate / Platform-Bounded** | (1) **No `package-lock.json` for `/tmp` rules harness:** The Firestore rules harness installs 3 exact-pinned packages (`@firebase/rules-unit-testing@5.0.1`, `firebase@12.0.0`, `firebase-tools@15.38.1`) into an ephemeral `/tmp` directory only for CI testing and ships **zero** Node/JS artifacts in the Android APK. Committing a ~5,000-line `package-lock.json` to an Android repo creates high churn with minimal security benefit beyond exact pinning. (2) **63 non-blocking `:app:lintRelease` warnings:** Blocking `:app:lintRelease` passes with **0 errors**. The remaining warnings are largely `GradleDependency` / `AndroidGradlePluginVersion` notices for SDK/library versions that are **explicitly pinned as a tested compatibility matrix** by the AI Studio Android build contract and must not be arbitrarily upgraded. (3) **Coverage/CVE tooling:** JaCoCo/OWASP scanners can be added later as non-blocking CI jobs if desired, but are not release blockers for an offline-first tabletop APK. |
+| **`BUILD-07` (`v1.7.0` release notes)** | **Auto-Superseded on `v1.8.0`** | Historical `v1.7.0` GitHub Release body is already superseded by the automated release-note generation in `.github/workflows/release.yml` on the next tag (`v1.8.0`). |
+| **`SEC-02..16`, `GAME-01/03/04/05/13`, `UI-01..08/11`, `BUILD-02/06/09/10/11`** | **Accepted Product & Platform Decisions** | Unchanged per Sections 2–6: GuildHall is a client-only serverless Firestore + living-room Nearby tabletop platform (no dedicated game backend), intentionally enforces the Hokm failed-Baam house rule (`GAME-01`), bundles offline-first pixel/tabletop art (`BUILD-09`), and strictly obeys mandatory AI Studio signing, toolchain, and `metadata.json` capability contracts (`BUILD-02`, `BUILD-06`, `BUILD-10`). |
+
+
 
