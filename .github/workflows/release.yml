@@ -415,16 +415,19 @@ jobs:
           # Verify built APK embeds the exact expected versionCode and versionName (BUILD-05)
           AAPT2="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)"
           if [ -n "$AAPT2" ]; then
-            BADGING="$("$AAPT2" dump badging "$APK_PATH" | head -n 5)"
+            APK_BADGING_FILE="$(mktemp)"
+            "$AAPT2" dump badging "$APK_PATH" > "$APK_BADGING_FILE"
+            BADGING="$(head -n 5 "$APK_BADGING_FILE")"
             echo "$BADGING"
-            if ! printf '%s\n' "$BADGING" | grep -q "versionCode='${APP_VERSION_CODE}'"; then
+            if ! grep -q "versionCode='${APP_VERSION_CODE}'" "$APK_BADGING_FILE"; then
               echo "::error::APK versionCode does not match expected APP_VERSION_CODE=${APP_VERSION_CODE}" >&2
               exit 1
             fi
-            if ! printf '%s\n' "$BADGING" | grep -q "versionName='${APP_VERSION_NAME}'"; then
+            if ! grep -q "versionName='${APP_VERSION_NAME}'" "$APK_BADGING_FILE"; then
               echo "::error::APK versionName does not match expected APP_VERSION_NAME=${APP_VERSION_NAME}" >&2
               exit 1
             fi
+            rm -f "$APK_BADGING_FILE"
           fi
           echo "Verified APK (SHA-256=${ACTUAL_CLEAN}, versionCode=${APP_VERSION_CODE}, versionName=${APP_VERSION_NAME}) and AAB (SHA-256=${AAB_ACTUAL_CLEAN}) successfully."
 
@@ -506,18 +509,18 @@ jobs:
           body: |
             ## GuildHall — ${{ needs.release.outputs.tag }}
 
-            Classic tabletop board & card game collection for Android featuring **10 multiplayer games**.
+            Classic tabletop board & card game collection for Android featuring **11 tabletop games**.
 
             ### Quick Install & In-Place Update (Android)
             1. Download **`GuildHall-${{ needs.release.outputs.tag }}.apk`** from the **Assets** section below.
             2. Open the APK on your Android phone (Android 7.0+ / API 24+) and tap **Update** / **Install**.
             3. Signing mode: `${{ needs.release.outputs.signing_mode }}` · Certificate SHA-256: `${{ needs.release.outputs.cert_sha256 }}` (see `SIGNING_CERT_SHA256.txt` & `SHA256SUMS.txt`).
 
-            ### Included Games (10)
-            - **Board Games (6)**: **Chinatown 1965**, **Risk: Global Conquest**, **Terraforming Mars**, **Dead of Winter**, **Monopoly Classic**, and **Catan Classic**
+            ### Included Games (11)
+            - **Board Games (7)**: **Chinatown 1965**, **Risk: Global Conquest**, **Terraforming Mars**, **Dead of Winter**, **Wingspan**, **Monopoly Classic**, and **Catan Classic**
             - **Card Games (4)**: **Shelem**, **Hokm**, **Hearts**, and **Haft Khabis**
 
             ### Platform Highlights
             - **Three Multiplayer Modes**: Pass-and-Play (with privacy curtains & Smart Bots), Offline Local Wi-Fi & Bluetooth (`Nearby Connections` with persistent seat reconnect), and Live Online Cloud Rooms (with redacted private per-seat state & 90-second disconnect grace bot takeover)
-            - **10-Game Leaderboards, Trophies & Missions**: Cross-game career ledger, verified online match receipts, daily quests, friends hub, and direct voice calls
+            - **11-Game Leaderboards, Trophies & Missions**: Cross-game career ledger, verified online match receipts, daily quests, friends hub, and direct voice calls
             - **Bilingual EN / FA (RTL) & Adaptive Themes**: 1-tap Home Hub language switcher, Dark/Light tabletop themes, synthesized audio & haptics, and in-app GitHub Releases update checker

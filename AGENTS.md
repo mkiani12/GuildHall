@@ -19,7 +19,7 @@ app/src/main/java/com/example/
 │   ├── ui/                       # GuildMenuComponents, GuildEdgeToEdgeDialog, ImmersiveFullscreenEffect, BoardHaptics
 │   ├── cards/                    # Shared playing-card primitives, fanned hand, 120Hz throw engine, layout solvers
 │   ├── multiplayer/              # DisconnectGraceCore, NearbyConnectionsManager, FirestoreOnlineRepository
-│   ├── registry/                 # GameCatalog (10 games, categories, 3 modes)
+│   ├── registry/                 # GameCatalog (11 games, categories, 3 modes)
 │   ├── achievements/             # Global Trophy Hall & per-game evaluators
 │   ├── i18n/                     # Bilingual EN/FA (RTL) localization
 │   ├── profile/                  # Global player profile, 30 pixel avatars, PlayerNameUtils
@@ -92,7 +92,7 @@ Before finishing ANY code change, run these commands in order:
 # 1. Fast architectural & compliance gate (must pass with zero failures)
 ./gradlew :app:testDebugUnitTest --tests "com.example.ContributingGuideComplianceTest"
 
-# 2. Full unit & Robolectric test suite across all 10 games
+# 2. Full unit & Robolectric test suite across all 11 games
 ./gradlew :app:testDebugUnitTest
 
 # 3. Debug APK compilation check

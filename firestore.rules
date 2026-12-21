@@ -338,7 +338,7 @@ service cloud.firestore {
 
     function maxPlayersForGame(gameId) {
       return gameId == 'hokm_classic' ? 4 :
-        (gameId in ['chinatown_1965', 'terraforming_mars', 'dead_of_winter', 'shelem_classic', 'hearts_classic', 'haft_khabis'] ? 5 : 6);
+        (gameId in ['chinatown_1965', 'terraforming_mars', 'dead_of_winter', 'shelem_classic', 'hearts_classic', 'haft_khabis', 'wingspan'] ? 5 : 6);
     }
 
     // Pillar 2: Standalone Validation Blueprints
@@ -550,37 +550,6 @@ service cloud.firestore {
         ]);
     }
 
-    function isValidExtendedGameCounterMap(m, maxVal) {
-      return isAllowedExtendedGameMap(m) &&
-        (!('dead_of_winter' in m) || (m.dead_of_winter is int && m.dead_of_winter >= 0 && m.dead_of_winter <= maxVal)) &&
-        (!('shelem_classic' in m) || (m.shelem_classic is int && m.shelem_classic >= 0 && m.shelem_classic <= maxVal)) &&
-        (!('hokm_classic' in m) || (m.hokm_classic is int && m.hokm_classic >= 0 && m.hokm_classic <= maxVal)) &&
-        (!('hearts_classic' in m) || (m.hearts_classic is int && m.hearts_classic >= 0 && m.hearts_classic <= maxVal)) &&
-        (!('haft_khabis' in m) || (m.haft_khabis is int && m.haft_khabis >= 0 && m.haft_khabis <= maxVal)) &&
-        (!('monopoly_classic' in m) || (m.monopoly_classic is int && m.monopoly_classic >= 0 && m.monopoly_classic <= maxVal)) &&
-        (!('catan_classic' in m) || (m.catan_classic is int && m.catan_classic >= 0 && m.catan_classic <= maxVal));
-    }
-
-    function sumExtendedGameMap(m) {
-      return m.get('dead_of_winter', 0) +
-        m.get('shelem_classic', 0) +
-        m.get('hokm_classic', 0) +
-        m.get('hearts_classic', 0) +
-        m.get('haft_khabis', 0) +
-        m.get('monopoly_classic', 0) +
-        m.get('catan_classic', 0);
-    }
-
-    function extendedWinsWithinMatches(gw, gm) {
-      return gw.get('dead_of_winter', 0) <= gm.get('dead_of_winter', 0) &&
-        gw.get('shelem_classic', 0) <= gm.get('shelem_classic', 0) &&
-        gw.get('hokm_classic', 0) <= gm.get('hokm_classic', 0) &&
-        gw.get('hearts_classic', 0) <= gm.get('hearts_classic', 0) &&
-        gw.get('haft_khabis', 0) <= gm.get('haft_khabis', 0) &&
-        gw.get('monopoly_classic', 0) <= gm.get('monopoly_classic', 0) &&
-        gw.get('catan_classic', 0) <= gm.get('catan_classic', 0);
-    }
-
     function isValidLeaderboardEntry(data) {
       return data.keys().hasOnly([
           'uid', 'displayName', 'avatarId',
@@ -606,17 +575,16 @@ service cloud.firestore {
         (!('marsWins' in data) || (data.marsWins is int && data.marsWins >= 0 && data.marsWins <= 100000)) &&
         (!('marsMatches' in data) || (data.marsMatches is int && data.marsMatches >= 0 && data.marsMatches <= 100000)) &&
         (!('marsPoints' in data) || (data.marsPoints is int && data.marsPoints >= 0 && data.marsPoints <= 10000000)) &&
-        (!('gameWins' in data) || isValidExtendedGameCounterMap(data.gameWins, 100000)) &&
-        (!('gameMatches' in data) || isValidExtendedGameCounterMap(data.gameMatches, 100000)) &&
-        (!('gamePoints' in data) || isValidExtendedGameCounterMap(data.gamePoints, 10000000)) &&
+        (!('gameWins' in data) || isAllowedExtendedGameMap(data.gameWins)) &&
+        (!('gameMatches' in data) || isAllowedExtendedGameMap(data.gameMatches)) &&
+        (!('gamePoints' in data) || isAllowedExtendedGameMap(data.gamePoints)) &&
         data.totalOnlineWins <= data.totalOnlineMatches &&
         data.riskWins <= data.riskMatches &&
         data.chinatownWins <= data.chinatownMatches &&
         data.get('marsWins', 0) <= data.get('marsMatches', 0) &&
-        extendedWinsWithinMatches(data.get('gameWins', {}), data.get('gameMatches', {})) &&
-        data.totalOnlineMatches >= data.riskMatches + data.chinatownMatches + data.get('marsMatches', 0) + sumExtendedGameMap(data.get('gameMatches', {})) &&
-        data.totalOnlineWins >= data.riskWins + data.chinatownWins + data.get('marsWins', 0) + sumExtendedGameMap(data.get('gameWins', {})) &&
-        data.ratingPoints >= data.riskPoints + data.chinatownPoints + data.get('marsPoints', 0) + sumExtendedGameMap(data.get('gamePoints', {})) &&
+        data.totalOnlineMatches >= data.riskMatches + data.chinatownMatches + data.get('marsMatches', 0) &&
+        data.totalOnlineWins >= data.riskWins + data.chinatownWins + data.get('marsWins', 0) &&
+        data.ratingPoints >= data.riskPoints + data.chinatownPoints + data.get('marsPoints', 0) &&
         (!('lastMatchRoomId' in data) || data.lastMatchRoomId == '' || isValidRoomCode(data.lastMatchRoomId)) &&
         data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -667,6 +635,10 @@ service cloud.firestore {
         incGM.get(gid, 0) is int &&
         incGW.get(gid, 0) is int &&
         incGP.get(gid, 0) is int &&
+        incGM.get(gid, 0) >= 0 && incGM.get(gid, 0) <= 100000 &&
+        incGW.get(gid, 0) >= 0 && incGW.get(gid, 0) <= 100000 &&
+        incGP.get(gid, 0) >= 0 && incGP.get(gid, 0) <= 10000000 &&
+        incGW.get(gid, 0) <= incGM.get(gid, 0) &&
         incGM.get(gid, 0) == extGM.get(gid, 0) + 1 &&
         incGW.get(gid, 0) == extGW.get(gid, 0) + wonInc &&
         incGP.get(gid, 0) == extGP.get(gid, 0) + pts;
