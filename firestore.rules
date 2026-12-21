@@ -60,7 +60,10 @@ service cloud.firestore {
 
     function isAcceptedFriend(uidA, uidB) {
       let pairPath = /databases/$(database)/documents/friendships/$(friendshipPairId(uidA, uidB));
-      return exists(pairPath) && get(pairPath).data.status == 'ACCEPTED';
+      return exists(pairPath) &&
+        get(pairPath).data.status == 'ACCEPTED' &&
+        uidA in get(pairPath).data.memberUids &&
+        uidB in get(pairPath).data.memberUids;
     }
 
     // Server-side Telegram-style call authorization gate (evaluates private callee rules without leaking them)
@@ -181,7 +184,10 @@ service cloud.firestore {
         'SOLO_TRUMP', 'PLAYING', 'HAND_SCORING', 'MATCH_OVER',
         'HAKEM_SELECTION', 'TRUMP_SELECTION', 'BAAM_DECISION', 'HAND_SUMMARY',
         'PASSING', 'MOON_DECISION',
-        'CHOOSE_SUIT', 'CHOOSE_TARGET', 'ROUND_SUMMARY'
+        'CHOOSE_SUIT', 'CHOOSE_TARGET', 'ROUND_SUMMARY',
+        'ROLL_DICE', 'RESOLVE_SPACE', 'AUCTION', 'MANAGE_TURN', 'DEBT_RECOVERY',
+        'SETUP_SETTLEMENT_1', 'SETUP_ROAD_1', 'SETUP_SETTLEMENT_2', 'SETUP_ROAD_2',
+        'PRE_ROLL', 'GOLD_HARVEST_CHOICE', 'DISCARD_SEVEN', 'MOVE_ROBBER', 'STEAL_CARD', 'MAIN_TURN', 'ROAD_BUILDING_FREE'
       ];
     }
 
@@ -283,9 +289,29 @@ service cloud.firestore {
         'DOW_DRAW_SCAVENGER_GEAR',
         'DOW_RESOLVE_SCAVENGER_GEAR',
         'SHELEM_ACTION',
+        'SHELEM_HEARTBEAT',
+        'SHELEM_DISCONNECT',
+        'SHELEM_RECLAIM_SEAT',
         'HOKM_ACTION',
+        'HOKM_HEARTBEAT',
+        'HOKM_DISCONNECT',
+        'HOKM_RECLAIM_SEAT',
         'HEARTS_ACTION',
-        'HAFT_KHABIS_ACTION'
+        'HEARTS_HEARTBEAT',
+        'HEARTS_DISCONNECT',
+        'HEARTS_RECLAIM_SEAT',
+        'HAFT_KHABIS_ACTION',
+        'HAFT_KHABIS_HEARTBEAT',
+        'HAFT_KHABIS_DISCONNECT',
+        'HAFT_KHABIS_RECLAIM_SEAT',
+        'MONOPOLY_ACTION',
+        'MONOPOLY_HEARTBEAT',
+        'MONOPOLY_DISCONNECT',
+        'MONOPOLY_RECLAIM_SEAT',
+        'CATAN_ACTION',
+        'CATAN_HEARTBEAT',
+        'CATAN_DISCONNECT',
+        'CATAN_RECLAIM_SEAT'
       ];
     }
 
@@ -295,7 +321,7 @@ service cloud.firestore {
 
     // Registered GuildHall GameCatalog IDs
     function isValidGameId(gameId) {
-      return gameId in ['chinatown_1965', 'risk_world', 'terraforming_mars', 'dead_of_winter', 'shelem_classic', 'hokm_classic', 'hearts_classic', 'haft_khabis'];
+      return gameId in ['chinatown_1965', 'risk_world', 'terraforming_mars', 'dead_of_winter', 'shelem_classic', 'hokm_classic', 'hearts_classic', 'haft_khabis', 'monopoly_classic', 'catan_classic'];
     }
 
     function isValidMissionGameId(gameId) {
@@ -314,7 +340,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'gameId', 'roomCode', 'hostUid', 'memberUids', 'activeMemberUids', 'emptySince',
-          'roster', 'status', 'year', 'phase', 'revision', 'boardState', 'createdAt', 'updatedAt'
+          'roster', 'status', 'year', 'phase', 'revision', 'boardState',
+          'winnerUids', 'finishedPlayerCount', 'createdAt', 'updatedAt'
         ]) &&
         isValidGameId(data.gameId) &&
         isValidRoomCode(data.roomCode) &&
@@ -342,6 +369,19 @@ service cloud.firestore {
             (data.activeMemberUids.size() == 0 && ('emptySince' in data) && data.emptySince is timestamp && data.emptySince <= request.time)
           )
         ) &&
+        (
+          !('winnerUids' in data) ||
+          (
+            data.winnerUids is list &&
+            data.winnerUids.size() >= 0 &&
+            data.winnerUids.size() <= 6 &&
+            data.memberUids.hasAll(data.winnerUids)
+          )
+        ) &&
+        (
+          !('finishedPlayerCount' in data) ||
+          (data.finishedPlayerCount is int && data.finishedPlayerCount >= 1 && data.finishedPlayerCount <= 6)
+        ) &&
         data.roster is list && data.roster.size() >= 1 && data.roster.size() <= 6 &&
         data.roster[0] is map &&
         isValidRoomStatus(data.status) &&
@@ -353,6 +393,21 @@ service cloud.firestore {
         data.updatedAt is timestamp &&
         data.updatedAt <= request.time &&
         data.updatedAt >= request.time - duration.value(30, 's');
+    }
+
+    function isValidPrivateSeatState(data) {
+      return data.keys().hasAll([
+          'roomId', 'seatUid', 'gameId', 'revision', 'payload', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'roomId', 'seatUid', 'gameId', 'revision', 'payload', 'updatedAt'
+        ]) &&
+        isValidRoomCode(data.roomId) &&
+        isValidId(data.seatUid) &&
+        isValidGameId(data.gameId) &&
+        data.revision is int && data.revision >= 0 && data.revision <= 100000 &&
+        data.payload is map &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
     function isValidRoomAction(data) {
@@ -476,6 +531,15 @@ service cloud.firestore {
         data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isAllowedExtendedGameMap(m) {
+      return m is map &&
+        m.size() <= 7 &&
+        m.keys().hasOnly([
+          'dead_of_winter', 'shelem_classic', 'hokm_classic',
+          'hearts_classic', 'haft_khabis', 'monopoly_classic', 'catan_classic'
+        ]);
+    }
+
     function isValidLeaderboardEntry(data) {
       return data.keys().hasAll([
           'uid', 'displayName', 'avatarId',
@@ -490,6 +554,7 @@ service cloud.firestore {
           'riskWins', 'riskMatches', 'riskPoints',
           'chinatownWins', 'chinatownMatches', 'chinatownPoints',
           'marsWins', 'marsMatches', 'marsPoints',
+          'gameWins', 'gameMatches', 'gamePoints',
           'lastMatchRoomId', 'updatedAt'
         ]) &&
         isValidId(data.uid) &&
@@ -507,13 +572,16 @@ service cloud.firestore {
         (!('marsWins' in data) || (data.marsWins is int && data.marsWins >= 0 && data.marsWins <= 100000)) &&
         (!('marsMatches' in data) || (data.marsMatches is int && data.marsMatches >= 0 && data.marsMatches <= 100000)) &&
         (!('marsPoints' in data) || (data.marsPoints is int && data.marsPoints >= 0 && data.marsPoints <= 10000000)) &&
+        (!('gameWins' in data) || isAllowedExtendedGameMap(data.gameWins)) &&
+        (!('gameMatches' in data) || isAllowedExtendedGameMap(data.gameMatches)) &&
+        (!('gamePoints' in data) || isAllowedExtendedGameMap(data.gamePoints)) &&
         data.totalOnlineWins <= data.totalOnlineMatches &&
         data.riskWins <= data.riskMatches &&
         data.chinatownWins <= data.chinatownMatches &&
         data.get('marsWins', 0) <= data.get('marsMatches', 0) &&
-        data.totalOnlineMatches == data.riskMatches + data.chinatownMatches + data.get('marsMatches', 0) &&
-        data.totalOnlineWins == data.riskWins + data.chinatownWins + data.get('marsWins', 0) &&
-        data.ratingPoints == data.riskPoints + data.chinatownPoints + data.get('marsPoints', 0) &&
+        data.totalOnlineMatches >= data.riskMatches + data.chinatownMatches + data.get('marsMatches', 0) &&
+        data.totalOnlineWins >= data.riskWins + data.chinatownWins + data.get('marsWins', 0) &&
+        data.ratingPoints >= data.riskPoints + data.chinatownPoints + data.get('marsPoints', 0) &&
         (!('lastMatchRoomId' in data) || data.lastMatchRoomId == '' || isValidRoomCode(data.lastMatchRoomId)) &&
         data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -525,22 +593,126 @@ service cloud.firestore {
         isValidRoomCode(data.roomId) &&
         isValidGameId(data.gameId) &&
         data.won is bool &&
-        data.pointsAwarded is int && data.pointsAwarded >= 0 && data.pointsAwarded <= 150 &&
+        data.pointsAwarded is int &&
+        ((data.won && data.pointsAwarded >= 70 && data.pointsAwarded <= 150) || (!data.won && data.pointsAwarded >= 0 && data.pointsAwarded <= 35)) &&
         data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
-    function hasMatchingNewMatchReceipt(userId, roomId, pointsDelta, wonDelta, riskMatchDelta, ctMatchDelta, marsMatchDelta) {
+    function leaderboardStatsUnchanged(inc, ext) {
+      return inc.totalOnlineMatches == ext.totalOnlineMatches &&
+        inc.totalOnlineWins == ext.totalOnlineWins &&
+        inc.ratingPoints == ext.ratingPoints &&
+        inc.riskMatches == ext.riskMatches && inc.riskWins == ext.riskWins && inc.riskPoints == ext.riskPoints &&
+        inc.chinatownMatches == ext.chinatownMatches && inc.chinatownWins == ext.chinatownWins && inc.chinatownPoints == ext.chinatownPoints &&
+        inc.get('marsMatches', 0) == ext.get('marsMatches', 0) && inc.get('marsWins', 0) == ext.get('marsWins', 0) && inc.get('marsPoints', 0) == ext.get('marsPoints', 0) &&
+        inc.get('gameMatches', {}) == ext.get('gameMatches', {}) &&
+        inc.get('gameWins', {}) == ext.get('gameWins', {}) &&
+        inc.get('gamePoints', {}) == ext.get('gamePoints', {}) &&
+        inc.get('lastMatchRoomId', '') == ext.get('lastMatchRoomId', '');
+    }
+
+    function hasMatchingExtendedGameDelta(gid, wonInc, pts, inc, ext) {
+      let incGM = inc.get('gameMatches', {});
+      let extGM = ext.get('gameMatches', {});
+      let incGW = inc.get('gameWins', {});
+      let extGW = ext.get('gameWins', {});
+      let incGP = inc.get('gamePoints', {});
+      let extGP = ext.get('gamePoints', {});
+      return inc.riskMatches == ext.get('riskMatches', 0) &&
+        inc.riskWins == ext.get('riskWins', 0) &&
+        inc.riskPoints == ext.get('riskPoints', 0) &&
+        inc.chinatownMatches == ext.get('chinatownMatches', 0) &&
+        inc.chinatownWins == ext.get('chinatownWins', 0) &&
+        inc.chinatownPoints == ext.get('chinatownPoints', 0) &&
+        inc.get('marsMatches', 0) == ext.get('marsMatches', 0) &&
+        inc.get('marsWins', 0) == ext.get('marsWins', 0) &&
+        inc.get('marsPoints', 0) == ext.get('marsPoints', 0) &&
+        incGM.diff(extGM).affectedKeys().hasOnly([gid]) &&
+        incGW.diff(extGW).affectedKeys().hasOnly([gid]) &&
+        incGP.diff(extGP).affectedKeys().hasOnly([gid]) &&
+        incGM.get(gid, 0) is int &&
+        incGW.get(gid, 0) is int &&
+        incGP.get(gid, 0) is int &&
+        incGM.get(gid, 0) == extGM.get(gid, 0) + 1 &&
+        incGW.get(gid, 0) == extGW.get(gid, 0) + wonInc &&
+        incGP.get(gid, 0) == extGP.get(gid, 0) + pts;
+    }
+
+    function hasMatchingGameCounterDelta(gid, wonInc, pts, inc, ext) {
+      return gid == 'risk_world'
+        ? (
+            inc.riskMatches == ext.get('riskMatches', 0) + 1 &&
+            inc.riskWins == ext.get('riskWins', 0) + wonInc &&
+            inc.riskPoints == ext.get('riskPoints', 0) + pts &&
+            inc.chinatownMatches == ext.get('chinatownMatches', 0) &&
+            inc.chinatownWins == ext.get('chinatownWins', 0) &&
+            inc.chinatownPoints == ext.get('chinatownPoints', 0) &&
+            inc.get('marsMatches', 0) == ext.get('marsMatches', 0) &&
+            inc.get('marsWins', 0) == ext.get('marsWins', 0) &&
+            inc.get('marsPoints', 0) == ext.get('marsPoints', 0) &&
+            inc.get('gameMatches', {}) == ext.get('gameMatches', {}) &&
+            inc.get('gameWins', {}) == ext.get('gameWins', {}) &&
+            inc.get('gamePoints', {}) == ext.get('gamePoints', {})
+          )
+        : gid == 'chinatown_1965'
+          ? (
+              inc.chinatownMatches == ext.get('chinatownMatches', 0) + 1 &&
+              inc.chinatownWins == ext.get('chinatownWins', 0) + wonInc &&
+              inc.chinatownPoints == ext.get('chinatownPoints', 0) + pts &&
+              inc.riskMatches == ext.get('riskMatches', 0) &&
+              inc.riskWins == ext.get('riskWins', 0) &&
+              inc.riskPoints == ext.get('riskPoints', 0) &&
+              inc.get('marsMatches', 0) == ext.get('marsMatches', 0) &&
+              inc.get('marsWins', 0) == ext.get('marsWins', 0) &&
+              inc.get('marsPoints', 0) == ext.get('marsPoints', 0) &&
+              inc.get('gameMatches', {}) == ext.get('gameMatches', {}) &&
+              inc.get('gameWins', {}) == ext.get('gameWins', {}) &&
+              inc.get('gamePoints', {}) == ext.get('gamePoints', {})
+            )
+          : gid == 'terraforming_mars'
+            ? (
+                inc.get('marsMatches', 0) == ext.get('marsMatches', 0) + 1 &&
+                inc.get('marsWins', 0) == ext.get('marsWins', 0) + wonInc &&
+                inc.get('marsPoints', 0) == ext.get('marsPoints', 0) + pts &&
+                inc.riskMatches == ext.get('riskMatches', 0) &&
+                inc.riskWins == ext.get('riskWins', 0) &&
+                inc.riskPoints == ext.get('riskPoints', 0) &&
+                inc.chinatownMatches == ext.get('chinatownMatches', 0) &&
+                inc.chinatownWins == ext.get('chinatownWins', 0) &&
+                inc.chinatownPoints == ext.get('chinatownPoints', 0) &&
+                inc.get('gameMatches', {}) == ext.get('gameMatches', {}) &&
+                inc.get('gameWins', {}) == ext.get('gameWins', {}) &&
+                inc.get('gamePoints', {}) == ext.get('gamePoints', {})
+              )
+            : hasMatchingExtendedGameDelta(gid, wonInc, pts, inc, ext);
+    }
+
+    function hasMatchingNewMatchReceipt(userId, roomId, inc, ext) {
       let receiptPath = /databases/$(database)/documents/users/$(userId)/onlineMatchReceipts/$(roomId);
+      let receipt = getAfter(receiptPath).data;
+      let wonInc = receipt.won ? 1 : 0;
       return isValidRoomCode(roomId) &&
         !exists(receiptPath) &&
         existsAfter(receiptPath) &&
-        getAfter(receiptPath).data.pointsAwarded == pointsDelta &&
-        getAfter(receiptPath).data.won == (wonDelta == 1) &&
-        (
-          (riskMatchDelta == 1 && ctMatchDelta == 0 && marsMatchDelta == 0 && getAfter(receiptPath).data.gameId == 'risk_world') ||
-          (ctMatchDelta == 1 && riskMatchDelta == 0 && marsMatchDelta == 0 && getAfter(receiptPath).data.gameId == 'chinatown_1965') ||
-          (marsMatchDelta == 1 && riskMatchDelta == 0 && ctMatchDelta == 0 && getAfter(receiptPath).data.gameId == 'terraforming_mars')
-        );
+        (inc.totalOnlineMatches - ext.get('totalOnlineMatches', 0)) == 1 &&
+        (inc.totalOnlineWins - ext.get('totalOnlineWins', 0)) == wonInc &&
+        (inc.ratingPoints - ext.get('ratingPoints', 0)) == receipt.pointsAwarded &&
+        hasMatchingGameCounterDelta(receipt.gameId, wonInc, receipt.pointsAwarded, inc, ext);
+    }
+
+    function matchesFinishedOnlineRoom(roomId, uid, inc) {
+      let roomPath = /databases/$(database)/documents/onlineRooms/$(roomId);
+      let room = get(roomPath).data;
+      return exists(roomPath) &&
+        room.status == 'FINISHED' &&
+        room.phase in ['GAME_OVER', 'MATCH_OVER', 'MARS_GAME_OVER'] &&
+        room.revision >= 1 &&
+        room.gameId == inc.gameId &&
+        uid in room.memberUids &&
+        room.memberUids.size() >= 2 &&
+        'winnerUids' in room &&
+        room.winnerUids is list &&
+        inc.won == (uid in room.winnerUids);
     }
 
     function isValidBlockedUser(data) {
@@ -675,6 +847,28 @@ service cloud.firestore {
         data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidMissionSlot(s) {
+      return s is map &&
+        s.templateId is string && s.templateId != '' && s.templateId != 'daily_chest_bonus' &&
+        s.target is int && s.target >= 1 &&
+        s.progress is int && s.progress >= 0 && s.progress <= s.target &&
+        s.claimed is bool &&
+        s.get('coinReward', 1) is int && s.get('coinReward', 1) >= 1 && s.get('coinReward', 1) <= 200;
+    }
+
+    function areValidMissionSlots(m) {
+      return m is list && m.size() >= 1 && m.size() <= 5 &&
+        isValidMissionSlot(m[0]) &&
+        (m.size() < 2 || isValidMissionSlot(m[1])) &&
+        (m.size() < 3 || isValidMissionSlot(m[2]));
+    }
+
+    function preservesClaimedSlot(incM, extM, idx) {
+      return extM.size() <= idx ||
+        extM[idx].get('claimed', false) != true ||
+        (incM.size() > idx && incM[idx].claimed == true && incM[idx].templateId == extM[idx].templateId);
+    }
+
     function isValidDailyMissionProfile(data) {
       return data.keys().hasAll([
           'userId', 'dayKey', 'rerollCount', 'missions', 'guildCoins',
@@ -701,6 +895,49 @@ service cloud.firestore {
         data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function canUpdateDailyMissionWallet(inc, ext, userId) {
+      let missionsChanged = inc.missions != ext.missions;
+      return isValidDailyMissionProfile(inc) &&
+        (!missionsChanged || areValidMissionSlots(inc.missions)) &&
+        inc.userId == ext.userId &&
+        inc.createdAt == ext.createdAt &&
+        inc.totalMissionsCompleted >= ext.totalMissionsCompleted &&
+        inc.totalMissionsCompleted <= ext.totalMissionsCompleted + 1 &&
+        inc.streakDays <= ext.streakDays + 1 &&
+        (
+          inc.dayKey != ext.dayKey ||
+          (
+            inc.rerollCount >= ext.rerollCount &&
+            (!ext.dailyBonusClaimed || inc.dailyBonusClaimed) &&
+            (
+              !missionsChanged ||
+              (
+                preservesClaimedSlot(inc.missions, ext.missions, 0) &&
+                preservesClaimedSlot(inc.missions, ext.missions, 1) &&
+                preservesClaimedSlot(inc.missions, ext.missions, 2)
+              )
+            )
+          )
+        ) &&
+        (
+          inc.guildCoins == ext.guildCoins ||
+          (
+            inc.guildCoins > ext.guildCoins &&
+            inc.dayKey == serverUtcDayKey() &&
+            'lastRewardId' in inc &&
+            inc.lastRewardId != ext.get('lastRewardId', '') &&
+            hasMatchingNewCoinCredit(userId, inc.lastRewardId, inc.guildCoins - ext.guildCoins)
+          ) ||
+          (
+            inc.guildCoins < ext.guildCoins &&
+            inc.guildCoins >= 0 &&
+            'lastRewardId' in inc &&
+            inc.lastRewardId != ext.get('lastRewardId', '') &&
+            hasMatchingNewCoinSpend(userId, inc.lastRewardId, inc.guildCoins - ext.guildCoins)
+          )
+        );
+    }
+
     function isValidMissionRewardClaim(data) {
       return data.keys().hasAll([
           'userId', 'dayKey', 'rewardType', 'templateId', 'gameId',
@@ -724,6 +961,22 @@ service cloud.firestore {
         data.missionTitle is string && data.missionTitle.size() >= 1 && data.missionTitle.size() <= 80 &&
         data.coinsAwarded is int && data.coinsAwarded == missionRewardForTemplate(data.templateId) &&
         data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function hasCompletedAssignedMissionSlot(userId, dayKey, slotIndex, templateId) {
+      let walletPath = /databases/$(database)/documents/users/$(userId)/dailyMissions/current;
+      return exists(walletPath) &&
+        get(walletPath).data.dayKey == dayKey &&
+        get(walletPath).data.missions is list &&
+        slotIndex >= 0 &&
+        slotIndex < get(walletPath).data.missions.size() &&
+        get(walletPath).data.missions[slotIndex] is map &&
+        get(walletPath).data.missions[slotIndex].templateId == templateId &&
+        get(walletPath).data.missions[slotIndex].target is int &&
+        get(walletPath).data.missions[slotIndex].target > 0 &&
+        get(walletPath).data.missions[slotIndex].progress is int &&
+        get(walletPath).data.missions[slotIndex].progress >= get(walletPath).data.missions[slotIndex].target &&
+        get(walletPath).data.missions[slotIndex].claimed == false;
     }
 
     function hasAllDailyMissionSlotsClaimed(userId, dayKey) {
@@ -777,7 +1030,7 @@ service cloud.firestore {
         incoming().roster.size() == 1 &&
         incoming().status == 'LOBBY' &&
         incoming().year == 1 &&
-        incoming().phase in ['DEAL_LOTS', 'SETUP_CLAIM', 'REINFORCE', 'MARS_CORP_SELECT', 'PLAYER_TURNS', 'BIDDING', 'HAKEM_SELECTION', 'PASSING', 'PLAYING'] &&
+        incoming().phase in ['DEAL_LOTS', 'SETUP_CLAIM', 'REINFORCE', 'MARS_CORP_SELECT', 'PLAYER_TURNS', 'BIDDING', 'HAKEM_SELECTION', 'PASSING', 'PLAYING', 'ROLL_DICE', 'SETUP_SETTLEMENT_1'] &&
         incoming().revision == 0;
 
       function canUpdateRoomPresence(inc, ext, uid) {
@@ -815,46 +1068,59 @@ service cloud.firestore {
       function canApplyRoomUpdate(inc, ext, uid) {
         let changed = inc.diff(ext).affectedKeys();
         return (
-          // Action 1: Join an open LOBBY room (adds only self, enforces host block check)
-          (
-            ext.status == 'LOBBY' &&
-            inc.status == 'LOBBY' &&
-            !(uid in ext.memberUids) &&
-            (uid in inc.memberUids) &&
-            ext.memberUids.size() < 6 &&
-            inc.memberUids.size() == ext.memberUids.size() + 1 &&
-            inc.memberUids.hasAll(ext.memberUids) &&
-            changed.hasOnly(['memberUids', 'activeMemberUids', 'emptySince', 'roster', 'updatedAt']) &&
-            request.time < ext.updatedAt + duration.value(1, 'h') &&
-            !isBlockedBetween(uid, ext.hostUid)
-          ) ||
-          // Action 2: Leave an open LOBBY room (non-host removes only self)
-          (
-            ext.status == 'LOBBY' &&
-            inc.status == 'LOBBY' &&
-            (uid in ext.memberUids) &&
-            uid != ext.hostUid &&
-            !(uid in inc.memberUids) &&
-            inc.memberUids.size() == ext.memberUids.size() - 1 &&
-            ext.memberUids.hasAll(inc.memberUids) &&
-            changed.hasOnly(['memberUids', 'activeMemberUids', 'emptySince', 'roster', 'updatedAt'])
-          ) ||
-          // Action 3: Member updates lobby seat settings without altering seat count
-          (
-            ext.status == 'LOBBY' &&
-            inc.status == 'LOBBY' &&
-            (uid in ext.memberUids) &&
-            inc.roster.size() == ext.roster.size() &&
-            changed.hasOnly(['roster', 'updatedAt'])
-          ) ||
           // Action 4: Host starts game or commits authoritative state update
+          // (no LOBBY -> FINISHED shortcut; finishing requires IN_PROGRESS, revision advance, and a terminal game-over phase)
           (
             uid == ext.hostUid &&
             inc.revision >= ext.revision &&
-            changed.hasOnly(['roster', 'status', 'year', 'phase', 'revision', 'boardState', 'updatedAt'])
+            (
+              inc.status != 'FINISHED' ||
+              (
+                ext.status == 'IN_PROGRESS' &&
+                inc.revision > ext.revision &&
+                inc.phase in ['GAME_OVER', 'MATCH_OVER', 'MARS_GAME_OVER']
+              )
+            ) &&
+            changed.hasOnly(['roster', 'status', 'year', 'phase', 'revision', 'boardState', 'winnerUids', 'finishedPlayerCount', 'updatedAt'])
+          ) ||
+          // Actions 1-3: Lobby membership and seat settings
+          (
+            ext.status == 'LOBBY' &&
+            inc.status == 'LOBBY' &&
+            (
+              // Action 1: Join an open LOBBY room (adds only self, enforces host block check)
+              (
+                !(uid in ext.memberUids) &&
+                (uid in inc.memberUids) &&
+                ext.memberUids.size() < 6 &&
+                inc.memberUids.size() == ext.memberUids.size() + 1 &&
+                inc.memberUids.hasAll(ext.memberUids) &&
+                changed.hasOnly(['memberUids', 'activeMemberUids', 'emptySince', 'roster', 'updatedAt']) &&
+                request.time < ext.updatedAt + duration.value(1, 'h') &&
+                !isBlockedBetween(uid, ext.hostUid)
+              ) ||
+              // Action 2: Leave an open LOBBY room (non-host removes only self)
+              (
+                (uid in ext.memberUids) &&
+                uid != ext.hostUid &&
+                !(uid in inc.memberUids) &&
+                inc.memberUids.size() == ext.memberUids.size() - 1 &&
+                ext.memberUids.hasAll(inc.memberUids) &&
+                changed.hasOnly(['memberUids', 'activeMemberUids', 'emptySince', 'roster', 'updatedAt'])
+              ) ||
+              // Action 3: Member updates lobby seat settings without altering seat count
+              (
+                (uid in ext.memberUids) &&
+                inc.roster.size() == ext.roster.size() &&
+                changed.hasOnly(['roster', 'updatedAt'])
+              )
+            )
           ) ||
           // Action 5: Member presence enter/resume or leave (strict self-only activeMemberUids)
-          canUpdateRoomPresence(inc, ext, uid)
+          (
+            changed.hasOnly(['activeMemberUids', 'emptySince', 'updatedAt']) &&
+            canUpdateRoomPresence(inc, ext, uid)
+          )
         );
       }
 
@@ -866,8 +1132,8 @@ service cloud.firestore {
         request.resource.data.roomCode == resource.data.roomCode &&
         request.resource.data.hostUid == resource.data.hostUid &&
         request.resource.data.createdAt == resource.data.createdAt &&
-        isValidOnlineRoom(request.resource.data) &&
-        canApplyRoomUpdate(request.resource.data, resource.data, request.auth.uid);
+        canApplyRoomUpdate(request.resource.data, resource.data, request.auth.uid) &&
+        isValidOnlineRoom(request.resource.data);
 
       // Delete allowed by host in LOBBY, by any member after >= 90s empty, OR by any member after >= 1h inactivity
       allow delete: if isSignedIn() &&
@@ -1011,6 +1277,35 @@ service cloud.firestore {
             )
           );
       }
+
+      // Collection 2d: Per-Seat Private Online State (Hands, Secret Missions, Hidden Draws)
+      // Strict owner-only read and host-only write so opponents can never inspect private state.
+      match /privateSeats/{seatUid} {
+        allow get: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          isValidId(seatUid) &&
+          request.auth.uid == seatUid &&
+          exists(/databases/$(database)/documents/onlineRooms/$(roomId)) &&
+          request.auth.uid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.memberUids;
+
+        allow list: if false;
+
+        allow create, update: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          isValidId(seatUid) &&
+          isValidPrivateSeatState(incoming()) &&
+          incoming().roomId == roomId &&
+          incoming().seatUid == seatUid &&
+          exists(/databases/$(database)/documents/onlineRooms/$(roomId)) &&
+          get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.hostUid == request.auth.uid &&
+          seatUid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.memberUids;
+
+        allow delete: if isSignedIn() &&
+          isValidRoomCode(roomId) &&
+          isValidId(seatUid) &&
+          exists(/databases/$(database)/documents/onlineRooms/$(roomId)) &&
+          get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.hostUid == request.auth.uid;
+      }
     }
 
     // Collection 3: Per-User Career Match Ledger
@@ -1145,6 +1440,7 @@ service cloud.firestore {
         request.auth.uid == userId &&
         docId == 'current' &&
         isValidDailyMissionProfile(incoming()) &&
+        areValidMissionSlots(incoming().missions) &&
         incoming().userId == request.auth.uid &&
         incoming().totalMissionsCompleted == 0 &&
         (
@@ -1158,40 +1454,7 @@ service cloud.firestore {
       allow update: if isSignedIn() &&
         request.auth.uid == userId &&
         docId == 'current' &&
-        isValidDailyMissionProfile(incoming()) &&
-        incoming().userId == existing().userId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().totalMissionsCompleted >= existing().totalMissionsCompleted &&
-        incoming().totalMissionsCompleted <= existing().totalMissionsCompleted + 1 &&
-        incoming().streakDays <= existing().streakDays + 1 &&
-        (
-          // No coin balance change (progress sync, reroll, day rotation)
-          incoming().guildCoins == existing().guildCoins ||
-          // Atomic coin grant verified against a newly created immutable missionReward or dailyCoinClaim receipt
-          (
-            incoming().guildCoins > existing().guildCoins &&
-            incoming().dayKey == serverUtcDayKey() &&
-            'lastRewardId' in incoming() &&
-            incoming().lastRewardId != existing().get('lastRewardId', '') &&
-            hasMatchingNewCoinCredit(
-              userId,
-              incoming().lastRewardId,
-              incoming().guildCoins - existing().guildCoins
-            )
-          ) ||
-          // Atomic coin spend verified against a newly created immutable coinTransaction receipt
-          (
-            incoming().guildCoins < existing().guildCoins &&
-            incoming().guildCoins >= 0 &&
-            'lastRewardId' in incoming() &&
-            incoming().lastRewardId != existing().get('lastRewardId', '') &&
-            hasMatchingNewCoinSpend(
-              userId,
-              incoming().lastRewardId,
-              incoming().guildCoins - existing().guildCoins
-            )
-          )
-        );
+        canUpdateDailyMissionWallet(request.resource.data, resource.data, userId);
 
       allow delete: if false;
     }
@@ -1215,7 +1478,8 @@ service cloud.firestore {
         (
           (
             incoming().rewardType == 'MISSION_CLAIM' &&
-            rewardId == (incoming().dayKey + '_slot' + string(incoming().slotIndex))
+            rewardId == (incoming().dayKey + '_slot' + string(incoming().slotIndex)) &&
+            hasCompletedAssignedMissionSlot(userId, incoming().dayKey, incoming().slotIndex, incoming().templateId)
           ) ||
           (
             incoming().rewardType == 'DAILY_CHEST' &&
@@ -1289,10 +1553,7 @@ service cloud.firestore {
         isValidOnlineMatchReceipt(incoming()) &&
         incoming().userId == request.auth.uid &&
         incoming().roomId == roomId &&
-        exists(/databases/$(database)/documents/onlineRooms/$(roomId)) &&
-        get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.status == 'FINISHED' &&
-        get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.gameId == incoming().gameId &&
-        request.auth.uid in get(/databases/$(database)/documents/onlineRooms/$(roomId)).data.memberUids;
+        matchesFinishedOnlineRoom(roomId, request.auth.uid, incoming());
 
       allow update: if false;
 
@@ -1335,11 +1596,14 @@ service cloud.firestore {
         isValidLeaderboardEntry(incoming()) &&
         incoming().uid == request.auth.uid &&
         (
-          // Zero-stat profile registration
+          // Zero-stat profile registration (extended game maps must also be empty)
           (
             incoming().totalOnlineMatches == 0 &&
             incoming().totalOnlineWins == 0 &&
-            incoming().ratingPoints == 0
+            incoming().ratingPoints == 0 &&
+            incoming().get('gameMatches', {}).size() == 0 &&
+            incoming().get('gameWins', {}).size() == 0 &&
+            incoming().get('gamePoints', {}).size() == 0
           ) ||
           // First online match result paired atomically with a verified finished-room receipt
           (
@@ -1350,11 +1614,8 @@ service cloud.firestore {
             hasMatchingNewMatchReceipt(
               profileUid,
               incoming().lastMatchRoomId,
-              incoming().ratingPoints,
-              incoming().totalOnlineWins,
-              incoming().riskMatches,
-              incoming().chinatownMatches,
-              incoming().get('marsMatches', 0)
+              incoming(),
+              {}
             )
           )
         );
@@ -1366,47 +1627,16 @@ service cloud.firestore {
         incoming().uid == existing().uid &&
         (
           // Identity-only sync (display name & avatar) without altering competitive stats
-          (
-            incoming().totalOnlineMatches == existing().totalOnlineMatches &&
-            incoming().totalOnlineWins == existing().totalOnlineWins &&
-            incoming().ratingPoints == existing().ratingPoints &&
-            incoming().riskMatches == existing().riskMatches &&
-            incoming().riskWins == existing().riskWins &&
-            incoming().riskPoints == existing().riskPoints &&
-            incoming().chinatownMatches == existing().chinatownMatches &&
-            incoming().chinatownWins == existing().chinatownWins &&
-            incoming().chinatownPoints == existing().chinatownPoints &&
-            incoming().get('marsMatches', 0) == existing().get('marsMatches', 0) &&
-            incoming().get('marsWins', 0) == existing().get('marsWins', 0) &&
-            incoming().get('marsPoints', 0) == existing().get('marsPoints', 0) &&
-            incoming().get('lastMatchRoomId', '') == existing().get('lastMatchRoomId', '')
-          ) ||
+          leaderboardStatsUnchanged(incoming(), existing()) ||
           // Single-match stat increment verified atomically against a newly created finished-room receipt
           (
-            incoming().totalOnlineMatches == existing().totalOnlineMatches + 1 &&
-            incoming().totalOnlineWins >= existing().totalOnlineWins &&
-            incoming().totalOnlineWins <= existing().totalOnlineWins + 1 &&
-            incoming().ratingPoints >= existing().ratingPoints &&
-            incoming().ratingPoints <= existing().ratingPoints + 150 &&
-            incoming().riskMatches >= existing().riskMatches &&
-            incoming().riskWins >= existing().riskWins &&
-            incoming().riskPoints >= existing().riskPoints &&
-            incoming().chinatownMatches >= existing().chinatownMatches &&
-            incoming().chinatownWins >= existing().chinatownWins &&
-            incoming().chinatownPoints >= existing().chinatownPoints &&
-            incoming().get('marsMatches', 0) >= existing().get('marsMatches', 0) &&
-            incoming().get('marsWins', 0) >= existing().get('marsWins', 0) &&
-            incoming().get('marsPoints', 0) >= existing().get('marsPoints', 0) &&
             'lastMatchRoomId' in incoming() &&
             incoming().lastMatchRoomId != existing().get('lastMatchRoomId', '') &&
             hasMatchingNewMatchReceipt(
               profileUid,
               incoming().lastMatchRoomId,
-              incoming().ratingPoints - existing().ratingPoints,
-              incoming().totalOnlineWins - existing().totalOnlineWins,
-              incoming().riskMatches - existing().riskMatches,
-              incoming().chinatownMatches - existing().chinatownMatches,
-              incoming().get('marsMatches', 0) - existing().get('marsMatches', 0)
+              incoming(),
+              existing()
             )
           )
         );
@@ -1427,6 +1657,7 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
         isValidId(friendshipId) &&
         isValidFriendship(incoming()) &&
+        friendshipId == friendshipPairId(incoming().requesterUid, incoming().recipientUid) &&
         incoming().requesterUid == request.auth.uid &&
         incoming().status == 'PENDING' &&
         !isBlockedBetween(incoming().requesterUid, incoming().recipientUid);

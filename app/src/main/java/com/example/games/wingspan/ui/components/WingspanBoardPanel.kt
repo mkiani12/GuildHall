@@ -1,5 +1,7 @@
 package com.example.games.wingspan.ui.components
 
+import com.example.core.theme.WingspanArtPalette
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -85,10 +87,10 @@ fun WingspanCenterBoard(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            Color(0x99101F1A),
-                            Color(0x66101F1A),
-                            Color(0x8C101F1A),
-                            Color(0xCC101F1A),
+                            WingspanArtPalette.C_99101F1A,
+                            WingspanArtPalette.C_66101F1A,
+                            WingspanArtPalette.C_8C101F1A,
+                            WingspanArtPalette.C_CC101F1A,
                         )
                     )
                 )
@@ -116,7 +118,7 @@ fun WingspanCenterBoard(
                     )
                     Text(
                         text = strings.roundsLeftText(state.round),
-                        color = Color(0xFFFBF4E6),
+                        color = WingspanArtPalette.C_FFFBF4E6,
                         fontFamily = WingspanTokens.displayFont(),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
@@ -134,19 +136,19 @@ fun WingspanCenterBoard(
                                     when {
                                         current -> WingspanTokens.GoldBright
                                         done -> WingspanTokens.Forest.copy(alpha = 0.85f)
-                                        else -> Color(0x55101F1A)
+                                        else -> WingspanArtPalette.C_55101F1A
                                     }
                                 )
                                 .border(
                                     1.dp,
-                                    if (current) Color(0xFFFFF6DC) else WingspanTokens.GoldBright.copy(alpha = 0.5f),
+                                    if (current) WingspanArtPalette.C_FFFFF6DC else WingspanTokens.GoldBright.copy(alpha = 0.5f),
                                     CircleShape,
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = strings.digits(r),
-                                color = if (current) Color(0xFF33240A) else Color(0xFFF1E6D0),
+                                color = if (current) WingspanArtPalette.C_FF33240A else WingspanArtPalette.C_FFF1E6D0,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
                             )
@@ -161,7 +163,7 @@ fun WingspanCenterBoard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xB313241F))
+                    .background(WingspanArtPalette.C_B313241F)
                     .border(1.dp, WingspanTokens.GoldBright.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -191,14 +193,14 @@ fun WingspanCenterBoard(
                     )
                     Text(
                         text = strings.roundGoal(goal.type),
-                        color = Color(0xFFFCF6E8),
+                        color = WingspanArtPalette.C_FFFCF6E8,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                val modeColor = if (goal.mode == GoalScoringMode.GREEN_MAJORITY) Color(0xFF7FC8A0) else Color(0xFF8BC7EE)
+                val modeColor = if (goal.mode == GoalScoringMode.GREEN_MAJORITY) WingspanArtPalette.C_FF7FC8A0 else WingspanArtPalette.C_FF8BC7EE
                 Column(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
@@ -216,7 +218,7 @@ fun WingspanCenterBoard(
                     )
                     Text(
                         text = strings.scoringMode(goal.mode),
-                        color = Color(0xFFF0E8DA),
+                        color = WingspanArtPalette.C_FFF0E8DA,
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -245,7 +247,7 @@ fun WingspanCenterBoard(
                 )
                 Text(
                     text = strings.cardsCountText(state.tray.size),
-                    color = Color(0xFFE7DBC5),
+                    color = WingspanArtPalette.C_FFE7DBC5,
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -275,13 +277,13 @@ fun WingspanCenterBoard(
                             .fillMaxWidth()
                             .height(90.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0x55101F1A))
+                            .background(WingspanArtPalette.C_55101F1A)
                             .border(1.dp, WingspanTokens.GoldBright.copy(alpha = 0.3f), RoundedCornerShape(14.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = strings.t("The tray refills at round end.", "سینی در پایان دور پر می‌شود."),
-                            color = Color(0xFFE7DBC5),
+                            color = WingspanArtPalette.C_FFE7DBC5,
                             fontSize = 11.sp,
                         )
                     }
@@ -298,7 +300,7 @@ fun WingspanCenterBoard(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xCC13231E))
+                        .background(WingspanArtPalette.C_CC13231E)
                         .border(1.dp, WingspanTokens.GoldBright.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
                         .padding(horizontal = 9.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -328,7 +330,7 @@ fun WingspanCenterBoard(
                         if (state.nectarEnabled) {
                             Text(
                                 text = "· ${strings.food(FoodType.NECTAR)}",
-                                color = Color(0xFFE7DBC5),
+                                color = WingspanArtPalette.C_FFE7DBC5,
                                 fontSize = 8.5.sp,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -343,7 +345,7 @@ fun WingspanCenterBoard(
                     WingspanDeckStack(count = state.deck.size, strings = strings, width = 58.dp, height = 82.dp)
                     Text(
                         text = "${strings.deckLabel} · ${strings.digits(state.deck.size)}",
-                        color = Color(0xFFE9DEC8),
+                        color = WingspanArtPalette.C_FFE9DEC8,
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -379,8 +381,8 @@ fun WingspanFeederDice(
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                Color(0xFFFFFAEE),
-                                Color(0xFFEDDFC3),
+                                WingspanArtPalette.C_FFFFFAEE,
+                                WingspanArtPalette.C_FFEDDFC3,
                             )
                         )
                     )
@@ -403,7 +405,7 @@ fun WingspanFeederDice(
                         modifier = Modifier
                             .size(dieSize * 0.4f)
                             .clip(CircleShape)
-                            .background(Color(0x22000000))
+                            .background(WingspanArtPalette.C_22000000)
                     )
                 }
             }

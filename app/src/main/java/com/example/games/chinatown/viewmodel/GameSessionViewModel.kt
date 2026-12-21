@@ -84,7 +84,6 @@ import com.example.games.chinatown.model.BusinessType
 import com.example.games.chinatown.model.ChinatownBotDifficulty
 import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.model.GamePhase
-import com.example.games.risk.model.RiskMatchOptions
 import com.example.games.chinatown.model.GameState
 import com.example.games.chinatown.model.LobbySeat
 import com.example.games.chinatown.model.PlayerAction
@@ -191,6 +190,8 @@ data class SessionUiState(
     val showUpdateDialog: Boolean = false,
     val localDisplayName: String = "Guild Player",
     val localAvatarId: Int = 0,
+    val localFrameId: String = com.example.core.profile.GuildProfileFrame.CLASSIC_BRASS.id,
+    val localTitleId: String = com.example.core.profile.GuildProfileTitle.GUILD_INITIATE.id,
     val localProfile: LocalProfileEntity? = null,
     val localMatchHistory: List<LocalMatchHistoryEntity> = emptyList(),
     val hokmMatchRecords: List<com.example.games.hokm.stats.HokmMatchRecord> = emptyList(),
@@ -417,6 +418,16 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     }
                     current.copy(localAvatarId = savedAvatar, passAndPlaySeats = updatedSeats)
                 }
+            }
+        }
+        viewModelScope.launch {
+            prefs.profileFrameId.collect { savedFrame ->
+                _uiState.update { it.copy(localFrameId = savedFrame) }
+            }
+        }
+        viewModelScope.launch {
+            prefs.profileTitleId.collect { savedTitle ->
+                _uiState.update { it.copy(localTitleId = savedTitle) }
             }
         }
         viewModelScope.launch {
@@ -1026,6 +1037,22 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 getFirestoreRepo()?.archiveHokmMatchRecord(detailedRecord)?.onSuccess {
                     hokmStatsStore.markSyncedToCloud(detailedRecord.matchId)
                 }
+                if (storageMode == GameMode.ONLINE.name) {
+                    val verifiedRoomCode = completion.onlineRoomCode
+                        ?: _uiState.value.activeOnlineRoomCode
+                        ?: _uiState.value.activeOnlineRoom?.roomCode
+                    if (!verifiedRoomCode.isNullOrBlank()) {
+                        getLeaderboardRepo()?.recordOnlineMatchResult(
+                            roomCode = verifiedRoomCode,
+                            gameId = GameCatalog.HOKM_ID,
+                            won = completion.wonMatch,
+                            playerCount = 4,
+                            rank = completion.localRank.coerceIn(1, 4),
+                            displayName = _uiState.value.localDisplayName.ifBlank { user.displayName ?: completion.localPlayerName },
+                            avatarId = _uiState.value.localAvatarId,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1056,6 +1083,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 com.example.games.hearts.model.HeartsPlayMode.NEARBY -> GameMode.NEARBY_LOCAL.name
                 com.example.games.hearts.model.HeartsPlayMode.PASS_AND_PLAY -> GameMode.PASS_AND_PLAY.name
             }
+            val heartsPlayerCount = completion.playerCount.coerceIn(2, 10)
             localStorageRepo.recordCompletedMatch(
                 matchKey = "hearts_${completion.sessionId}",
                 gameId = GameCatalog.HEARTS_ID,
@@ -1063,8 +1091,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 playerName = completion.localPlayerName,
                 winnerName = completion.winnerName,
                 finalCash = completion.localTotalScore.coerceAtLeast(0),
-                rank = completion.localRank.coerceIn(1, 5),
-                playerCount = completion.localRank.coerceIn(2, 5).coerceAtLeast(4),
+                rank = completion.localRank.coerceIn(1, heartsPlayerCount),
+                playerCount = heartsPlayerCount,
                 completedBusinesses = 0,
             )
             val user = currentOnlineUser()
@@ -1076,11 +1104,27 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         playerName = completion.localPlayerName,
                         winnerName = completion.winnerName,
                         finalCash = completion.localTotalScore.coerceAtLeast(0),
-                        rank = completion.localRank.coerceIn(1, 5),
-                        playerCount = completion.localRank.coerceIn(2, 5).coerceAtLeast(4),
+                        rank = completion.localRank.coerceIn(1, heartsPlayerCount),
+                        playerCount = heartsPlayerCount,
                         completedBusinesses = 0,
                     ),
                 )
+                if (storageMode == GameMode.ONLINE.name) {
+                    val verifiedRoomCode = completion.onlineRoomCode
+                        ?: _uiState.value.activeOnlineRoomCode
+                        ?: _uiState.value.activeOnlineRoom?.roomCode
+                    if (!verifiedRoomCode.isNullOrBlank()) {
+                        getLeaderboardRepo()?.recordOnlineMatchResult(
+                            roomCode = verifiedRoomCode,
+                            gameId = GameCatalog.HEARTS_ID,
+                            won = completion.wonMatch,
+                            playerCount = heartsPlayerCount,
+                            rank = completion.localRank.coerceIn(1, heartsPlayerCount),
+                            displayName = _uiState.value.localDisplayName.ifBlank { user.displayName ?: completion.localPlayerName },
+                            avatarId = _uiState.value.localAvatarId,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1111,6 +1155,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 com.example.games.haftkhabis.model.HaftKhabisPlayMode.NEARBY -> GameMode.NEARBY_LOCAL.name
                 com.example.games.haftkhabis.model.HaftKhabisPlayMode.PASS_AND_PLAY -> GameMode.PASS_AND_PLAY.name
             }
+            val haftKhabisPlayerCount = completion.playerCount.coerceIn(2, 5)
             localStorageRepo.recordCompletedMatch(
                 matchKey = "haft_khabis_${completion.sessionId}",
                 gameId = GameCatalog.HAFT_KHABIS_ID,
@@ -1118,8 +1163,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 playerName = completion.localPlayerName,
                 winnerName = completion.winnerName,
                 finalCash = completion.localTotalPoints.coerceAtLeast(0),
-                rank = completion.localRank.coerceIn(1, 5),
-                playerCount = completion.localRank.coerceIn(2, 5),
+                rank = completion.localRank.coerceIn(1, haftKhabisPlayerCount),
+                playerCount = haftKhabisPlayerCount,
                 completedBusinesses = 0,
             )
             val user = currentOnlineUser()
@@ -1131,11 +1176,170 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         playerName = completion.localPlayerName,
                         winnerName = completion.winnerName,
                         finalCash = completion.localTotalPoints.coerceAtLeast(0),
-                        rank = completion.localRank.coerceIn(1, 5),
-                        playerCount = completion.localRank.coerceIn(2, 5),
+                        rank = completion.localRank.coerceIn(1, haftKhabisPlayerCount),
+                        playerCount = haftKhabisPlayerCount,
                         completedBusinesses = 0,
                     ),
                 )
+                if (storageMode == GameMode.ONLINE.name) {
+                    val verifiedRoomCode = completion.onlineRoomCode
+                        ?: _uiState.value.activeOnlineRoomCode
+                        ?: _uiState.value.activeOnlineRoom?.roomCode
+                    if (!verifiedRoomCode.isNullOrBlank()) {
+                        getLeaderboardRepo()?.recordOnlineMatchResult(
+                            roomCode = verifiedRoomCode,
+                            gameId = GameCatalog.HAFT_KHABIS_ID,
+                            won = completion.wonMatch,
+                            playerCount = haftKhabisPlayerCount,
+                            rank = completion.localRank.coerceIn(1, haftKhabisPlayerCount),
+                            displayName = _uiState.value.localDisplayName.ifBlank { user.displayName ?: completion.localPlayerName },
+                            avatarId = _uiState.value.localAvatarId,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun recordMonopolyMatchCompletion(completion: com.example.games.monopoly.viewmodel.MonopolyMatchCompletion) {
+        val currentAch = _uiState.value.achievementState
+        val evaluated = AchievementEvaluator.evaluateMonopolyMatchEnd(
+            playerName = completion.localPlayerName,
+            avatarId = _uiState.value.localAvatarId,
+            won = completion.wonMatch,
+            auctionsWon = completion.auctionsWon,
+            highestHotelsOwned = completion.highestHotelsOwned,
+            ownedRailroads = completion.ownedRailroads,
+            everMortgaged = completion.everMortgaged,
+            existingState = currentAch,
+        )
+        _uiState.update { state ->
+            state.copy(
+                achievementState = evaluated.updatedState,
+                pendingEndGameAwards = evaluated.newlyUnlocked,
+                lastMatchEarnedAwards = evaluated.newlyUnlocked,
+            )
+        }
+        viewModelScope.launch {
+            prefs.saveAchievementState(evaluated.updatedState)
+            val storageMode = when (completion.mode) {
+                com.example.core.registry.GuildPlayMode.ONLINE -> GameMode.ONLINE.name
+                com.example.core.registry.GuildPlayMode.NEARBY_LOCAL -> GameMode.NEARBY_LOCAL.name
+                com.example.core.registry.GuildPlayMode.PASS_AND_PLAY -> GameMode.PASS_AND_PLAY.name
+            }
+            localStorageRepo.recordCompletedMatch(
+                matchKey = "monopoly_${completion.matchId}",
+                gameId = GameCatalog.MONOPOLY_ID,
+                mode = storageMode,
+                playerName = completion.localPlayerName,
+                winnerName = completion.winnerName,
+                finalCash = completion.localNetWorth.coerceAtLeast(0),
+                rank = completion.localRank.coerceIn(1, 6),
+                playerCount = completion.playerCount.coerceIn(2, 6),
+                completedBusinesses = completion.highestHotelsOwned.coerceAtLeast(0),
+            )
+            val user = currentOnlineUser()
+            if (user != null) {
+                getFirestoreRepo()?.archiveMatchRecord(
+                    MatchRecord(
+                        gameId = GameCatalog.MONOPOLY_ID,
+                        mode = storageMode,
+                        playerName = completion.localPlayerName,
+                        winnerName = completion.winnerName,
+                        finalCash = completion.localNetWorth.coerceAtLeast(0),
+                        rank = completion.localRank.coerceIn(1, 6),
+                        playerCount = completion.playerCount.coerceIn(2, 6),
+                        completedBusinesses = completion.highestHotelsOwned.coerceAtLeast(0),
+                    ),
+                )
+                if (storageMode == GameMode.ONLINE.name) {
+                    val verifiedRoomCode = completion.onlineRoomCode
+                        ?: _uiState.value.activeOnlineRoomCode
+                        ?: _uiState.value.activeOnlineRoom?.roomCode
+                    if (!verifiedRoomCode.isNullOrBlank()) {
+                        getLeaderboardRepo()?.recordOnlineMatchResult(
+                            roomCode = verifiedRoomCode,
+                            gameId = GameCatalog.MONOPOLY_ID,
+                            won = completion.wonMatch,
+                            playerCount = completion.playerCount.coerceIn(2, 6),
+                            rank = completion.localRank.coerceIn(1, 6),
+                            displayName = _uiState.value.localDisplayName.ifBlank { user.displayName ?: completion.localPlayerName },
+                            avatarId = _uiState.value.localAvatarId,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun recordCatanMatchCompletion(completion: com.example.games.catan.viewmodel.CatanMatchCompletion) {
+        val currentAch = _uiState.value.achievementState
+        val evaluated = AchievementEvaluator.evaluateCatanMatchEnd(
+            playerName = completion.localPlayerName,
+            avatarId = completion.localAvatarId,
+            won = completion.wonMatch,
+            hadLongestRoad = completion.hadLongestRoad,
+            hadLargestArmy = completion.hadLargestArmy,
+            citiesBuilt = completion.citiesBuilt,
+            tradesCompleted = completion.tradesCompleted,
+            existingState = currentAch,
+        )
+        _uiState.update { state ->
+            state.copy(
+                achievementState = evaluated.updatedState,
+                pendingEndGameAwards = evaluated.newlyUnlocked,
+                lastMatchEarnedAwards = evaluated.newlyUnlocked,
+            )
+        }
+        viewModelScope.launch {
+            prefs.saveAchievementState(evaluated.updatedState)
+            val storageMode = when (completion.mode) {
+                com.example.core.registry.GuildPlayMode.ONLINE -> GameMode.ONLINE.name
+                com.example.core.registry.GuildPlayMode.NEARBY_LOCAL -> GameMode.NEARBY_LOCAL.name
+                com.example.core.registry.GuildPlayMode.PASS_AND_PLAY -> GameMode.PASS_AND_PLAY.name
+            }
+            val catanPlayerCount = completion.playerCount.coerceIn(3, 6)
+            localStorageRepo.recordCompletedMatch(
+                matchKey = "catan_${completion.matchId}",
+                gameId = GameCatalog.CATAN_ID,
+                mode = storageMode,
+                playerName = completion.localPlayerName,
+                winnerName = completion.winnerName,
+                finalCash = completion.localVictoryPoints.coerceAtLeast(0),
+                rank = completion.localRank.coerceIn(1, catanPlayerCount),
+                playerCount = catanPlayerCount,
+                completedBusinesses = completion.citiesBuilt.coerceAtLeast(0),
+            )
+            val user = currentOnlineUser()
+            if (user != null) {
+                getFirestoreRepo()?.archiveMatchRecord(
+                    MatchRecord(
+                        gameId = GameCatalog.CATAN_ID,
+                        mode = storageMode,
+                        playerName = completion.localPlayerName,
+                        winnerName = completion.winnerName,
+                        finalCash = completion.localVictoryPoints.coerceAtLeast(0),
+                        rank = completion.localRank.coerceIn(1, catanPlayerCount),
+                        playerCount = catanPlayerCount,
+                        completedBusinesses = completion.citiesBuilt.coerceAtLeast(0),
+                    ),
+                )
+                if (storageMode == GameMode.ONLINE.name) {
+                    val verifiedRoomCode = completion.onlineRoomCode
+                        ?: _uiState.value.activeOnlineRoomCode
+                        ?: _uiState.value.activeOnlineRoom?.roomCode
+                    if (!verifiedRoomCode.isNullOrBlank()) {
+                        getLeaderboardRepo()?.recordOnlineMatchResult(
+                            roomCode = verifiedRoomCode,
+                            gameId = GameCatalog.CATAN_ID,
+                            won = completion.wonMatch,
+                            playerCount = catanPlayerCount,
+                            rank = completion.localRank.coerceIn(1, catanPlayerCount),
+                            displayName = _uiState.value.localDisplayName.ifBlank { user.displayName ?: completion.localPlayerName },
+                            avatarId = _uiState.value.localAvatarId,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1250,19 +1454,17 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
 
         viewModelScope.launch {
             _uiState.update { it.copy(isMissionsCloudLoading = true, missionsCloudError = null) }
-            if (!remoteMissionsDocExists) {
-                val initRes = repo.syncDailyMissions(current, knownRemoteExists = false)
-                if (initRes.isFailure) {
-                    _uiState.update {
-                        it.copy(
-                            isMissionsCloudLoading = false,
-                            missionsCloudError = initRes.exceptionOrNull()?.message ?: "Could not initialize cloud wallet.",
-                        )
-                    }
-                    return@launch
+            val syncRes = repo.syncDailyMissions(current, knownRemoteExists = remoteMissionsDocExists)
+            if (syncRes.isFailure) {
+                _uiState.update {
+                    it.copy(
+                        isMissionsCloudLoading = false,
+                        missionsCloudError = syncRes.exceptionOrNull()?.message ?: "Could not sync mission progress before claiming.",
+                    )
                 }
-                remoteMissionsDocExists = true
+                return@launch
             }
+            remoteMissionsDocExists = true
             repo.claimMissionAtomically(
                 nextState = nextState,
                 template = template,
@@ -1747,6 +1949,28 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun selectProfileFrame(frameId: String) {
+        val frame = com.example.core.profile.GuildProfileFrame.fromId(frameId)
+        if (!com.example.core.profile.GuildProfileCosmetics.isFrameUnlocked(frame, _uiState.value.achievementState)) {
+            return
+        }
+        _uiState.update { it.copy(localFrameId = frame.id) }
+        viewModelScope.launch {
+            prefs.saveProfileFrameId(frame.id)
+        }
+    }
+
+    fun selectProfileTitle(titleId: String) {
+        val title = com.example.core.profile.GuildProfileTitle.fromId(titleId)
+        if (!com.example.core.profile.GuildProfileCosmetics.isTitleUnlocked(title, _uiState.value.achievementState)) {
+            return
+        }
+        _uiState.update { it.copy(localTitleId = title.id) }
+        viewModelScope.launch {
+            prefs.saveProfileTitleId(title.id)
+        }
+    }
+
     fun clearBanner() {
         _uiState.update { it.copy(bannerMessage = null) }
     }
@@ -2214,8 +2438,21 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             )
         }
         nearbyManager.updateHostMatchStatus(inMatch = true)
-        nearbyManager.broadcastGameState(state, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
+        broadcastRedactedNearbyGameState(state, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
         nudgeChinatownBotIfNeeded()
+    }
+
+    private fun broadcastRedactedNearbyGameState(state: GameState, voiceChatEnabled: Boolean? = null) {
+        val endpoints = nearbyManager.state.value.connectedEndpoints.keys.toList()
+        if (endpoints.isEmpty()) return
+        endpoints.forEach { epId ->
+            val viewerId = nearbyEndpointToPlayerId[epId]
+            nearbyManager.sendGameStateToEndpoint(
+                endpointId = epId,
+                gameState = ChinatownEngine.redactStateForViewer(state, viewerPlayerId = viewerId),
+                voiceChatEnabled = voiceChatEnabled,
+            )
+        }
     }
 
     private fun observeNearbyPackets() {
@@ -2255,9 +2492,22 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                             ) {
                                 is NearbySeatReconciler.LiveReconnectMatch.Reclaimed -> {
                                     val canonicalId = match.canonicalPlayerId
+                                    val authorized = nearbyManager.replacePlayerEndpoint(
+                                        playerId = canonicalId,
+                                        newEndpointId = endpointId,
+                                        presentedToken = packet.sessionToken,
+                                    )
+                                    if (!authorized) {
+                                        nearbyManager.sendJoinRejected(
+                                            endpointId = endpointId,
+                                            gameId = GameCatalog.CHINATOWN_ID,
+                                            message = "Seat identity verification failed.",
+                                        )
+                                        nearbyManager.disconnectEndpoint(endpointId)
+                                        return@collect
+                                    }
                                     nearbyEndpointToPlayerId.entries.removeAll { it.value == canonicalId && it.key != endpointId }
                                     nearbyEndpointToPlayerId[endpointId] = canonicalId
-                                    nearbyManager.replacePlayerEndpoint(canonicalId, endpointId)
 
                                     if (match.reassignedId) {
                                         nearbyManager.sendSeatAssigned(endpointId, GameCatalog.CHINATOWN_ID, canonicalId)
@@ -2266,11 +2516,11 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                                     val restored = ChinatownEngine.restoreHumanPlayer(activeGame, canonicalId)
                                     if (restored.revision != activeGame.revision) {
                                         _uiState.update { it.copy(gameState = restored) }
-                                        nearbyManager.broadcastGameState(restored, voiceChatEnabled = voiceEnabled)
+                                        broadcastRedactedNearbyGameState(restored, voiceChatEnabled = voiceEnabled)
                                     }
                                     nearbyManager.sendGameStateToEndpoint(
                                         endpointId = endpointId,
-                                        gameState = restored,
+                                        gameState = ChinatownEngine.redactStateForViewer(restored, viewerPlayerId = canonicalId),
                                         voiceChatEnabled = voiceEnabled,
                                     )
                                 }
@@ -2373,9 +2623,12 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         }
                     }
                     "STATE_SYNC" -> {
+                        if (nearbyManager.state.value.role == NearbyRole.HOST) return@collect
+                        val hostEp = nearbyManager.state.value.hostEndpointId
+                        if (hostEp != null && endpointId != hostEp) return@collect
                         packet.gameState?.let { incomingState ->
                             _uiState.update { current ->
-                                if (current.gameState == null || incomingState.revision >= current.gameState.revision) {
+                                if (current.gameState == null || incomingState.revision > current.gameState.revision || incomingState.sessionId != current.gameState.sessionId) {
                                     current.copy(
                                         activePreparation = null,
                                         gameState = incomingState,
@@ -2389,12 +2642,14 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     }
                     "PLAYER_ACTION" -> {
                         if (nearbyManager.state.value.role == NearbyRole.HOST) {
-                            val action = packet.action ?: return@collect
+                            val boundSenderId = nearbyEndpointToPlayerId[endpointId] ?: return@collect
+                            val rawAction = packet.action ?: return@collect
+                            val action = rawAction.copy(senderId = boundSenderId)
                             val current = _uiState.value.gameState ?: return@collect
                             ChinatownEngine.applyAction(current, action)
                                 .onSuccess { updated ->
                                     _uiState.update { it.copy(gameState = updated) }
-                                    nearbyManager.broadcastGameState(updated, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
+                                    broadcastRedactedNearbyGameState(updated, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
                                 }
                                 .onFailure { err ->
                                     postBanner(err.message ?: "Invalid player move ignored.")
@@ -2419,7 +2674,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     if (replaced.revision != active.revision) {
                         val pName = active.playerById(pid)?.name ?: "Player"
                         _uiState.update { it.copy(gameState = replaced) }
-                        nearbyManager.broadcastGameState(replaced, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
+                        broadcastRedactedNearbyGameState(replaced, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
                         postBanner("$pName left — Smart Bot took over!")
                     }
                 } else {
@@ -2484,7 +2739,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                             bannerMessage = "${target.name} replaced by Smart Bot.",
                         )
                     }
-                    nearbyManager.broadcastGameState(updated, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
+                    broadcastRedactedNearbyGameState(updated, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
                 }
             }
             GameMode.ONLINE -> {
@@ -2596,7 +2851,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     }
                     GameMode.NEARBY_LOCAL -> {
                         _uiState.update { it.copy(gameState = updated) }
-                        nearbyManager.broadcastGameState(updated, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
+                        broadcastRedactedNearbyGameState(updated, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
                     }
                     GameMode.ONLINE -> {
                         _uiState.update { it.copy(gameState = updated) }
@@ -3645,7 +3900,10 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         .firstOrNull()
                     if (fsErr == null && cause is CancellationException) throw cause
                     if (currentOnlineUser()?.uid != uid) return@retryWhen false
-                    Log.w("GuildHallVoice", "Direct call listener error (attempt=${attempt + 1}): ${cause.message}")
+                    Log.w(
+                        "GuildHallVoice",
+                        "Direct call listener retry (attempt=${attempt + 1}, code=${fsErr?.code ?: cause.javaClass.simpleName})",
+                    )
                     delay(minOf(15_000L, 2_000L * (attempt + 1)))
                     currentOnlineUser()?.uid == uid
                 }
@@ -4459,7 +4717,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         startRoomChatObserver(normalizedCode, uid)
 
         activeRoomJob = viewModelScope.launch {
-            repo.observeRoom(normalizedCode)
+            repo.observeRoomForSession(normalizedCode)
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()
@@ -4890,21 +5148,24 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             if (v != null && k != "prepEnabled" && k != "prepJson") k to v else null
         }.toMap()
 
-    fun updateOnlineRiskMatchOptions(options: RiskMatchOptions) {
+    fun updateOnlineLobbyBoardOptions(
+        expectedGameId: String,
+        optionsEntries: Map<String, Any>,
+        failureMessage: String = "Could not update match options.",
+    ) {
         val repo = getFirestoreRepo() ?: return
         val uid = currentOnlineUser()?.uid ?: return
         val room = _uiState.value.activeOnlineRoom ?: return
-        if (room.hostUid != uid || room.status != "LOBBY" || room.gameId != GameCatalog.RISK_ID) return
-        val safe = options.normalized()
+        if (room.hostUid != uid || room.status != "LOBBY" || room.gameId != expectedGameId) return
         viewModelScope.launch {
             _uiState.update { it.copy(isOnlineBusy = true) }
             repo.publishHostLobbyBoardOptions(
                 roomCode = room.roomCode,
                 roomRevision = room.revision,
                 currentBoardState = room.rawBoardState,
-                optionsEntries = safe.toBoardStateEntries(),
+                optionsEntries = optionsEntries,
             ).onFailure { err ->
-                postBanner(err.message ?: "Could not update Risk match options.")
+                postBanner(err.message ?: failureMessage)
             }
             _uiState.update { it.copy(isOnlineBusy = false) }
         }
@@ -5553,7 +5814,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                                     bannerMessage = null,
                                 )
                             }
-                            nearbyManager.broadcastGameState(updated, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
+                            broadcastRedactedNearbyGameState(updated, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
                         }
                         .onFailure { err ->
                             postBanner(err.message ?: "Invalid move.")

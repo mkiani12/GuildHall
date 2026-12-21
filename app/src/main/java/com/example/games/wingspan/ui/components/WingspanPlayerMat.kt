@@ -1,5 +1,7 @@
 package com.example.games.wingspan.ui.components
 
+import com.example.core.theme.WingspanArtPalette
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -70,9 +72,9 @@ fun WingspanPlayerHeader(
             .background(
                 Brush.verticalGradient(
                     if (WingspanTokens.uiBackground == WingspanTokens.Night) {
-                        listOf(Color(0xEE1A2F29), Color(0xEE12211D))
+                        listOf(WingspanArtPalette.C_EE1A2F29, WingspanArtPalette.C_EE12211D)
                     } else {
-                        listOf(Color(0xF7FCF6EA), Color(0xF2EFE2C8))
+                        listOf(WingspanArtPalette.C_F7FCF6EA, WingspanArtPalette.C_F2EFE2C8)
                     }
                 )
             )
@@ -99,7 +101,7 @@ fun WingspanPlayerHeader(
             ) {
                 Text(
                     text = player.name.take(1).uppercase(),
-                    color = Color(0xFFFFF7E8),
+                    color = WingspanArtPalette.C_FFFFF7E8,
                     fontFamily = WingspanTokens.displayFont(),
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp,
@@ -161,12 +163,12 @@ fun WingspanPlayerHeader(
                         .clip(RoundedCornerShape(999.dp))
                         .background(
                             if (count > 0) WingspanTokens.foodColor(type).copy(alpha = 0.16f)
-                            else Color(0x14807A70)
+                            else WingspanArtPalette.C_14807A70
                         )
                         .border(
                             0.8.dp,
                             if (count > 0) WingspanTokens.foodColor(type).copy(alpha = 0.5f)
-                            else Color(0x33807A70),
+                            else WingspanArtPalette.C_33807A70,
                             RoundedCornerShape(999.dp),
                         )
                         .padding(horizontal = 4.dp, vertical = 2.dp),
@@ -246,9 +248,9 @@ fun WingspanPlayerMat(
                 .matchParentSize()
                 .background(
                     if (WingspanTokens.uiBackground == WingspanTokens.Night) {
-                        Color(0xD91B2E28)
+                        WingspanArtPalette.C_D91B2E28
                     } else {
-                        Color(0xC4FBF5E7)
+                        WingspanArtPalette.C_C4FBF5E7
                     }
                 )
         )
@@ -358,7 +360,7 @@ private fun WingspanHabitatRow(
                 if (extra) {
                     Text(
                         text = "+1",
-                        color = Color(0xFFB08A2E),
+                        color = WingspanArtPalette.C_FFB08A2E,
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.Black,
                     )
@@ -378,7 +380,7 @@ private fun WingspanHabitatRow(
                     )
                     .border(
                         0.8.dp,
-                        if (actionsEnabled) Color(0xFFFFF4DA).copy(alpha = 0.75f) else habitatBase.copy(alpha = 0.3f),
+                        if (actionsEnabled) WingspanArtPalette.C_FFFFF4DA.copy(alpha = 0.75f) else habitatBase.copy(alpha = 0.3f),
                         actionShape,
                     )
                     .clickable(enabled = actionsEnabled, onClick = onAction)
@@ -388,7 +390,7 @@ private fun WingspanHabitatRow(
             ) {
                 Text(
                     text = strings.habitatActionShort(habitat),
-                    color = Color(0xFFFFF9EC),
+                    color = WingspanArtPalette.C_FFFFF9EC,
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
@@ -446,7 +448,7 @@ private fun EmptyBirdSlot(
         modifier = modifier
             .clip(shape)
             .background(
-                if (isNext) habitatColor.copy(alpha = 0.12f) else Color(0x0F5C4B3A)
+                if (isNext) habitatColor.copy(alpha = 0.12f) else WingspanArtPalette.C_0F5C4B3A
             )
             .border(
                 width = if (isNext) 1.2.dp else 0.8.dp,
@@ -511,9 +513,9 @@ private fun PlacedBirdSlot(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color(0x14000000),
+                        0.0f to WingspanArtPalette.C_14000000,
                         0.62f to Color.Transparent,
-                        1.0f to Color(0xD9101B17),
+                        1.0f to WingspanArtPalette.C_D9101B17,
                     )
                 )
         )
@@ -524,7 +526,7 @@ private fun PlacedBirdSlot(
                     .align(Alignment.TopEnd)
                     .padding(2.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0xD913231E))
+                    .background(WingspanArtPalette.C_D913231E)
                     .border(0.7.dp, WingspanTokens.GoldBright.copy(alpha = 0.75f), RoundedCornerShape(999.dp))
                     .padding(horizontal = 3.dp, vertical = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -533,7 +535,7 @@ private fun PlacedBirdSlot(
                 WingspanEggToken(size = 10.dp)
                 Text(
                     text = strings.digits(placed.eggs),
-                    color = Color(0xFFFFF3DA),
+                    color = WingspanArtPalette.C_FFFFF3DA,
                     fontSize = 7.5.sp,
                     fontWeight = FontWeight.Black,
                 )
@@ -546,7 +548,7 @@ private fun PlacedBirdSlot(
                     .align(Alignment.TopStart)
                     .padding(2.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0xCC12201B))
+                    .background(WingspanArtPalette.C_CC12201B)
                     .padding(horizontal = 3.dp, vertical = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -566,7 +568,7 @@ private fun PlacedBirdSlot(
         ) {
             Text(
                 text = card.nameEn,
-                color = Color(0xFFFFF8E8),
+                color = WingspanArtPalette.C_FFFFF8E8,
                 fontSize = 7.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -574,7 +576,7 @@ private fun PlacedBirdSlot(
             )
             Text(
                 text = "${strings.digits(card.points)} VP · ${strings.digits(placed.eggs)}/${strings.digits(card.eggLimit)}",
-                color = Color(0xFFEBDDC3),
+                color = WingspanArtPalette.C_FFEBDDC3,
                 fontSize = 6.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -620,7 +622,7 @@ fun WingspanRivalStrip(
         ) {
             Text(
                 text = player.name.take(1).uppercase(),
-                color = Color(0xFFFFF7E8),
+                color = WingspanArtPalette.C_FFFFF7E8,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Black,
             )

@@ -51,9 +51,9 @@ import androidx.compose.ui.zIndex
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
-import com.example.games.shelem.model.ShelemCard
-import com.example.games.shelem.ui.components.ShelemPlayingCard
-import com.example.games.shelem.ui.theme.ShelemDeckSkin
+import com.example.core.cards.GuildDeckSkin as ShelemDeckSkin
+import com.example.core.cards.GuildPlayingCard as ShelemCard
+import com.example.core.cards.ShelemPlayingCard
 import kotlin.math.abs
 import kotlin.math.roundToInt
 

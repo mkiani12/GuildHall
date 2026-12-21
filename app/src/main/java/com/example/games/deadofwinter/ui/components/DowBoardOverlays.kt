@@ -564,7 +564,6 @@ fun DowBoardObjectivesAndTableSheet(
                                             if (canHostKick && player.id != viewer?.id && !player.isBot) {
                                                 IconButton(
                                                     onClick = { onKickPlayer(player.id) },
-                                                    modifier = Modifier.size(44.dp),
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Default.PersonRemove,

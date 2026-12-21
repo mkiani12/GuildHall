@@ -20,6 +20,8 @@ import com.example.core.storage.SavedLocalMatchRecord
 import com.example.core.storage.SavedLocalMatchSummary
 import com.example.games.haftkhabis.engine.HaftKhabisAction
 import com.example.games.haftkhabis.engine.HaftKhabisBotEngine
+import com.example.games.haftkhabis.engine.HaftKhabisDisconnectRecord
+import com.example.games.haftkhabis.engine.HaftKhabisDisconnectSupport
 import com.example.games.haftkhabis.engine.HaftKhabisEngine
 import com.example.games.haftkhabis.engine.HaftKhabisMoveResult
 import com.example.games.haftkhabis.engine.HaftKhabisStateCodec
@@ -33,8 +35,8 @@ import com.example.games.haftkhabis.model.HaftKhabisPhase
 import com.example.games.haftkhabis.model.HaftKhabisPlayMode
 import com.example.games.haftkhabis.model.HaftKhabisRules
 import com.example.games.haftkhabis.model.HaftKhabisSeatDraft
-import com.example.games.shelem.ui.theme.ShelemCosmetics
-import com.example.games.shelem.ui.theme.ShelemDeckSkin
+import com.example.core.cards.GuildCardCosmetics as ShelemCosmetics
+import com.example.core.cards.GuildDeckSkin as ShelemDeckSkin
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +70,7 @@ data class HaftKhabisMatchCompletion(
     val catchesMade: Int,
     val wonWithJackOrTwo: Boolean,
     val onlineRoomCode: String? = null,
+    val playerCount: Int = 4,
 )
 
 data class HaftKhabisDramaticCue(
@@ -129,8 +132,12 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
     private var soundManager: GuildSoundManager? = null
     private var botTurnJob: Job? = null
     private var onlineActionsJob: Job? = null
+    private var onlineHeartbeatJob: Job? = null
+    private var onlineWatchdogJob: Job? = null
     private var latestOnlineRoom: OnlineRoomSummary? = null
     private var activeOnlineRoster: List<LobbySeat> = emptyList()
+    private val onlineMemberLastSeenMs = mutableMapOf<String, Long>()
+    private var onlineDisconnectRecords: Map<String, HaftKhabisDisconnectRecord> = emptyMap()
     private val processedOnlineActionIds = mutableSetOf<String>()
     private val completedSessionIds = mutableSetOf<String>()
     private val nearbyEndpointToPlayerId = mutableMapOf<String, String>()
@@ -645,36 +652,54 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
         _uiState.update { it.copy(savedLocalMatch = null) }
     }
 
+    private var localPersistJob: kotlinx.coroutines.Job? = null
+
     private fun syncLocalPersistence(state: HaftKhabisMatchState, immediate: Boolean = false) {
         if (state.mode != HaftKhabisPlayMode.PASS_AND_PLAY) return
         if (state.phase == HaftKhabisPhase.MATCH_OVER) {
+            localPersistJob?.cancel()
+            localPersistJob = null
             matchStore.clearLocalMatch(GameCatalog.HAFT_KHABIS_ID)
             _uiState.update { it.copy(savedLocalMatch = null) }
             return
         }
-        val summary = SavedLocalMatchSummary(
+        val viewingPlayerId = state.playerAt(_uiState.value.viewingSeat)?.playerId
+        fun buildHaftKhabisSummary(): SavedLocalMatchSummary = SavedLocalMatchSummary(
             gameId = GameCatalog.HAFT_KHABIS_ID,
             sessionId = state.sessionId,
             playMode = state.mode.name,
-            viewingPlayerId = state.playerAt(_uiState.value.viewingSeat)?.playerId,
+            viewingPlayerId = viewingPlayerId,
             playerNames = state.players.map { it.name },
             playerCount = state.seatCount,
             progressEn = "Round ${state.roundNumber} · ${state.seatCount}P · Stock ${state.drawStock.size}",
             progressFa = "دور ${state.roundNumber} · ${state.seatCount} نفره · دسته ${state.drawStock.size}",
             savedAtEpochMs = System.currentTimeMillis(),
         )
-        val record = SavedLocalMatchRecord(
-            summary = summary,
-            stateJson = HaftKhabisStateCodec.encodeFullState(state),
-        )
         if (immediate) {
+            localPersistJob?.cancel()
+            val summary = buildHaftKhabisSummary()
+            val record = SavedLocalMatchRecord(
+                summary = summary,
+                stateJson = HaftKhabisStateCodec.encodeFullState(state),
+            )
             runCatching { matchStore.saveLocalMatch(record) }
-        } else {
-            viewModelScope.launch(Dispatchers.IO) {
-                runCatching { matchStore.saveLocalMatch(record) }
-            }
+            _uiState.update { it.copy(savedLocalMatch = summary) }
+            return
         }
-        _uiState.update { it.copy(savedLocalMatch = summary) }
+        val needsInitialSummary = _uiState.value.savedLocalMatch?.sessionId != state.sessionId
+        val initialSummary = if (needsInitialSummary) buildHaftKhabisSummary() else null
+        if (initialSummary != null) {
+            _uiState.update { it.copy(savedLocalMatch = initialSummary) }
+        }
+        localPersistJob?.cancel()
+        localPersistJob = viewModelScope.launch(Dispatchers.IO) {
+            val summary = initialSummary ?: buildHaftKhabisSummary()
+            val record = SavedLocalMatchRecord(
+                summary = summary,
+                stateJson = HaftKhabisStateCodec.encodeFullState(state),
+            )
+            runCatching { matchStore.saveLocalMatch(record) }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -754,6 +779,10 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
         )
         latestOnlineRoom = room
         activeOnlineRoster = seats
+        onlineMemberLastSeenMs.clear()
+        onlineDisconnectRecords = emptyMap()
+        val nowMs = System.currentTimeMillis()
+        state.players.filter { !it.isBot && it.playerId != uid }.forEach { onlineMemberLastSeenMs[it.playerId] = nowMs }
         _uiState.update {
             it.copy(
                 matchState = state,
@@ -768,6 +797,7 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
         }
         viewModelScope.launch {
             try {
+                val memberUids = room.memberUids.ifEmpty { state.players.filter { !it.isBot }.map { it.playerId } }
                 firestoreRepo.publishHostRawBoardState(
                     roomCode = room.roomCode,
                     status = "IN_PROGRESS",
@@ -776,10 +806,13 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
                     revision = state.stateVersion.toInt(),
                     boardMap = HaftKhabisStateCodec.encodeBoardMap(state),
                     updatedRoster = seats,
+                    gameId = GameCatalog.HAFT_KHABIS_ID,
+                    privateSeatPayloads = HaftKhabisStateCodec.encodePrivateSeatPayloads(state, memberUids, room.hostUid),
                 ).onFailure { err ->
                     postError(err.message ?: "Could not publish online Haft Khabis table.", "انتشار میز آنلاین هفت خبیث ممکن نشد.")
                 }
                 startHostOnlineActionObserver(room.roomCode)
+                ensureOnlineWatchdogRunning(room.roomCode)
                 playSfx(BoardSfx.MILESTONE_FANFARE)
                 scheduleBotsIfNeeded()
             } finally {
@@ -789,9 +822,79 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
     }
 
     private fun ensureOnlineHostRuntime(room: OnlineRoomSummary, uid: String?) {
-        if (uid == null || room.hostUid != uid || room.status != "IN_PROGRESS") return
-        if (onlineActionsJob?.isActive != true) {
-            startHostOnlineActionObserver(room.roomCode)
+        if (uid == null || room.status != "IN_PROGRESS") return
+        if (room.hostUid == uid) {
+            if (onlineActionsJob?.isActive != true) {
+                startHostOnlineActionObserver(room.roomCode)
+            }
+            ensureOnlineWatchdogRunning(room.roomCode)
+        } else {
+            ensureOnlineClientHeartbeatRunning(room)
+        }
+    }
+
+    private fun ensureOnlineClientHeartbeatRunning(room: OnlineRoomSummary) {
+        if (onlineHeartbeatJob?.isActive == true && latestOnlineRoom?.roomCode == room.roomCode) return
+        onlineHeartbeatJob?.cancel()
+        onlineHeartbeatJob = viewModelScope.launch {
+            while (true) {
+                val activeRoom = latestOnlineRoom ?: break
+                val state = _uiState.value.matchState
+                if (state != null && (state.mode != HaftKhabisPlayMode.ONLINE || state.phase == HaftKhabisPhase.MATCH_OVER)) break
+                firestoreRepo.submitRawRoomAction(
+                    room = activeRoom,
+                    actionType = "HAFT_KHABIS_HEARTBEAT",
+                    payloadMap = mapOf("ts" to System.currentTimeMillis()),
+                )
+                delay(20_000L)
+            }
+        }
+    }
+
+    private fun ensureOnlineWatchdogRunning(roomCode: String) {
+        if (onlineWatchdogJob?.isActive == true) return
+        onlineWatchdogJob = viewModelScope.launch {
+            while (true) {
+                delay(5_000L)
+                val room = latestOnlineRoom ?: break
+                if (room.roomCode != roomCode || room.hostUid != currentUid()) break
+                val state = _uiState.value.matchState ?: break
+                if (state.mode != HaftKhabisPlayMode.ONLINE || state.phase == HaftKhabisPhase.MATCH_OVER) break
+                val now = System.currentTimeMillis()
+                var records = onlineDisconnectRecords
+                for (player in state.players) {
+                    if (player.isBot || player.playerId == room.hostUid || player.botTakeoverActive) continue
+                    val lastSeen = onlineMemberLastSeenMs[player.playerId]
+                    if (lastSeen != null && (now - lastSeen) >= 35_000L && player.playerId !in records) {
+                        records = HaftKhabisDisconnectSupport.markDisconnected(records, player.playerId, now)
+                    }
+                }
+                val (updated, nextRecords) = HaftKhabisDisconnectSupport.evaluateTimeouts(state, records, now)
+                onlineDisconnectRecords = nextRecords
+                if (updated.stateVersion != state.stateVersion) {
+                    _uiState.update {
+                        it.copy(
+                            matchState = updated,
+                            botThinking = actionableBotSeat(updated) != null,
+                        )
+                    }
+                    publishOnlineState(updated, roomCode)
+                    scheduleBotsIfNeeded()
+                }
+            }
+        }
+    }
+
+    fun reclaimLocalOnlineSeat() {
+        val room = latestOnlineRoom ?: return
+        val uid = currentUid() ?: return
+        if (room.hostUid == uid) return
+        viewModelScope.launch {
+            firestoreRepo.submitRawRoomAction(
+                room = room,
+                actionType = "HAFT_KHABIS_RECLAIM_SEAT",
+                payloadMap = mapOf("ts" to System.currentTimeMillis()),
+            )
         }
     }
 
@@ -817,11 +920,52 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
 
         var latest = activeMatch
         var changed = false
+        val nowMs = System.currentTimeMillis()
         for (envelope in pending) {
             processedOnlineActionIds.add(envelope.actionId)
-            if (envelope.action.actionType != "HAFT_KHABIS_ACTION") {
-                firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
-                continue
+            when (envelope.action.actionType) {
+                "HAFT_KHABIS_HEARTBEAT", "HAFT_KHABIS_RECLAIM_SEAT" -> {
+                    onlineMemberLastSeenMs[envelope.senderUid] = nowMs
+                    val (restored, cleaned) = HaftKhabisDisconnectSupport.markReconnected(
+                        state = latest,
+                        records = onlineDisconnectRecords,
+                        playerId = envelope.senderUid,
+                    )
+                    onlineDisconnectRecords = cleaned
+                    if (restored.stateVersion != latest.stateVersion) {
+                        latest = restored
+                        changed = true
+                    }
+                    firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                    continue
+                }
+                "HAFT_KHABIS_DISCONNECT" -> {
+                    onlineMemberLastSeenMs.remove(envelope.senderUid)
+                    onlineDisconnectRecords = HaftKhabisDisconnectSupport.markDisconnected(
+                        records = onlineDisconnectRecords,
+                        playerId = envelope.senderUid,
+                        nowMs = nowMs,
+                    )
+                    firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                    continue
+                }
+                "HAFT_KHABIS_ACTION" -> {
+                    onlineMemberLastSeenMs[envelope.senderUid] = nowMs
+                    val (restored, cleaned) = HaftKhabisDisconnectSupport.markReconnected(
+                        state = latest,
+                        records = onlineDisconnectRecords,
+                        playerId = envelope.senderUid,
+                    )
+                    onlineDisconnectRecords = cleaned
+                    if (restored.stateVersion != latest.stateVersion) {
+                        latest = restored
+                        changed = true
+                    }
+                }
+                else -> {
+                    firestoreRepo.markActionProcessed(roomCode, envelope.actionId)
+                    continue
+                }
             }
             @Suppress("UNCHECKED_CAST")
             val payload = envelope.rawPayload["action"] as? Map<String, Any?>
@@ -854,6 +998,14 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
     private fun publishOnlineState(state: HaftKhabisMatchState, roomCode: String) {
         val room = latestOnlineRoom ?: return
         val finished = state.phase == HaftKhabisPhase.MATCH_OVER
+        val memberUids = room.memberUids.ifEmpty { state.players.filter { !it.isBot }.map { it.playerId } }
+        val winnerUids = if (finished) {
+            val winner = state.playerAt(state.winnerSeat) ?: state.standingsOrder().firstOrNull()
+            if (winner != null && !winner.isBot && !winner.playerId.startsWith("hk_bot_") && !winner.playerId.startsWith("bot_")) {
+                listOf(winner.playerId)
+            } else emptyList()
+        } else null
+        val finishedCount = if (finished) state.players.size else null
         viewModelScope.launch {
             firestoreRepo.publishHostRawBoardState(
                 roomCode = roomCode,
@@ -863,10 +1015,18 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
                 revision = state.stateVersion.toInt(),
                 boardMap = HaftKhabisStateCodec.encodeBoardMap(state),
                 updatedRoster = activeOnlineRoster.ifEmpty { room.roster },
+                gameId = GameCatalog.HAFT_KHABIS_ID,
+                privateSeatPayloads = HaftKhabisStateCodec.encodePrivateSeatPayloads(state, memberUids, room.hostUid),
+                winnerUids = winnerUids,
+                finishedPlayerCount = finishedCount,
             ).onSuccess {
                 if (finished) {
                     onlineActionsJob?.cancel()
                     onlineActionsJob = null
+                    onlineWatchdogJob?.cancel()
+                    onlineWatchdogJob = null
+                    onlineHeartbeatJob?.cancel()
+                    onlineHeartbeatJob = null
                 }
             }.onFailure { err ->
                 postError(err.message ?: "Could not publish Haft Khabis state.", "انتشار وضعیت هفت خبیث ممکن نشد.")
@@ -877,6 +1037,12 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
     private fun detachOnlineRuntime() {
         onlineActionsJob?.cancel()
         onlineActionsJob = null
+        onlineHeartbeatJob?.cancel()
+        onlineHeartbeatJob = null
+        onlineWatchdogJob?.cancel()
+        onlineWatchdogJob = null
+        onlineMemberLastSeenMs.clear()
+        onlineDisconnectRecords = emptyMap()
         latestOnlineRoom = null
         activeOnlineRoster = emptyList()
     }
@@ -1193,6 +1359,7 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
                 catchesMade = localPlayer.catchesMade,
                 wonWithJackOrTwo = wonWithJackOrTwo,
                 onlineRoomCode = ui.activeOnlineRoomCode,
+                playerCount = state.seatCount.coerceIn(2, 6),
             ),
         )
         _missionEvents.tryEmit(
@@ -1298,8 +1465,12 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
 
     fun onAppForegrounded() {
         val room = latestOnlineRoom
-        if (room != null && room.status == "IN_PROGRESS") {
-            ensureOnlineHostRuntime(room, currentUid())
+        val uid = currentUid()
+        if (room != null && room.status == "IN_PROGRESS" && uid != null) {
+            ensureOnlineHostRuntime(room, uid)
+            if (room.hostUid != uid) {
+                reclaimLocalOnlineSeat()
+            }
         }
         val state = _uiState.value.matchState
         if (state != null && state.phase != HaftKhabisPhase.MATCH_OVER) {

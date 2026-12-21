@@ -20,6 +20,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +54,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -266,39 +270,46 @@ fun MarsTelemetryHud(
                     Spacer(Modifier.weight(1f))
                 }
 
-                // Compact Copper Project Deck Quick-Access Pill
-                Surface(
-                    onClick = {
-                        haptics.cardTap()
-                        onOpenProjectDeck()
-                    },
-                    shape = RoundedCornerShape(9.dp),
-                    color = ChinatownPalette.Mahogany_FF2A1D19,
-                    border = BorderStroke(1.dp, MarsTokens.TrackCopperLight),
+                // Compact Copper Project Deck Quick-Access Pill (48dp touch target around 32dp visual pill)
+                Box(
                     modifier = Modifier
-                        .height(32.dp)
+                        .minimumInteractiveComponentSize()
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .clickable(role = Role.Button) {
+                            haptics.cardTap()
+                            onOpenProjectDeck()
+                        }
                         .testTag("mars_hud_deck_btn"),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    Surface(
+                        shape = RoundedCornerShape(9.dp),
+                        color = ChinatownPalette.Mahogany_FF2A1D19,
+                        border = BorderStroke(1.dp, MarsTokens.TrackCopperLight),
+                        modifier = Modifier.height(32.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Style,
-                            contentDescription = strings.deckTitle,
-                            tint = BurnishedGoldBright,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = "${state.deckIds.size}",
-                            fontFamily = MarsTokens.telemetryMonoFont(),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
-                            color = BurnishedGoldBright,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Style,
+                                contentDescription = strings.deckTitle,
+                                tint = BurnishedGoldBright,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = "${state.deckIds.size}",
+                                fontFamily = MarsTokens.telemetryMonoFont(),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                color = BurnishedGoldBright,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
                 }
 

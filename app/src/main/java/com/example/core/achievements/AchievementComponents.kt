@@ -162,6 +162,16 @@ fun achievementIcon(id: AchievementId): ImageVector = when (id) {
     AchievementId.HAFT_KHABIS_TAK_KART_HUNTER -> Icons.Default.Flag
     AchievementId.HAFT_KHABIS_SURVIVOR -> Icons.Default.WorkspacePremium
     AchievementId.HAFT_KHABIS_ROYAL_FINISHER -> Icons.Default.EmojiEvents
+    AchievementId.MONOPOLY_FIRST_VICTORY -> Icons.Default.EmojiEvents
+    AchievementId.MONOPOLY_AUCTIONEER -> Icons.Default.Handshake
+    AchievementId.MONOPOLY_HOTEL_MAGNATE -> Icons.Default.Domain
+    AchievementId.MONOPOLY_DEBT_FREE_VICTOR -> Icons.Default.AttachMoney
+    AchievementId.MONOPOLY_RAILROAD_BARON -> Icons.Default.WorkspacePremium
+    AchievementId.CATAN_FIRST_VICTORY -> Icons.Default.EmojiEvents
+    AchievementId.CATAN_LONGEST_ROAD -> Icons.AutoMirrored.Filled.TrendingUp
+    AchievementId.CATAN_LARGEST_ARMY -> Icons.Default.MilitaryTech
+    AchievementId.CATAN_METROPOLIS_BUILDER -> Icons.Default.Domain
+    AchievementId.CATAN_HARBOR_MERCHANT -> Icons.Default.Handshake
 }
 
 fun achievementTierAccent(tier: AchievementTier): Color = when (tier) {

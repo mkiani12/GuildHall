@@ -80,11 +80,11 @@ import com.example.games.hokm.model.HokmPlayer
 import com.example.games.hokm.model.HokmRoundSummary
 import com.example.games.hokm.model.HokmTrick
 import com.example.games.hokm.ui.HokmStringBundle
-import com.example.games.shelem.ui.components.ShelemPlayingCard
-import com.example.games.shelem.ui.components.computeNonOverlappingTrickLayout
-import com.example.games.shelem.ui.components.shelemSeatAngleDegrees
-import com.example.games.shelem.ui.theme.ShelemCosmetics
-import com.example.games.shelem.ui.theme.ShelemDeckSkin
+import com.example.core.cards.GuildCardCosmetics as ShelemCosmetics
+import com.example.core.cards.GuildDeckSkin as ShelemDeckSkin
+import com.example.core.cards.ShelemPlayingCard
+import com.example.core.cards.computeNonOverlappingTrickLayout
+import com.example.core.cards.standardSeatAngleDegrees as shelemSeatAngleDegrees
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -829,7 +829,11 @@ fun HokmLastTrickDialog(
                             .size(48.dp)
                             .testTag("hokm_last_trick_close_btn"),
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = null, tint = IvoryCardSurface)
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = if (strings.isPersian) "بستن" else "Close",
+                            tint = IvoryCardSurface,
+                        )
                     }
                 }
                 HokmLastTrickSpatialTable(
@@ -1155,13 +1159,18 @@ fun HokmDeckStudioDialog(
     onSelectDeck: (ShelemDeckSkin) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.3.dp, BurnishedGold),
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .widthIn(max = 520.dp)
                 .testTag("hokm_deck_studio_dialog"),
         ) {
             Column(
@@ -1181,7 +1190,10 @@ fun HokmDeckStudioDialog(
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = null)
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = if (strings.isPersian) "بستن" else "Close",
+                        )
                     }
                 }
                 ShelemDeckSkin.entries.forEach { skin ->
@@ -1258,7 +1270,10 @@ fun HokmRulesCodexDialog(
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = null)
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = if (strings.isPersian) "بستن" else "Close",
+                        )
                     }
                 }
 

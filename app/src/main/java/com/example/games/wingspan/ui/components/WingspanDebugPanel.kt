@@ -1,5 +1,7 @@
 package com.example.games.wingspan.ui.components
 
+import com.example.core.theme.WingspanArtPalette
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -58,11 +60,11 @@ import com.example.games.wingspan.viewmodel.WingspanSessionViewModel
 import com.example.games.wingspan.viewmodel.WingspanUiState
 
 private val DebugTabs = listOf("STATE", "LOGS", "SCENARIOS", "AUTOPLAY", "SYSTEMS")
-private val DebugBg = Color(0xF70B1512)
-private val DebugPanel = Color(0xFF10201B)
-private val DebugPanelAlt = Color(0xFF172E27)
-private val DebugText = Color(0xFFF1E8D7)
-private val DebugMuted = Color(0xFFB8C8BC)
+private val DebugBg = WingspanArtPalette.C_F70B1512
+private val DebugPanel = WingspanArtPalette.C_FF10201B
+private val DebugPanelAlt = WingspanArtPalette.C_FF172E27
+private val DebugText = WingspanArtPalette.C_FFF1E8D7
+private val DebugMuted = WingspanArtPalette.C_FFB8C8BC
 
 @Composable
 fun WingspanDebugPanelDialog(
@@ -193,7 +195,7 @@ private fun DebugChip(label: String, active: Boolean, tag: String? = null, onCli
     ) {
         Text(
             text = label,
-            color = if (active) Color(0xFF1A1206) else DebugText,
+            color = if (active) WingspanArtPalette.C_FF1A1206 else DebugText,
             fontSize = 9.sp,
             fontWeight = FontWeight.Black,
             maxLines = 1,
@@ -214,7 +216,7 @@ private fun DebugButton(label: String, active: Boolean = false, tag: String? = n
     ) {
         Text(
             text = label,
-            color = if (active) Color(0xFF171006) else DebugText,
+            color = if (active) WingspanArtPalette.C_FF171006 else DebugText,
             fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -387,9 +389,9 @@ private fun DebugLogsTab(
                     WingspanDebugCategory.ACTION -> WingspanTokens.TealLight
                     WingspanDebugCategory.ROUND -> WingspanTokens.GoldBright
                     WingspanDebugCategory.SCORING -> WingspanTokens.GoldBright
-                    WingspanDebugCategory.BOT -> Color(0xFFF0B37A)
-                    WingspanDebugCategory.INVARIANT -> Color(0xFFFF8A75)
-                    WingspanDebugCategory.SCENARIO -> Color(0xFF8FE3B7)
+                    WingspanDebugCategory.BOT -> WingspanArtPalette.C_FFF0B37A
+                    WingspanDebugCategory.INVARIANT -> WingspanArtPalette.C_FFFF8A75
+                    WingspanDebugCategory.SCENARIO -> WingspanArtPalette.C_FF8FE3B7
                     else -> DebugText
                 }
                 Column(

@@ -1,5 +1,7 @@
 package com.example.games.wingspan.ui.screens
 
+import com.example.core.theme.WingspanArtPalette
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -113,9 +115,9 @@ fun WingspanSetupScreen(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0.0f to Color(0x66000000),
-                                0.35f to Color(0x22000000),
-                                0.72f to Color(0xB3101B17),
+                                0.0f to WingspanArtPalette.C_66000000,
+                                0.35f to WingspanArtPalette.C_22000000,
+                                0.72f to WingspanArtPalette.C_B3101B17,
                                 1.0f to bg,
                             )
                         )
@@ -140,7 +142,7 @@ fun WingspanSetupScreen(
                         onClick = { showRules = true },
                         accent = WingspanTokens.GoldBright,
                         modifier = Modifier
-                            .background(Color(0x99101B17), RoundedCornerShape(999.dp))
+                            .background(WingspanArtPalette.C_99101B17, RoundedCornerShape(999.dp))
                             .height(38.dp),
                     )
                     WingspanPillChip(
@@ -149,7 +151,7 @@ fun WingspanSetupScreen(
                         onClick = onOpenTutorial,
                         accent = WingspanTokens.GoldBright,
                         modifier = Modifier
-                            .background(Color(0x99101B17), RoundedCornerShape(999.dp))
+                            .background(WingspanArtPalette.C_99101B17, RoundedCornerShape(999.dp))
                             .height(38.dp),
                     )
                 }
@@ -169,7 +171,7 @@ fun WingspanSetupScreen(
                     )
                     Text(
                         text = strings.appTitle,
-                        color = Color(0xFFFFF8E8),
+                        color = WingspanArtPalette.C_FFFFF8E8,
                         fontFamily = WingspanTokens.displayFont(),
                         fontWeight = FontWeight.Bold,
                         fontSize = 40.sp,
@@ -177,7 +179,7 @@ fun WingspanSetupScreen(
                     )
                     Text(
                         text = strings.tagline,
-                        color = Color(0xFFEADFCB),
+                        color = WingspanArtPalette.C_FFEADFCB,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
                         lineHeight = 17.sp,
@@ -347,7 +349,7 @@ fun WingspanSetupScreen(
                                     "${uiState.seats.size} at the table · $birdCount birds",
                                     "${uiState.seats.size} نفر سر میز · $birdCount پرنده"
                                 ),
-                                color = Color(0xFFF3E9D7),
+                                color = WingspanArtPalette.C_FFF3E9D7,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -390,7 +392,7 @@ private fun HeroTag(text: String) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(Color(0x99101B17))
+            .background(WingspanArtPalette.C_99101B17)
             .border(0.8.dp, WingspanTokens.GoldBright.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
@@ -456,9 +458,9 @@ private fun ExpansionCard(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color(0x22000000),
-                        0.45f to Color(0x44101B17),
-                        1.0f to Color(0xF2101B17),
+                        0.0f to WingspanArtPalette.C_22000000,
+                        0.45f to WingspanArtPalette.C_44101B17,
+                        1.0f to WingspanArtPalette.C_F2101B17,
                     )
                 )
         )
@@ -468,12 +470,12 @@ private fun ExpansionCard(
                 .padding(7.dp)
                 .size(25.dp)
                 .clip(CircleShape)
-                .background(if (selected) WingspanTokens.GoldBright else Color(0x77101B17))
+                .background(if (selected) WingspanTokens.GoldBright else WingspanArtPalette.C_77101B17)
                 .border(1.dp, WingspanTokens.GoldPale.copy(alpha = 0.85f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             if (selected) {
-                Icon(Icons.Default.Check, contentDescription = null, tint = Color(0xFF33240A), modifier = Modifier.size(15.dp))
+                Icon(Icons.Default.Check, contentDescription = null, tint = WingspanArtPalette.C_FF33240A, modifier = Modifier.size(15.dp))
             }
         }
         Column(
@@ -485,7 +487,7 @@ private fun ExpansionCard(
         ) {
             Text(
                 text = strings.expansion(info.expansion),
-                color = Color(0xFFFFF8E8),
+                color = WingspanArtPalette.C_FFFFF8E8,
                 fontFamily = WingspanTokens.displayFont(),
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp,
@@ -502,7 +504,7 @@ private fun ExpansionCard(
             )
             Text(
                 text = (if (strings.isPersian) info.featuresFa else info.featuresEn).take(2).joinToString(" · "),
-                color = Color(0xFFD9CEBB),
+                color = WingspanArtPalette.C_FFD9CEBB,
                 fontSize = 8.sp,
                 lineHeight = 10.sp,
                 maxLines = 2,
@@ -536,7 +538,7 @@ private fun SeatRow(
         ) {
             Text(
                 text = seat.name.take(1).uppercase().ifBlank { "?" },
-                color = Color(0xFFFFF7E8),
+                color = WingspanArtPalette.C_FFFFF7E8,
                 fontFamily = WingspanTokens.displayFont(),
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.sp,
@@ -603,14 +605,14 @@ private fun RoundStepperSmall(
         modifier = Modifier
             .size(34.dp)
             .clip(CircleShape)
-            .background(if (enabled) WingspanTokens.Forest else Color(0x33807A70))
+            .background(if (enabled) WingspanTokens.Forest else WingspanArtPalette.C_33807A70)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (enabled) Color(0xFFFFF8E8) else Color(0x99FFFFFF),
+            tint = if (enabled) WingspanArtPalette.C_FFFFF8E8 else WingspanArtPalette.C_99FFFFFF,
             modifier = Modifier.size(18.dp),
         )
     }
@@ -626,7 +628,7 @@ private fun CircleIconButton(
         modifier = Modifier
             .size(42.dp)
             .clip(CircleShape)
-            .background(Color(0xCC12201B))
+            .background(WingspanArtPalette.C_CC12201B)
             .border(1.1.dp, WingspanTokens.GoldBright.copy(alpha = 0.85f), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -677,7 +679,7 @@ fun WingspanTutorialScreen(
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color(0x66000000), Color(0x33101B17), WingspanTokens.uiBackground)
+                                listOf(WingspanArtPalette.C_66000000, WingspanArtPalette.C_33101B17, WingspanTokens.uiBackground)
                             )
                         )
                 )
@@ -700,13 +702,13 @@ fun WingspanTutorialScreen(
                         onClick = { showRules = true },
                         accent = WingspanTokens.GoldBright,
                         modifier = Modifier
-                            .background(Color(0x99101B17), RoundedCornerShape(999.dp))
+                            .background(WingspanArtPalette.C_99101B17, RoundedCornerShape(999.dp))
                             .height(38.dp),
                     )
                 }
                 Text(
                     text = strings.tutorialTitle,
-                    color = Color(0xFFFFF8E8),
+                    color = WingspanArtPalette.C_FFFFF8E8,
                     fontFamily = WingspanTokens.displayFont(),
                     fontWeight = FontWeight.Bold,
                     fontSize = 27.sp,
@@ -792,7 +794,7 @@ fun WingspanTutorialScreen(
                                 .fillMaxSize()
                                 .background(
                                     Brush.horizontalGradient(
-                                        listOf(Color(0xF2101B17), Color(0xB3101B17), Color(0x55101B17))
+                                        listOf(WingspanArtPalette.C_F2101B17, WingspanArtPalette.C_B3101B17, WingspanArtPalette.C_55101B17)
                                     )
                                 )
                         )
@@ -805,14 +807,14 @@ fun WingspanTutorialScreen(
                         ) {
                             Text(
                                 text = strings.expansion(info.expansion),
-                                color = Color(0xFFFFF8E8),
+                                color = WingspanArtPalette.C_FFFFF8E8,
                                 fontFamily = WingspanTokens.displayFont(),
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
                             )
                             Text(
                                 text = (if (isPersian) info.featuresFa else info.featuresEn).joinToString(" · "),
-                                color = Color(0xFFE4D8C2),
+                                color = WingspanArtPalette.C_FFE4D8C2,
                                 fontSize = 9.5.sp,
                                 lineHeight = 13.sp,
                                 maxLines = 3,
@@ -866,7 +868,7 @@ private fun HabitatGuideCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3101B17))))
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, WingspanArtPalette.C_B3101B17)))
             )
             WingspanHabitatBadge(
                 habitat = habitat,
@@ -877,7 +879,7 @@ private fun HabitatGuideCard(
             )
             Text(
                 text = strings.habitat(habitat),
-                color = Color(0xFFFFF8E8),
+                color = WingspanArtPalette.C_FFFFF8E8,
                 fontFamily = WingspanTokens.displayFont(),
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp,

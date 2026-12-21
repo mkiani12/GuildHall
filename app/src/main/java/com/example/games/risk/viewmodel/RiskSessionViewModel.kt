@@ -345,8 +345,8 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         if (mode == GameMode.NEARBY_LOCAL && nearbyState.value.role == NearbyRole.HOST) {
             if (provisionalMatch != null) {
                 nearbyManager.updateHostMatchStatus(inMatch = true)
-                nearbyManager.broadcastRiskState(
-                    RiskStateCodec.stateToJson(provisionalMatch),
+                broadcastRedactedNearbyState(
+                    provisionalMatch,
                     voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled,
                 )
             }
@@ -378,8 +378,8 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         if (nextPrep.mode == GameMode.NEARBY_LOCAL.name && nearbyState.value.role == NearbyRole.HOST) {
             if (recoloredBoard != null && recoloredBoard !== previous.gameState) {
                 // Push live color choices so every guest's map recolors as the draft advances.
-                nearbyManager.broadcastRiskState(
-                    RiskStateCodec.stateToJson(recoloredBoard),
+                broadcastRedactedNearbyState(
+                    recoloredBoard,
                     voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled,
                 )
             }
@@ -566,8 +566,8 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             prepStateJson = null,
             voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled,
         )
-        nearbyManager.broadcastRiskState(
-            RiskStateCodec.stateToJson(finalized),
+        broadcastRedactedNearbyState(
+            finalized,
             voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled,
         )
         ensureDisconnectWatchdogRunning()
@@ -927,9 +927,22 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             prepStateJson = null,
             voiceChatEnabled = cur.nearbyVoiceChatEnabled,
         )
-        nearbyManager.broadcastRiskState(RiskStateCodec.stateToJson(state), voiceChatEnabled = cur.nearbyVoiceChatEnabled)
+        broadcastRedactedNearbyState(state, voiceChatEnabled = cur.nearbyVoiceChatEnabled)
         ensureDisconnectWatchdogRunning()
         maybeScheduleBotTurn()
+    }
+
+    private fun broadcastRedactedNearbyState(state: RiskGameState, voiceChatEnabled: Boolean? = null) {
+        val endpoints = nearbyState.value.connectedEndpoints.keys.toList()
+        if (endpoints.isEmpty()) return
+        endpoints.forEach { epId ->
+            val viewerId = nearbyEndpointToPlayerId[epId]
+            nearbyManager.sendRiskStateToEndpoint(
+                endpointId = epId,
+                riskStateJson = RiskStateCodec.stateToRedactedJson(state, viewerPlayerId = viewerId),
+                voiceChatEnabled = voiceChatEnabled,
+            )
+        }
     }
 
     fun stopNearbySession() {
@@ -983,9 +996,22 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                             ) {
                                 is NearbySeatReconciler.LiveReconnectMatch.Reclaimed -> {
                                     val canonicalId = match.canonicalPlayerId
+                                    val authorized = nearbyManager.replacePlayerEndpoint(
+                                        playerId = canonicalId,
+                                        newEndpointId = endpointId,
+                                        presentedToken = packet.sessionToken,
+                                    )
+                                    if (!authorized) {
+                                        nearbyManager.sendJoinRejected(
+                                            endpointId = endpointId,
+                                            gameId = GameCatalog.RISK_ID,
+                                            message = "Seat identity verification failed.",
+                                        )
+                                        nearbyManager.disconnectEndpoint(endpointId)
+                                        return@collect
+                                    }
                                     nearbyEndpointToPlayerId.entries.removeAll { it.value == canonicalId && it.key != endpointId }
                                     nearbyEndpointToPlayerId[endpointId] = canonicalId
-                                    nearbyManager.replacePlayerEndpoint(canonicalId, endpointId)
 
                                     if (match.reassignedId) {
                                         nearbyManager.sendSeatAssigned(endpointId, GameCatalog.RISK_ID, canonicalId)
@@ -997,7 +1023,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                                         updatedGame = RiskEngine.reclaimSeatFromBot(updatedGame, canonicalId)
                                     }
 
-                                    val stateJson = RiskStateCodec.stateToJson(updatedGame)
+                                    val stateJson = RiskStateCodec.stateToRedactedJson(updatedGame, viewerPlayerId = canonicalId)
                                     if (updatedGame.revision != activeGame.revision) {
                                         publishAuthoritativeState(
                                             nextState = updatedGame,
@@ -1121,11 +1147,14 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                         }
                     }
                     "STATE_SYNC" -> {
+                        if (nearbyState.value.role == NearbyRole.HOST) return@collect
+                        val hostEp = nearbyState.value.hostEndpointId
+                        if (hostEp != null && endpointId != hostEp) return@collect
                         val json = packet.riskStateJson ?: return@collect
                         val remoteState = RiskStateCodec.stateFromJson(json) ?: return@collect
                         val cur = _uiState.value
                         val prev = cur.gameState
-                        if (prev != null && remoteState.revision < prev.revision && remoteState.sessionId == prev.sessionId) {
+                        if (prev != null && remoteState.revision <= prev.revision && remoteState.sessionId == prev.sessionId) {
                             return@collect
                         }
                         val preparationFinished = remoteState.battleLog.any { it.id.startsWith("log_prep_") }
@@ -1141,11 +1170,13 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                     }
                     "PLAYER_ACTION" -> {
                         if (nearbyState.value.role != NearbyRole.HOST) return@collect
+                        val boundSenderId = nearbyEndpointToPlayerId[endpointId] ?: return@collect
                         val actionJson = packet.riskActionJson ?: return@collect
-                        val action = RiskStateCodec.actionFromJson(actionJson) ?: return@collect
+                        val decodedAction = RiskStateCodec.actionFromJson(actionJson) ?: return@collect
+                        val action = RiskStateCodec.sanitizeNetworkAction(decodedAction, boundSenderId = boundSenderId)
                         val currentState = _uiState.value.gameState ?: return@collect
                         if (action.actionType == RiskActionTypes.RECLAIM_SEAT) {
-                            val reclaimed = RiskEngine.reclaimSeatFromBot(currentState, action.senderId)
+                            val reclaimed = RiskEngine.reclaimSeatFromBot(currentState, boundSenderId)
                             if (reclaimed.revision != currentState.revision) {
                                 publishAuthoritativeState(
                                     nextState = reclaimed,
@@ -1334,6 +1365,7 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         state.players.filter { !it.isBot && it.id != uid }.forEach { onlineMemberLastSeenMs[it.id] = nowMs }
         viewModelScope.launch {
             try {
+                val memberUids = room.memberUids.ifEmpty { state.players.filter { !it.isBot }.map { it.id } }
                 repo.publishHostRawBoardState(
                     roomCode = room.roomCode,
                     status = "IN_PROGRESS",
@@ -1342,6 +1374,8 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                     revision = state.revision,
                     boardMap = rawMap,
                     updatedRoster = seats,
+                    gameId = GameCatalog.RISK_ID,
+                    privateSeatPayloads = RiskStateCodec.encodePrivateSeatPayloads(state, memberUids, room.hostUid),
                 ).onSuccess {
                     playSfx(BoardSfx.MILESTONE_FANFARE)
                     _uiState.update {
@@ -1510,11 +1544,13 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                         latest = reconnected
                         seatStateChanged = true
                     }
-                    val action = RiskStateCodec.decodeAction(
-                        actionId = env.actionId,
-                        senderUid = env.senderUid,
-                        actionType = actionType,
-                        payload = env.rawPayload,
+                    val action = RiskStateCodec.sanitizeNetworkAction(
+                        RiskStateCodec.decodeAction(
+                            actionId = env.actionId,
+                            senderUid = env.senderUid,
+                            actionType = actionType,
+                            payload = env.rawPayload,
+                        ),
                     )
                     val outcome = RiskEngine.applyAction(latest, action)
                     if (outcome.accepted) {
@@ -2392,13 +2428,19 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
 
         if (broadcastNearby) {
-            nearbyManager.broadcastRiskState(RiskStateCodec.stateToJson(next))
+            broadcastRedactedNearbyState(next)
         }
 
         if (onlineRoomCode != null) {
             val repo = getFirestoreRepo()
             val status = if (next.phaseEnum() == RiskPhase.GAME_OVER) "FINISHED" else "IN_PROGRESS"
             val rawMap = RiskStateCodec.encodeStateToFirestoreMap(next)
+            val hostUid = latestOnlineRoom?.hostUid ?: _uiState.value.activeOnlineHostUid ?: currentOnlineUser()?.uid.orEmpty()
+            val memberUids = latestOnlineRoom?.memberUids?.takeIf { it.isNotEmpty() }
+                ?: next.players.filter { !it.isBot || it.originalHumanSeat }.map { it.id }
+            val privatePayloads = RiskStateCodec.encodePrivateSeatPayloads(next, memberUids, hostUid)
+            val winnerUids = if (status == "FINISHED") listOfNotNull(next.winnerId).filter { !it.startsWith("bot_") } else null
+            val finishedCount = if (status == "FINISHED") next.players.size else null
             viewModelScope.launch {
                 repo?.publishHostRawBoardState(
                     roomCode = onlineRoomCode,
@@ -2407,6 +2449,10 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                     phase = next.phase,
                     revision = next.revision,
                     boardMap = rawMap,
+                    gameId = GameCatalog.RISK_ID,
+                    privateSeatPayloads = privatePayloads,
+                    winnerUids = winnerUids,
+                    finishedPlayerCount = finishedCount,
                 )?.onFailure { err ->
                     postBanner(err.message ?: "Failed to sync Risk room state.")
                 }
@@ -2434,12 +2480,18 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             syncLocalPersistence(nextState, _uiState.value.viewingPlayerId)
         }
         if (broadcastNearby) {
-            nearbyManager.broadcastRiskState(RiskStateCodec.stateToJson(nextState))
+            broadcastRedactedNearbyState(nextState)
         }
         if (onlineRoomCode != null) {
             val repo = getFirestoreRepo()
             val status = if (nextState.phaseEnum() == RiskPhase.GAME_OVER) "FINISHED" else "IN_PROGRESS"
             val rawMap = RiskStateCodec.encodeStateToFirestoreMap(nextState)
+            val hostUid = latestOnlineRoom?.hostUid ?: _uiState.value.activeOnlineHostUid ?: currentOnlineUser()?.uid.orEmpty()
+            val memberUids = latestOnlineRoom?.memberUids?.takeIf { it.isNotEmpty() }
+                ?: nextState.players.filter { !it.isBot || it.originalHumanSeat }.map { it.id }
+            val privatePayloads = RiskStateCodec.encodePrivateSeatPayloads(nextState, memberUids, hostUid)
+            val winnerUids = if (status == "FINISHED") listOfNotNull(nextState.winnerId).filter { !it.startsWith("bot_") } else null
+            val finishedCount = if (status == "FINISHED") nextState.players.size else null
             viewModelScope.launch {
                 repo?.publishHostRawBoardState(
                     roomCode = onlineRoomCode,
@@ -2448,6 +2500,10 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
                     phase = nextState.phase,
                     revision = nextState.revision,
                     boardMap = rawMap,
+                    gameId = GameCatalog.RISK_ID,
+                    privateSeatPayloads = privatePayloads,
+                    winnerUids = winnerUids,
+                    finishedPlayerCount = finishedCount,
                 )?.onFailure { err ->
                     postBanner(err.message ?: "Failed to sync Risk room state.")
                 }

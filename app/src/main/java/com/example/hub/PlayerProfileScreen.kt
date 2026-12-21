@@ -101,6 +101,9 @@ import com.example.core.multiplayer.firebase.FirestoreFriendsRepository
 import com.example.core.multiplayer.firebase.GoogleAuthHelper
 import com.example.core.multiplayer.firebase.LeaderboardEntry
 import com.example.core.multiplayer.firebase.MatchRecord
+import com.example.core.achievements.LocalAchievementState
+import com.example.core.profile.GuildCosmeticsStudioCard
+import com.example.core.profile.GuildTitlePill
 import com.example.core.profile.PixelAvatarCatalog
 import com.example.core.profile.PixelAvatarImage
 import com.example.core.profile.PixelAvatarMedallion
@@ -142,6 +145,8 @@ fun PlayerProfileScreen(
     onToggleCallBanFriend: (targetUid: String, displayName: String, avatarId: Int) -> Unit = { _, _, _ -> },
     onOpenCallPrivacy: () -> Unit = {},
     onOpenHokmStats: () -> Unit = {},
+    onSelectFrame: (String) -> Unit = {},
+    onSelectTitle: (String) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -212,10 +217,15 @@ fun PlayerProfileScreen(
                     OwnProfileGuestGate(
                         displayName = uiState.localDisplayName,
                         avatarId = uiState.localAvatarId,
+                        frameId = uiState.localFrameId,
+                        titleId = uiState.localTitleId,
+                        achievements = uiState.achievementState,
                         hokmStats = uiState.hokmCareerStats,
                         isLoading = isAuthLoading,
                         authError = authError,
                         onPickAvatar = { showAvatarSheet = true },
+                        onSelectFrame = onSelectFrame,
+                        onSelectTitle = onSelectTitle,
                         onOpenHokmStats = onOpenHokmStats,
                         onSignInClick = {
                             haptics.cardTap()
@@ -248,6 +258,9 @@ fun PlayerProfileScreen(
                     OwnAuthenticatedProfileContent(
                         displayName = uiState.localDisplayName,
                         avatarId = uiState.localAvatarId,
+                        frameId = uiState.localFrameId,
+                        titleId = uiState.localTitleId,
+                        achievements = uiState.achievementState,
                         friendCode = friendCode,
                         copiedCode = copiedCode,
                         guildCoins = uiState.dailyMissionsState.guildCoins,
@@ -268,6 +281,8 @@ fun PlayerProfileScreen(
                             haptics.cardTap()
                             showAvatarSheet = true
                         },
+                        onSelectFrame = onSelectFrame,
+                        onSelectTitle = onSelectTitle,
                         onClaimDailyFreeCoins = onClaimDailyFreeCoins,
                         onOpenCallPrivacy = onOpenCallPrivacy,
                         onOpenHokmStats = onOpenHokmStats,
@@ -393,10 +408,15 @@ fun PlayerProfileScreen(
 private fun OwnProfileGuestGate(
     displayName: String,
     avatarId: Int,
+    frameId: String,
+    titleId: String,
+    achievements: LocalAchievementState,
     hokmStats: HokmCareerStats,
     isLoading: Boolean,
     authError: String?,
     onPickAvatar: () -> Unit,
+    onSelectFrame: (String) -> Unit,
+    onSelectTitle: (String) -> Unit,
     onOpenHokmStats: () -> Unit,
     onSignInClick: () -> Unit,
 ) {
@@ -415,10 +435,15 @@ private fun OwnProfileGuestGate(
             ringColor = BurnishedGold,
             size = 86.dp,
             isActive = true,
+            frameId = frameId,
         )
         Text(
             text = displayName.ifBlank { LocalAppStrings.current.guildPlayerFallback },
             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+        )
+        GuildTitlePill(
+            titleId = titleId,
+            isPersian = strings.isPersian,
         )
         OutlinedButton(
             onClick = onPickAvatar,
@@ -431,6 +456,16 @@ private fun OwnProfileGuestGate(
             Spacer(Modifier.width(6.dp))
             Text(if (strings.isPersian) "انتخاب آواتار پیکسلی" else "Customize Pixel Avatar")
         }
+
+        GuildCosmeticsStudioCard(
+            avatarId = avatarId,
+            selectedFrameId = frameId,
+            selectedTitleId = titleId,
+            achievements = achievements,
+            isPersian = strings.isPersian,
+            onSelectFrame = onSelectFrame,
+            onSelectTitle = onSelectTitle,
+        )
 
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -509,6 +544,9 @@ private fun OwnProfileGuestGate(
 private fun OwnAuthenticatedProfileContent(
     displayName: String,
     avatarId: Int,
+    frameId: String,
+    titleId: String,
+    achievements: LocalAchievementState,
     friendCode: String,
     copiedCode: Boolean,
     guildCoins: Int,
@@ -522,6 +560,8 @@ private fun OwnAuthenticatedProfileContent(
     blockedUsers: List<BlockedUserRecord>,
     onCopyCode: () -> Unit,
     onEditAvatarAndName: () -> Unit,
+    onSelectFrame: (String) -> Unit,
+    onSelectTitle: (String) -> Unit,
     onClaimDailyFreeCoins: () -> Unit,
     onOpenCallPrivacy: () -> Unit,
     onOpenHokmStats: () -> Unit,
@@ -637,6 +677,7 @@ private fun OwnAuthenticatedProfileContent(
                             ringColor = BurnishedGoldBright,
                             size = 72.dp,
                             isActive = true,
+                            frameId = frameId,
                         )
                         Surface(
                             shape = CircleShape,
@@ -679,6 +720,10 @@ private fun OwnAuthenticatedProfileContent(
                                 modifier = Modifier.size(18.dp),
                             )
                         }
+                        GuildTitlePill(
+                            titleId = titleId,
+                            isPersian = strings.isPersian,
+                        )
                         Text(
                             text = if (strings.isPersian) avatarSpec.titleFa else avatarSpec.titleEn,
                             style = MaterialTheme.typography.bodySmall,
@@ -770,6 +815,17 @@ private fun OwnAuthenticatedProfileContent(
                 }
             }
         }
+
+        // Trophy Frames & Titles Customization Studio
+        GuildCosmeticsStudioCard(
+            avatarId = avatarId,
+            selectedFrameId = frameId,
+            selectedTitleId = titleId,
+            achievements = achievements,
+            isPersian = strings.isPersian,
+            onSelectFrame = onSelectFrame,
+            onSelectTitle = onSelectTitle,
+        )
 
         // 2. Quick Daily Free Coin Claim Banner if available today
         if (canClaimDailyFreeCoins) {

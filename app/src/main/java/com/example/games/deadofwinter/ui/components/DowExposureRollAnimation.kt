@@ -1,5 +1,7 @@
 package com.example.games.deadofwinter.ui.components
 
+import com.example.core.theme.DeadOfWinterArtPalette
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -565,7 +567,7 @@ fun DowExposureRollOverlay(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.4.sp,
-                        color = Color(0xFFFF8F99),
+                        color = DeadOfWinterArtPalette.C_FFFF8F99,
                         maxLines = 1,
                     )
                     Text(
@@ -644,12 +646,12 @@ private fun DrawScope.drawExposurePedestal(
     )
     // Pedestal thickness / side wall.
     drawOval(
-        color = Color(0xFF0A1119).copy(alpha = 0.95f * alpha),
+        color = DeadOfWinterArtPalette.C_FF0A1119.copy(alpha = 0.95f * alpha),
         topLeft = Offset(cx - rx, cy - ry + 8.dp.toPx()),
         size = Size(rx * 2f, ry * 2f),
     )
     drawOval(
-        color = Color(0xFF152230).copy(alpha = alpha),
+        color = DeadOfWinterArtPalette.C_FF152230.copy(alpha = alpha),
         topLeft = Offset(cx - rx * 0.985f, cy - ry * 0.985f + 3.dp.toPx()),
         size = Size(rx * 1.97f, ry * 1.97f),
     )
@@ -657,9 +659,9 @@ private fun DrawScope.drawExposurePedestal(
     drawOval(
         brush = Brush.radialGradient(
             colors = listOf(
-                Color(0xFF31465A).copy(alpha = alpha),
+                DeadOfWinterArtPalette.C_FF31465A.copy(alpha = alpha),
                 DeadOfWinterPalette.FrostTableSlate.copy(alpha = alpha),
-                Color(0xFF0E1822).copy(alpha = alpha),
+                DeadOfWinterArtPalette.C_FF0E1822.copy(alpha = alpha),
             ),
             center = Offset(cx - rx * 0.18f, cy - ry * 0.22f),
             radius = rx * 1.12f,
@@ -683,7 +685,7 @@ private fun DrawScope.drawExposurePedestal(
     )
     // Beveled brass bezel rim.
     drawOval(
-        color = Color(0xFF38250E).copy(alpha = 0.90f * alpha),
+        color = DeadOfWinterArtPalette.C_FF38250E.copy(alpha = 0.90f * alpha),
         topLeft = Offset(cx - rx, cy - ry),
         size = Size(rx * 2f, ry * 2f),
         style = Stroke(width = 5.5.dp.toPx()),
@@ -695,7 +697,7 @@ private fun DrawScope.drawExposurePedestal(
         style = Stroke(width = 2.4.dp.toPx()),
     )
     drawArc(
-        color = Color(0xFFFFF2C8).copy(alpha = 0.62f * alpha),
+        color = DeadOfWinterArtPalette.C_FFFFF2C8.copy(alpha = 0.62f * alpha),
         startAngle = 190f,
         sweepAngle = 115f,
         useCenter = false,
@@ -868,7 +870,7 @@ private fun DrawScope.drawImpactRings(
     val ringR = dieRadius * (0.82f + expand * 1.42f)
     val ringRY = ringR * 0.30f
     drawOval(
-        color = Color(0xFFFFD1D5).copy(alpha = 0.85f * fade * alpha),
+        color = DeadOfWinterArtPalette.C_FFFFD1D5.copy(alpha = 0.85f * fade * alpha),
         topLeft = Offset(cx - ringR, cy - ringRY),
         size = Size(ringR * 2f, ringRY * 2f),
         style = Stroke(width = (1f + 3.4f * fade).dp.toPx()),
@@ -917,10 +919,10 @@ private fun DrawScope.drawExposureD12(
     val radius = size.minDimension * 0.45f
     val innerR = radius * 0.47f
     // Crimson d12 body with white outcome icons.
-    val chromeDark = Color(0xFF350910)
-    val gold = Color(0xFFA81E2B)
-    val goldLight = Color(0xFFFF7A84)
-    val goldDeep = Color(0xFF4A0A12)
+    val chromeDark = DeadOfWinterArtPalette.C_FF350910
+    val gold = DeadOfWinterArtPalette.C_FFA81E2B
+    val goldLight = DeadOfWinterArtPalette.C_FFFF7A84
+    val goldDeep = DeadOfWinterArtPalette.C_FF4A0A12
 
     val cvx = FloatArray(5)
     val cvy = FloatArray(5)
@@ -961,8 +963,8 @@ private fun DrawScope.drawExposureD12(
     // 2. Five outer beveled petals with directional light shading.
     val lightX = -0.62f
     val lightY = -0.78f
-    val petalDark = Color(0xFF65101A)
-    val petalLight = Color(0xFFDD4350)
+    val petalDark = DeadOfWinterArtPalette.C_FF65101A
+    val petalLight = DeadOfWinterArtPalette.C_FFDD4350
     for (i in 0 until 5) {
         val n = (i + 1) % 5
         val petal = paths.petal
@@ -1027,15 +1029,15 @@ private fun DrawScope.drawExposureD12(
     centerShadow.moveTo(cvx[0], cvy[0] + shadowOffset)
     for (i in 1 until 5) centerShadow.lineTo(cvx[i], cvy[i] + shadowOffset)
     centerShadow.close()
-    drawPath(centerShadow, color = Color(0xFF24050A).copy(alpha = 0.62f))
+    drawPath(centerShadow, color = DeadOfWinterArtPalette.C_FF24050A.copy(alpha = 0.62f))
 
     drawPath(
         path = centerPath,
         brush = Brush.radialGradient(
             colors = listOf(
-                Color(0xFFB32431),
-                Color(0xFF7E1220),
-                Color(0xFF4B0812),
+                DeadOfWinterArtPalette.C_FFB32431,
+                DeadOfWinterArtPalette.C_FF7E1220,
+                DeadOfWinterArtPalette.C_FF4B0812,
             ),
             center = Offset(cx - innerR * 0.24f, cy - innerR * 0.30f),
             radius = innerR * 1.30f,
@@ -1085,19 +1087,19 @@ private fun DrawScope.drawExposureD12(
     val glyphR = innerR * 0.64f
     if (glyphAlpha > 0.001f) {
         scale(scale = glyphPop.coerceAtLeast(0.1f), pivot = Offset(cx, cy)) {
-            drawExposureGlyph(face, Color(0xFFFFF8F4), cx, cy, glyphR, glyphAlpha, paths, biteFace)
+            drawExposureGlyph(face, DeadOfWinterArtPalette.C_FFFFF8F4, cx, cy, glyphR, glyphAlpha, paths, biteFace)
         }
     } else if (rollingFace != null) {
         // Show the actual exposure-die face distribution while tumbling
         // (6 blank, 3 bleed, 2 frostbite, 1 bitten — bite is the rare face).
-        drawExposureGlyph(rollingFace, Color(0xFFFFF8F4), cx, cy, glyphR, 0.86f, paths, biteFace)
+        drawExposureGlyph(rollingFace, DeadOfWinterArtPalette.C_FFFFF8F4, cx, cy, glyphR, 0.86f, paths, biteFace)
     } else {
         drawNeutralDieMotif(cx, cy, glyphR)
     }
 }
 
 private fun DrawScope.drawNeutralDieMotif(cx: Float, cy: Float, g: Float) {
-    val ink = Color(0xFFFFF4EE)
+    val ink = DeadOfWinterArtPalette.C_FFFFF4EE
     for (i in 0 until 12) {
         val a = (i * 30f + 15f) * PI.toFloat() / 180f
         val inner = if (i % 3 == 0) g * 0.20f else g * 0.34f
@@ -1117,7 +1119,7 @@ private fun DrawScope.drawNeutralDieMotif(cx: Float, cy: Float, g: Float) {
         style = Stroke(width = (g * 0.05f).coerceAtLeast(1f)),
     )
     drawCircle(
-        color = Color(0xFFFFB3B8).copy(alpha = 0.55f),
+        color = DeadOfWinterArtPalette.C_FFFFB3B8.copy(alpha = 0.55f),
         radius = g * 0.28f,
         center = Offset(cx, cy),
         style = Stroke(width = (g * 0.055f).coerceAtLeast(1f)),

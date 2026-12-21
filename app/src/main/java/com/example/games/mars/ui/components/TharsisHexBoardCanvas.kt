@@ -989,8 +989,8 @@ private fun OrbitalMoonMedallion(
 ) {
     val ownerColor = ownerPlayer?.let { Color(it.colorHex) }
     val accent = when (style) {
-        OrbitalMoonStyle.PHOBOS -> Color(0xFFE08A55)
-        OrbitalMoonStyle.GANYMEDE -> Color(0xFF9ED2F5)
+        OrbitalMoonStyle.PHOBOS -> MarsPalette.OrbitalPhobosAccent
+        OrbitalMoonStyle.GANYMEDE -> MarsPalette.OrbitalGanymedeAccent
     }
     val hasColony = hex.tileType != null
     val ownerInitial = ownerPlayer?.name?.trim()?.firstOrNull()?.uppercaseChar()?.toString()
@@ -1083,7 +1083,7 @@ private fun OrbitalMoonMedallion(
                         val badgeRadius = size.minDimension * 0.5f
                         val badgeCenter = center
                         val badgeFill = ownerColor ?: MarsTokens.CopperPrimary
-                        drawCircle(color = Color(0xFF0B0908), radius = badgeRadius, center = badgeCenter)
+                        drawCircle(color = MarsPalette.OrbitalBadgeBg, radius = badgeRadius, center = badgeCenter)
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(badgeFill.copy(alpha = 0.96f), badgeFill.copy(alpha = 0.70f)),
@@ -1094,7 +1094,7 @@ private fun OrbitalMoonMedallion(
                             center = badgeCenter,
                         )
                         drawCircle(
-                            color = Color(0xFFFFF6E4).copy(alpha = 0.82f),
+                            color = MarsPalette.OrbitalBadgeRim.copy(alpha = 0.82f),
                             radius = badgeRadius,
                             center = badgeCenter,
                             style = Stroke(width = 0.9.dp.toPx()),
@@ -1113,7 +1113,7 @@ private fun OrbitalMoonMedallion(
                         fontFamily = MarsTokens.monoFont(isPersian),
                         fontSize = (badgeSize.value * 0.50f).sp,
                         fontWeight = FontWeight.Black,
-                        color = Color(0xFF140B06),
+                        color = MarsPalette.OrbitalBadgeInk,
                         maxLines = 1,
                     )
                 }
@@ -1145,13 +1145,13 @@ private fun DrawScope.drawOrbitalMoonBezel(
         radius = radius,
         center = center,
     )
-    drawCircle(color = Color(0xFF09070A).copy(alpha = 0.96f), radius = radius * 0.995f, center = center)
-    drawCircle(color = Color(0xFF1B1410), radius = radius * 0.952f, center = center)
+    drawCircle(color = MarsPalette.OrbitalBezelShadow.copy(alpha = 0.96f), radius = radius * 0.995f, center = center)
+    drawCircle(color = MarsPalette.OrbitalBezelRimDark, radius = radius * 0.952f, center = center)
 
     val bezelRadius = radius * 0.905f
     val bezelWidth = radius * 0.155f
     drawCircle(
-        color = Color(0xFF2B1A10),
+        color = MarsPalette.OrbitalBezelTrack,
         radius = bezelRadius,
         center = center,
         style = Stroke(width = bezelWidth),
@@ -1159,13 +1159,13 @@ private fun DrawScope.drawOrbitalMoonBezel(
     drawCircle(
         brush = Brush.sweepGradient(
             colors = listOf(
-                Color(0xFF3B2413),
+                MarsPalette.OrbitalBezelBronzeDark,
                 MarsTokens.CopperBright,
-                Color(0xFF8A5E2A),
-                Color(0xFFFFE9BF),
-                Color(0xFF6B4A24),
+                MarsPalette.OrbitalBezelBronzeMid,
+                MarsPalette.OrbitalBezelGoldHighlight,
+                MarsPalette.OrbitalBezelBronzeDeep,
                 MarsTokens.CopperBright,
-                Color(0xFF3B2413),
+                MarsPalette.OrbitalBezelBronzeDark,
             ),
             center = center,
         ),
@@ -1175,7 +1175,7 @@ private fun DrawScope.drawOrbitalMoonBezel(
     )
     rotate(spin, pivot = center) {
         drawArc(
-            color = Color(0xFFFFF3D6).copy(alpha = 0.44f),
+            color = MarsPalette.OrbitalBezelSheen.copy(alpha = 0.44f),
             startAngle = -16f,
             sweepAngle = 54f,
             useCenter = false,
@@ -1198,7 +1198,7 @@ private fun DrawScope.drawOrbitalMoonBezel(
         )
     }
 
-    drawCircle(color = Color(0xFF070508).copy(alpha = 0.95f), radius = radius * 0.80f, center = center)
+    drawCircle(color = MarsPalette.OrbitalViewportVoid.copy(alpha = 0.95f), radius = radius * 0.80f, center = center)
     drawCircle(
         color = accent.copy(alpha = 0.38f),
         radius = radius * 0.795f,
@@ -1209,7 +1209,7 @@ private fun DrawScope.drawOrbitalMoonBezel(
     for (i in 0 until 4) {
         val angle = Math.toRadians((45.0 + i * 90.0))
         drawCircle(
-            color = Color(0xFFFFE6B8).copy(alpha = 0.55f),
+            color = MarsPalette.OrbitalRivetGold.copy(alpha = 0.55f),
             radius = (radius * 0.022f).coerceAtLeast(0.45f),
             center = Offset(center.x + cos(angle).toFloat() * bezelRadius, center.y + sin(angle).toFloat() * bezelRadius),
         )
@@ -1263,7 +1263,7 @@ private fun DrawScope.drawOrbitalMoonBezel(
 
     if (selected) {
         drawCircle(
-            color = Color(0xFFFFF6E4),
+            color = MarsPalette.OrbitalBadgeRim,
             radius = radius * 0.965f,
             center = center,
             style = Stroke(width = 1.6.dp.toPx()),
@@ -1278,7 +1278,7 @@ private fun DrawScope.drawOrbitalMoonBackdrop(
 ) {
     drawRect(
         brush = Brush.radialGradient(
-            colors = listOf(Color(0xFF1B2231), Color(0xFF0B0F18), Color(0xFF05060A)),
+            colors = listOf(MarsPalette.OrbitalSpaceTop, MarsPalette.OrbitalSpaceMid, MarsPalette.OrbitalSpaceEdge),
             center = Offset(center.x - radius * 0.28f, center.y - radius * 0.34f),
             radius = radius * 1.55f,
         ),
@@ -1294,7 +1294,7 @@ private fun DrawScope.drawOrbitalMoonBackdrop(
     )
     ORBITAL_STAR_FIELD.forEach { (fx, fy) ->
         drawCircle(
-            color = Color(0xFFF7EEDC).copy(alpha = 0.30f + fy * 0.45f),
+            color = MarsPalette.OrbitalStarTint.copy(alpha = 0.30f + fy * 0.45f),
             radius = (radius * if (fy > 0.62f) 0.024f else 0.016f).coerceAtLeast(0.3f),
             center = Offset(
                 center.x + (fx - 0.5f) * radius * 1.72f,
@@ -1313,7 +1313,7 @@ private fun DrawScope.drawPhobosArtwork(
 ) {
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(Color(0xFFB35B32).copy(alpha = 0.30f), Color.Transparent),
+            colors = listOf(MarsPalette.PhobosHaloRust.copy(alpha = 0.30f), Color.Transparent),
             center = center,
             radius = windowRadius * 1.12f,
         ),
@@ -1343,10 +1343,10 @@ private fun DrawScope.drawPhobosArtwork(
         path = lumpyLimb,
         brush = Brush.radialGradient(
             colors = listOf(
-                Color(0xFFCDB198),
-                Color(0xFF9B7C66),
-                Color(0xFF60483A),
-                Color(0xFF2C211B),
+                MarsPalette.PhobosRegolithLight,
+                MarsPalette.PhobosRegolithMid,
+                MarsPalette.PhobosRegolithDark,
+                MarsPalette.PhobosRegolithShadow,
             ),
             center = Offset(bodyCenter.x - bodyRadius * 0.42f, bodyCenter.y - bodyRadius * 0.46f),
             radius = bodyRadius * 1.95f,
@@ -1355,17 +1355,17 @@ private fun DrawScope.drawPhobosArtwork(
 
     clipPath(lumpyLimb) {
         drawCircle(
-            color = Color(0xFFE0CBB4).copy(alpha = 0.12f),
+            color = MarsPalette.PhobosHighlightDust.copy(alpha = 0.12f),
             radius = bodyRadius * 0.56f,
             center = Offset(bodyCenter.x - bodyRadius * 0.44f, bodyCenter.y - bodyRadius * 0.32f),
         )
         drawCircle(
-            color = Color(0xFF392E27).copy(alpha = 0.30f),
+            color = MarsPalette.PhobosShadowCrater.copy(alpha = 0.30f),
             radius = bodyRadius * 0.62f,
             center = Offset(bodyCenter.x + bodyRadius * 0.46f, bodyCenter.y + bodyRadius * 0.34f),
         )
         drawOval(
-            color = Color(0xFF5C4A3E).copy(alpha = 0.26f),
+            color = MarsPalette.PhobosMareDust.copy(alpha = 0.26f),
             topLeft = Offset(bodyCenter.x - bodyRadius * 0.8f, bodyCenter.y + bodyRadius * 0.16f),
             size = Size(bodyRadius * 1.1f, bodyRadius * 0.5f),
         )
@@ -1388,7 +1388,7 @@ private fun DrawScope.drawPhobosArtwork(
                     bodyCenter.y + fy * bodyRadius,
                 ),
                 radius = fr * bodyRadius,
-                rimColor = Color(0xFFE5D2BC),
+                rimColor = MarsPalette.PhobosCraterRim,
                 rimAlpha = (0.56f - index * 0.02f).coerceAtLeast(0.28f),
             )
         }
@@ -1417,7 +1417,7 @@ private fun DrawScope.drawPhobosArtwork(
         }
         drawPath(
             path = grooves,
-            color = Color(0xFF231B16).copy(alpha = 0.34f),
+            color = MarsPalette.PhobosGrooveInk.copy(alpha = 0.34f),
             style = Stroke(width = (bodyRadius * 0.035f).coerceAtLeast(0.5f), cap = StrokeCap.Round),
         )
 
@@ -1425,8 +1425,8 @@ private fun DrawScope.drawPhobosArtwork(
             brush = Brush.linearGradient(
                 colors = listOf(
                     Color.Transparent,
-                    Color(0xFF070402).copy(alpha = 0.10f),
-                    Color(0xFF070402).copy(alpha = 0.82f),
+                    MarsPalette.PhobosTerminatorShadow.copy(alpha = 0.10f),
+                    MarsPalette.PhobosTerminatorShadow.copy(alpha = 0.82f),
                 ),
                 start = Offset(bodyCenter.x - bodyRadius, bodyCenter.y - bodyRadius),
                 end = Offset(bodyCenter.x + bodyRadius * 1.18f, bodyCenter.y + bodyRadius * 1.18f),
@@ -1439,7 +1439,7 @@ private fun DrawScope.drawPhobosArtwork(
             drawMoonColony(
                 center = Offset(bodyCenter.x + bodyRadius * 0.16f, bodyCenter.y - bodyRadius * 0.28f),
                 bodyRadius = bodyRadius,
-                ownerColor = ownerColor ?: Color(0xFFE8A954),
+                ownerColor = ownerColor ?: MarsPalette.Amber_FFE8A954,
                 glow = glow,
             )
         }
@@ -1447,7 +1447,7 @@ private fun DrawScope.drawPhobosArtwork(
 
     drawPath(
         path = lumpyLimb,
-        color = Color(0xFFF1DFC7).copy(alpha = 0.20f),
+        color = MarsPalette.PhobosLimbGlow.copy(alpha = 0.20f),
         style = Stroke(width = (windowRadius * 0.025f).coerceAtLeast(0.7f)),
     )
 }
@@ -1465,10 +1465,10 @@ private fun DrawScope.drawGanymedeArtwork(
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                Color(0xFFF1D8B4),
-                Color(0xFFC9976B),
-                Color(0xFF7C4F34),
-                Color(0xFF2A1A13),
+                MarsPalette.JupiterCream,
+                MarsPalette.JupiterOchre,
+                MarsPalette.JupiterUmber,
+                MarsPalette.JupiterShadow,
             ),
             center = Offset(jupiterCenter.x - jupiterRadius * 0.30f, jupiterCenter.y - jupiterRadius * 0.34f),
             radius = jupiterRadius * 1.75f,
@@ -1491,9 +1491,9 @@ private fun DrawScope.drawGanymedeArtwork(
             val bandTop = jupiterCenter.y - jupiterRadius * 0.82f + i * jupiterRadius * 0.34f
             drawRect(
                 color = if (i % 2 == 0) {
-                    Color(0xFFF9E6C6).copy(alpha = 0.40f)
+                    MarsPalette.JupiterBandLight.copy(alpha = 0.40f)
                 } else {
-                    Color(0xFF8E5838).copy(alpha = 0.38f)
+                    MarsPalette.JupiterBandDark.copy(alpha = 0.38f)
                 },
                 topLeft = Offset(jupiterCenter.x - jupiterRadius, bandTop),
                 size = Size(jupiterRadius * 2f, jupiterRadius * (0.10f + i * 0.018f)),
@@ -1501,7 +1501,7 @@ private fun DrawScope.drawGanymedeArtwork(
         }
         // Great Red Spot hint in the visible Jovian crescent
         drawOval(
-            color = Color(0xFFB5634A).copy(alpha = 0.52f),
+            color = MarsPalette.JupiterRedSpot.copy(alpha = 0.52f),
             topLeft = Offset(
                 jupiterCenter.x - jupiterRadius * 0.10f,
                 jupiterCenter.y + jupiterRadius * 0.16f,
@@ -1510,7 +1510,7 @@ private fun DrawScope.drawGanymedeArtwork(
         )
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(Color.Transparent, Color(0xFF2A1408).copy(alpha = 0.55f)),
+                colors = listOf(Color.Transparent, MarsPalette.JupiterTerminator.copy(alpha = 0.55f)),
                 center = Offset(jupiterCenter.x + jupiterRadius * 0.38f, jupiterCenter.y + jupiterRadius * 0.46f),
                 radius = jupiterRadius * 1.25f,
             ),
@@ -1519,7 +1519,7 @@ private fun DrawScope.drawGanymedeArtwork(
         )
     }
     drawCircle(
-        color = Color(0xFFFFEBCB).copy(alpha = 0.30f),
+        color = MarsPalette.JupiterRimGlow.copy(alpha = 0.30f),
         radius = jupiterRadius,
         center = jupiterCenter,
         style = Stroke(width = 0.8.dp.toPx()),
@@ -1529,7 +1529,7 @@ private fun DrawScope.drawGanymedeArtwork(
     val bodyRadius = windowRadius * 0.60f
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(Color(0xFF8EC8F2).copy(alpha = 0.22f), Color.Transparent),
+            colors = listOf(MarsPalette.GanymedeHaloIce.copy(alpha = 0.22f), Color.Transparent),
             center = bodyCenter,
             radius = bodyRadius * 1.55f,
         ),
@@ -1539,10 +1539,10 @@ private fun DrawScope.drawGanymedeArtwork(
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                Color(0xFFF9FCFF),
-                Color(0xFFD6E3F1),
-                Color(0xFF93A7BC),
-                Color(0xFF465568),
+                MarsPalette.GanymedeIceBright,
+                MarsPalette.GanymedeIceMid,
+                MarsPalette.GanymedeIceSlate,
+                MarsPalette.GanymedeIceDeep,
             ),
             center = Offset(bodyCenter.x - bodyRadius * 0.38f, bodyCenter.y - bodyRadius * 0.42f),
             radius = bodyRadius * 1.85f,
@@ -1580,7 +1580,7 @@ private fun DrawScope.drawGanymedeArtwork(
             lineTo(bodyCenter.x - bodyRadius * 0.52f, bodyCenter.y + bodyRadius * 0.30f)
             close()
         }
-        drawPath(darkPatch, color = Color(0xFF56677B).copy(alpha = 0.30f))
+        drawPath(darkPatch, color = MarsPalette.GanymedeDarkTerrain.copy(alpha = 0.30f))
         val brightPatch = Path().apply {
             moveTo(bodyCenter.x + bodyRadius * 0.05f, bodyCenter.y + bodyRadius * 0.52f)
             lineTo(bodyCenter.x + bodyRadius * 0.58f, bodyCenter.y + bodyRadius * 0.14f)
@@ -1588,19 +1588,19 @@ private fun DrawScope.drawGanymedeArtwork(
             lineTo(bodyCenter.x + bodyRadius * 0.34f, bodyCenter.y + bodyRadius * 0.78f)
             close()
         }
-        drawPath(brightPatch, color = Color(0xFFF2F8FF).copy(alpha = 0.30f))
+        drawPath(brightPatch, color = MarsPalette.GanymedeBrightTerrain.copy(alpha = 0.30f))
 
         rotate(-18f, pivot = bodyCenter) {
             for (i in -5..5) {
                 val lineY = bodyCenter.y + i * bodyRadius * 0.135f
                 drawLine(
-                    color = Color(0xFF5C7590).copy(alpha = 0.34f),
+                    color = MarsPalette.GanymedeGrooveDark.copy(alpha = 0.34f),
                     start = Offset(bodyCenter.x - bodyRadius * 1.2f, lineY),
                     end = Offset(bodyCenter.x + bodyRadius * 1.2f, lineY + bodyRadius * 0.05f),
                     strokeWidth = (bodyRadius * 0.024f).coerceAtLeast(0.35f),
                 )
                 drawLine(
-                    color = Color(0xFFF7FBFF).copy(alpha = 0.34f),
+                    color = MarsPalette.GanymedeGrooveLight.copy(alpha = 0.34f),
                     start = Offset(bodyCenter.x - bodyRadius * 1.16f, lineY + bodyRadius * 0.038f),
                     end = Offset(bodyCenter.x + bodyRadius * 1.16f, lineY + bodyRadius * 0.088f),
                     strokeWidth = (bodyRadius * 0.012f).coerceAtLeast(0.25f),
@@ -1621,7 +1621,7 @@ private fun DrawScope.drawGanymedeArtwork(
                     bodyCenter.y + fy * bodyRadius,
                 ),
                 radius = fr * bodyRadius,
-                rimColor = Color(0xFFF8FCFF),
+                rimColor = MarsPalette.GanymedeCraterRim,
                 rimAlpha = 0.50f,
             )
         }
@@ -1630,8 +1630,8 @@ private fun DrawScope.drawGanymedeArtwork(
             brush = Brush.linearGradient(
                 colors = listOf(
                     Color.Transparent,
-                    Color(0xFF06080D).copy(alpha = 0.10f),
-                    Color(0xFF06080D).copy(alpha = 0.78f),
+                    MarsPalette.GanymedeTerminator.copy(alpha = 0.10f),
+                    MarsPalette.GanymedeTerminator.copy(alpha = 0.78f),
                 ),
                 start = Offset(bodyCenter.x - bodyRadius, bodyCenter.y - bodyRadius),
                 end = Offset(bodyCenter.x + bodyRadius * 1.18f, bodyCenter.y + bodyRadius * 1.18f),
@@ -1644,14 +1644,14 @@ private fun DrawScope.drawGanymedeArtwork(
             drawMoonColony(
                 center = Offset(bodyCenter.x - bodyRadius * 0.18f, bodyCenter.y - bodyRadius * 0.34f),
                 bodyRadius = bodyRadius,
-                ownerColor = ownerColor ?: Color(0xFF9ED2F5),
+                ownerColor = ownerColor ?: MarsPalette.OrbitalGanymedeAccent,
                 glow = glow,
             )
         }
     }
 
     drawCircle(
-        color = Color(0xFFE4F3FF).copy(alpha = 0.34f),
+        color = MarsPalette.GanymedeLimbIce.copy(alpha = 0.34f),
         radius = bodyRadius,
         center = bodyCenter,
         style = Stroke(width = (bodyRadius * 0.04f).coerceAtLeast(0.6f)),
@@ -1667,8 +1667,8 @@ private fun DrawScope.drawMoonCrater(
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                Color(0xFF1B1613).copy(alpha = 0.74f),
-                Color(0xFF6B5B4C).copy(alpha = 0.24f),
+                MarsPalette.MoonCraterPitDark.copy(alpha = 0.74f),
+                MarsPalette.MoonCraterPitMid.copy(alpha = 0.24f),
             ),
             center = Offset(center.x - radius * 0.22f, center.y - radius * 0.22f),
             radius = radius * 1.25f,
@@ -1686,7 +1686,7 @@ private fun DrawScope.drawMoonCrater(
         style = Stroke(width = (radius * 0.20f).coerceAtLeast(0.45f), cap = StrokeCap.Round),
     )
     drawArc(
-        color = Color(0xFF0F0B08).copy(alpha = 0.46f),
+        color = MarsPalette.MoonCraterShadow.copy(alpha = 0.46f),
         startAngle = -20f,
         sweepAngle = 108f,
         useCenter = false,
@@ -1717,7 +1717,7 @@ private fun DrawScope.drawMoonColony(
 
     val domeRadius = (bodyRadius * 0.16f).coerceAtLeast(1.1f)
     drawArc(
-        color = Color(0xFFF6E9D5),
+        color = MarsPalette.MoonColonyDome,
         startAngle = 180f,
         sweepAngle = 180f,
         useCenter = true,
@@ -1725,19 +1725,19 @@ private fun DrawScope.drawMoonColony(
         size = Size(domeRadius * 2f, domeRadius * 2f),
     )
     drawLine(
-        color = Color(0xFF2B1A10),
+        color = MarsPalette.OrbitalBezelTrack,
         start = Offset(center.x - domeRadius, center.y),
         end = Offset(center.x + domeRadius, center.y),
         strokeWidth = (bodyRadius * 0.05f).coerceAtLeast(0.5f),
     )
     drawLine(
-        color = Color(0xFFF6E9D5),
+        color = MarsPalette.MoonColonyDome,
         start = Offset(center.x, center.y - domeRadius),
         end = Offset(center.x, center.y - domeRadius * 2.05f),
         strokeWidth = (bodyRadius * 0.042f).coerceAtLeast(0.45f),
     )
     drawCircle(
-        color = Color(0xFFFFCA6A).copy(alpha = 0.65f + 0.35f * glow),
+        color = MarsPalette.MoonColonyBeaconGold.copy(alpha = 0.65f + 0.35f * glow),
         radius = (bodyRadius * 0.06f).coerceAtLeast(0.6f),
         center = Offset(center.x, center.y - domeRadius * 2.25f),
     )

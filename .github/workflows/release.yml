@@ -10,102 +10,150 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Release tag to create and publish (e.g. v1.0.0)"
+        description: "Existing release tag on origin to build and publish (e.g. v1.8.0)"
         required: true
-        default: "v1.0.0"
-      allow_ephemeral_key:
-        description: "Allow a one-off ephemeral key if RELEASE_KEYSTORE_BASE64 secret is not configured (breaks in-place updates)"
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: write
 
 concurrency:
   group: release-guildhall-${{ github.event.release.tag_name || github.event.inputs.tag_name || github.ref_name }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
+  firestore-rules:
+    name: Validate Firestore Security Rules
+    if: github.event_name != 'release' || github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.inputs.tag_name || github.event.release.tag_name || '' }}
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: Set up JDK 21 (for Firestore Emulator)
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Check firestore.test.js syntax
+        run: node --check firestore.test.js
+
+      - name: Install Firestore rules test dependencies
+        shell: bash
+        run: |
+          mkdir -p /tmp/firestore-test-deps
+          npm --prefix /tmp/firestore-test-deps install --no-save --no-audit --no-fund \
+            @firebase/rules-unit-testing@5.0.1 \
+            firebase@12.0.0 \
+            firebase-tools@15.38.1
+
+      - name: Run Firestore security rules emulator tests
+        shell: bash
+        env:
+          NODE_PATH: /tmp/firestore-test-deps/node_modules
+        run: >-
+          /tmp/firestore-test-deps/node_modules/.bin/firebase emulators:exec
+          --only firestore
+          --project demo-no-project
+          "node --test firestore.test.js"
+
   release:
     name: Test, Build Signed Binaries & Publish Release
+    needs: firestore-rules
+    if: github.event_name != 'release' || github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 35
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
       - name: Resolve release tag and app version
         id: meta
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG_NAME: ${{ github.event.inputs.tag_name }}
+          RELEASE_TAG_NAME: ${{ github.event.release.tag_name }}
+          RELEASE_TAG_GPG_PUBLIC_KEY: ${{ secrets.RELEASE_TAG_GPG_PUBLIC_KEY }}
+          RELEASE_TAG_ALLOWED_SIGNERS: ${{ secrets.RELEASE_TAG_ALLOWED_SIGNERS }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="$(printf '%s' "${{ github.event.inputs.tag_name }}" | xargs)"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$(printf '%s' "$INPUT_TAG_NAME" | xargs)"
             if [ -z "$TAG" ]; then
               echo "tag_name input cannot be empty" >&2
               exit 1
             fi
-            REMOTE_TAG="$(git ls-remote --tags origin "refs/tags/${TAG}")"
-            if [ -z "$REMOTE_TAG" ]; then
-              git config user.name "github-actions[bot]"
-              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-              if ! git rev-parse "refs/tags/${TAG}" >/dev/null 2>&1; then
-                git tag -a "$TAG" -m "Release $TAG — GuildHall"
-              fi
-              git push origin "refs/tags/${TAG}"
-            fi
-          elif [ "${{ github.event_name }}" = "release" ]; then
-            TAG="${{ github.event.release.tag_name }}"
+          elif [ "$EVENT_NAME" = "release" ]; then
+            TAG="$RELEASE_TAG_NAME"
           else
             TAG="${GITHUB_REF_NAME}"
           fi
 
-          # Derive versionName (e.g. v1.2.3 -> 1.2.3) and strictly monotonic versionCode.
-          # Uses a 100000-based scale (strictly > legacy 10000-scale releases) with pre-release rank:
-          # final=9, rc=6..8, beta=3..5, alpha/other=0..2 so pre-releases cleanly upgrade to final.
-          CLEAN_VER="${TAG#v}"
-          CLEAN_VER="${CLEAN_VER#V}"
-          CORE_VER="${CLEAN_VER%%-*}"
-          CORE_VER="${CORE_VER%%+*}"
-          PRE_RAW=""
-          if [[ "$CLEAN_VER" == *"-"* ]]; then
-            PRE_RAW="${CLEAN_VER#*-}"
-            PRE_RAW="${PRE_RAW%%+*}"
-          fi
-          IFS='.' read -r V_MAJ V_MIN V_PAT _ <<< "$CORE_VER"
-          V_MAJ="${V_MAJ//[^0-9]/}"; V_MAJ="${V_MAJ:-1}"
-          V_MIN="${V_MIN//[^0-9]/}"; V_MIN="${V_MIN:-0}"
-          V_PAT="${V_PAT//[^0-9]/}"; V_PAT="${V_PAT:-0}"
+          # Validate tag format and derive versionName / monotonic versionCode using the
+          # shared script tested by VerifiedReviewFixesTest (single source of truth).
+          VERSION_OUTPUT="$(bash .github/scripts/compute_release_version.sh "$TAG")"
+          eval "$VERSION_OUTPUT"
 
-          PRE_RANK=9
-          if [ -n "$PRE_RAW" ]; then
-            PRE_NUM="$(printf '%s' "$PRE_RAW" | grep -oE '[0-9]+' | tail -n 1 || true)"
-            PRE_NUM="${PRE_NUM:-1}"
-            PRE_OFF=$(( (10#$PRE_NUM - 1) ))
-            if [ "$PRE_OFF" -lt 0 ]; then PRE_OFF=0; fi
-            if [ "$PRE_OFF" -gt 2 ]; then PRE_OFF=2; fi
-            case "$(printf '%s' "$PRE_RAW" | tr '[:upper:]' '[:lower:]')" in
-              rc*)    PRE_RANK=$(( 6 + PRE_OFF )) ;;
-              beta*)  PRE_RANK=$(( 3 + PRE_OFF )) ;;
-              *)      PRE_RANK=$(( PRE_OFF )) ;;
-            esac
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            REMOTE_TAG="$(git ls-remote --tags origin "refs/tags/${TAG}")"
+            if [ -z "$REMOTE_TAG" ]; then
+              echo "::error::Release tag '${TAG}' does not exist on origin. Push the tag first (signed tag recommended: git tag -s '${TAG}' -m 'Release ${TAG} — GuildHall' && git push origin '${TAG}') rather than minting unsigned bot tags." >&2
+              exit 1
+            fi
+            git fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
+            git checkout --detach "refs/tags/${TAG}"
           fi
 
-          VERSION_CODE=$(( 10#$V_MAJ * 100000 + 10#$V_MIN * 1000 + 10#$V_PAT * 10 + PRE_RANK ))
-          if [ "$VERSION_CODE" -lt 100000 ]; then
-            VERSION_CODE=100000
+          # Ensure the release tag points to a commit reachable from origin/main (blocks stray branch releases)
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "${TAG}^{commit}" refs/remotes/origin/main; then
+            echo "::error::Release tag '${TAG}' is not an ancestor of origin/main. Merge to main before tagging a release." >&2
+            exit 1
+          fi
+
+          # Verify tag signature cryptographically when a maintainer public key secret is configured.
+          if [ -n "$RELEASE_TAG_GPG_PUBLIC_KEY" ]; then
+            TMP_GNUPG="$(mktemp -d)"
+            chmod 700 "$TMP_GNUPG"
+            printf '%s\n' "$RELEASE_TAG_GPG_PUBLIC_KEY" | GNUPGHOME="$TMP_GNUPG" gpg --batch --import
+            GNUPGHOME="$TMP_GNUPG" git verify-tag "$TAG"
+            rm -rf "$TMP_GNUPG"
+          elif [ -n "$RELEASE_TAG_ALLOWED_SIGNERS" ]; then
+            TMP_SIGNERS="$(mktemp)"
+            chmod 600 "$TMP_SIGNERS"
+            printf '%s\n' "$RELEASE_TAG_ALLOWED_SIGNERS" > "$TMP_SIGNERS"
+            git -c gpg.format=ssh -c "gpg.ssh.allowedSignersFile=${TMP_SIGNERS}" verify-tag "$TAG"
+            rm -f "$TMP_SIGNERS"
+          else
+            echo "::notice::Tag signature verification skipped (neither RELEASE_TAG_GPG_PUBLIC_KEY nor RELEASE_TAG_ALLOWED_SIGNERS secret is configured). Configure one of these secrets or GitHub tag protection to enforce signed release tags."
+          fi
+
+          IS_PRERELEASE="false"
+          if [[ "$TAG" == *"-"* ]]; then
+            IS_PRERELEASE="true"
           fi
 
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "APP_VERSION_NAME=${CLEAN_VER}" >> "$GITHUB_ENV"
-          echo "APP_VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
-          echo "Resolved release tag=${TAG}, versionName=${CLEAN_VER}, versionCode=${VERSION_CODE}"
+          echo "is_prerelease=${IS_PRERELEASE}" >> "$GITHUB_OUTPUT"
+          echo "APP_VERSION_NAME=${APP_VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "APP_VERSION_CODE=${APP_VERSION_CODE}" >> "$GITHUB_ENV"
+          echo "Resolved release tag=${TAG}, versionName=${APP_VERSION_NAME}, versionCode=${APP_VERSION_CODE}, prerelease=${IS_PRERELEASE}"
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: "21"
@@ -158,12 +206,12 @@ jobs:
           fi
 
       - name: Set up Gradle 9.3.1
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: "9.3.1"
 
       - name: Cache Robolectric Android SDK jars
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.m2/repository/org/robolectric
           key: ${{ runner.os }}-robolectric-4.16.1-api36
@@ -177,6 +225,7 @@ jobs:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          WORKSPACE_DIR: ${{ github.workspace }}
         run: |
           rm -f debug.keystore my-upload-key.jks
 
@@ -218,37 +267,12 @@ jobs:
               fi
             fi
             echo "signing_mode=release_secret" >> "$GITHUB_OUTPUT"
+            echo "::add-mask::${EFFECTIVE_STORE_PASS}"
+            echo "::add-mask::${EFFECTIVE_KEY_PASS}"
             echo "STORE_PASSWORD=$EFFECTIVE_STORE_PASS" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=$EFFECTIVE_KEY_PASS" >> "$GITHUB_ENV"
-          elif [ -f debug.keystore.base64 ] && [ -s debug.keystore ]; then
-            # Deterministic fallback using committed debug.keystore.base64 re-aliased as 'upload'.
-            cp debug.keystore my-upload-key.jks
-            keytool -changealias \
-              -keystore my-upload-key.jks \
-              -storepass android \
-              -keypass android \
-              -alias androiddebugkey \
-              -destalias upload
-            EFFECTIVE_STORE_PASS="android"
-            echo "signing_mode=consistent_repo_key" >> "$GITHUB_OUTPUT"
-            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
-            echo "::warning::Signing release with committed debug.keystore.base64 fallback. Set RELEASE_KEYSTORE_BASE64 secret to lock a permanent upload key across repo pushes."
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.allow_ephemeral_key }}" = "true" ]; then
-            cp debug.keystore my-upload-key.jks
-            keytool -changealias \
-              -keystore my-upload-key.jks \
-              -storepass android \
-              -keypass android \
-              -alias androiddebugkey \
-              -destalias upload
-            EFFECTIVE_STORE_PASS="android"
-            echo "signing_mode=ephemeral_override" >> "$GITHUB_OUTPUT"
-            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
-            echo "::warning::Using ephemeral signing key per allow_ephemeral_key=true. This APK will NOT update in-place over previous releases."
           else
-            echo "::error::No persistent signing keystore found! Add a RELEASE_KEYSTORE_BASE64 secret in GitHub Repo Settings -> Secrets -> Actions (you can paste your debug.keystore.base64 or a custom keystore with STORE_PASSWORD & KEY_PASSWORD) so every GitHub Release APK updates cleanly in place without uninstalling." >&2
+            echo "::error::RELEASE_KEYSTORE_BASE64 secret is required for production releases! Configure a dedicated upload keystore in GitHub Repo Settings -> Secrets -> Actions (with STORE_PASSWORD & KEY_PASSWORD) so every GitHub Release APK updates cleanly in place." >&2
             exit 1
           fi
 
@@ -259,7 +283,7 @@ jobs:
           fi
           echo "cert_sha256=${CERT_SHA256}" >> "$GITHUB_OUTPUT"
           echo "Release signing certificate SHA-256: ${CERT_SHA256}"
-          echo "KEYSTORE_PATH=${{ github.workspace }}/my-upload-key.jks" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PATH=${WORKSPACE_DIR}/my-upload-key.jks" >> "$GITHUB_ENV"
 
       - name: Run unit test gate
         run: >-
@@ -279,8 +303,11 @@ jobs:
           if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 -d > app/google-services.json
             echo "Wrote app/google-services.json"
+          elif [ -s app/google-services.json ]; then
+            echo "Using existing app/google-services.json"
           else
-            echo "GOOGLE_SERVICES_JSON_BASE64 not set; building without Firebase config."
+            echo "::error::GOOGLE_SERVICES_JSON_BASE64 secret is required for release builds (app/google-services.json is missing)." >&2
+            exit 1
           fi
 
       - name: Build Signed Release APK and Android App Bundle (AAB)
@@ -290,36 +317,101 @@ jobs:
           -Dorg.gradle.workers.max=2
           --stacktrace
 
-      - name: Verify APK signature is ready to install
+      - name: Verify APK and AAB signatures are ready to install
         shell: bash
+        env:
+          EXPECTED_CERT_SHA256: ${{ steps.signing.outputs.cert_sha256 }}
         run: |
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          AAB_PATH="app/build/outputs/bundle/release/app-release.aab"
           test -f "$APK_PATH"
+          test -f "$AAB_PATH"
           APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
-          if [ -n "$APKSIGNER" ]; then
-            VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")"
-            echo "$VERIFY_OUT"
-            EXPECTED_CLEAN="$(printf '%s' "${{ steps.signing.outputs.cert_sha256 }}" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
-            ACTUAL_CLEAN="$(printf '%s\n' "$VERIFY_OUT" | awk '/Signer #1 certificate SHA-256 digest:/{print $NF; exit}' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
-            if [ -n "$EXPECTED_CLEAN" ] && [ -n "$ACTUAL_CLEAN" ] && [ "$EXPECTED_CLEAN" != "$ACTUAL_CLEAN" ]; then
-              echo "::error::APK signing certificate mismatch! Expected ${EXPECTED_CLEAN}, got ${ACTUAL_CLEAN}" >&2
-              exit 1
-            fi
-          else
-            jarsigner -verify "$APK_PATH"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner binary not found under Android SDK build-tools; cannot cryptographically verify APK certificate." >&2
+            exit 1
           fi
+          VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")"
+          echo "$VERIFY_OUT"
+          EXPECTED_CLEAN="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          ACTUAL_CLEAN="$(printf '%s\n' "$VERIFY_OUT" | awk '
+            /certificate SHA-256 digest:/ {
+              sub(/^.*certificate SHA-256 digest:[[:space:]]*/, "")
+              print
+              exit
+            }' | tr -d ':\r ' | tr '[:upper:]' '[:lower:]')"
+          if [ -z "$EXPECTED_CLEAN" ] || [ -z "$ACTUAL_CLEAN" ]; then
+            echo "::error::Failed to parse expected or actual APK signing certificate SHA-256 digest." >&2
+            exit 1
+          fi
+          if [ "$EXPECTED_CLEAN" != "$ACTUAL_CLEAN" ]; then
+            echo "::error::APK signing certificate mismatch! Expected ${EXPECTED_CLEAN}, got ${ACTUAL_CLEAN}" >&2
+            exit 1
+          fi
+
+          # Android upload keys are self-signed, so jarsigner reports the expected
+          # self-signed chain as a signer error. It also reports AAB JarFile/JarInputStream
+          # stream inconsistencies (AAB entries are signed in JarFile despite the manifest
+          # not being first). Accept only a verified jar with the expected self-signed key,
+          # and reject unsigned, tampered, or invalid-signature bundles.
+          AAB_VERIFY_LOG="$(mktemp)"
+          set +e
+          jarsigner -verify -strict "$AAB_PATH" >"$AAB_VERIFY_LOG" 2>&1
+          AAB_VERIFY_STATUS=$?
+          set -e
+          cat "$AAB_VERIFY_LOG"
+          AAB_VERIFIED=0
+          if grep -Eq '^jar verified\.$' "$AAB_VERIFY_LOG"; then
+            AAB_VERIFIED=1
+          elif grep -Eq '^jar verified, with signer errors\.$' "$AAB_VERIFY_LOG" \
+            && grep -q 'This jar contains entries whose signer certificate is self-signed\.' "$AAB_VERIFY_LOG"; then
+            AAB_VERIFIED=1
+          fi
+          if [ "$AAB_VERIFIED" -ne 1 ]; then
+            echo "::error::AAB signature verification did not report a verified jar." >&2
+            exit 1
+          fi
+          if grep -Eqi 'jar is unsigned|unsigned entries|SecurityException|signature file digest|invalid signature|signature.*does not match|digest.*(mismatch|does not match)|error:.*(signature|digest|unsigned)' "$AAB_VERIFY_LOG"; then
+            echo "::error::AAB signature verification reported an unsigned or invalid entry." >&2
+            exit 1
+          fi
+          if [ "$AAB_VERIFY_STATUS" -ne 0 ] && ! grep -q 'This jar contains entries whose signer certificate is self-signed\.' "$AAB_VERIFY_LOG"; then
+            echo "::error::AAB jarsigner verification failed for an unexpected reason." >&2
+            exit 1
+          fi
+          rm -f "$AAB_VERIFY_LOG"
+          echo "Verified APK (SHA-256=${ACTUAL_CLEAN}) and signed AAB successfully."
+
+      - name: Run Android Lint (release variant)
+        run: >-
+          gradle :app:lintRelease
+          -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8 -Djava.awt.headless=true"
+          -Dorg.gradle.workers.max=2
+          --stacktrace
+
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-lint-report
+          path: app/build/reports/lint-results-release.html
+          if-no-files-found: ignore
 
       - name: Stage release binaries and SHA-256 checksums
         shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          SIGNING_MODE: ${{ steps.signing.outputs.signing_mode }}
+          CERT_SHA256: ${{ steps.signing.outputs.cert_sha256 }}
         run: |
           mkdir -p release-dist
-          TAG="${{ steps.meta.outputs.tag }}"
+          TAG="$RELEASE_TAG"
 
           cp app/build/outputs/apk/release/app-release.apk "release-dist/GuildHall-${TAG}.apk"
           cp app/build/outputs/bundle/release/app-release.aab "release-dist/GuildHall-${TAG}.aab"
           printf 'signing_mode=%s\ncert_sha256=%s\nversion_code=%s\nversion_name=%s\n' \
-            "${{ steps.signing.outputs.signing_mode }}" \
-            "${{ steps.signing.outputs.cert_sha256 }}" \
+            "$SIGNING_MODE" \
+            "$CERT_SHA256" \
             "${APP_VERSION_CODE}" \
             "${APP_VERSION_NAME}" > release-dist/SIGNING_CERT_SHA256.txt
 
@@ -327,20 +419,20 @@ jobs:
           ls -lh release-dist
 
       - name: Upload release binaries as workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: guildhall-release-${{ steps.meta.outputs.tag }}
           path: release-dist/*
           retention-days: 90
 
       - name: Publish GitHub Release with ready-to-install APK
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: GuildHall ${{ steps.meta.outputs.tag }}
           generate_release_notes: true
           draft: false
-          prerelease: false
+          prerelease: ${{ steps.meta.outputs.is_prerelease == 'true' }}
           files: |
             release-dist/GuildHall-${{ steps.meta.outputs.tag }}.apk
             release-dist/GuildHall-${{ steps.meta.outputs.tag }}.aab
@@ -349,15 +441,18 @@ jobs:
           body: |
             ## GuildHall — ${{ steps.meta.outputs.tag }}
 
-            Classic tabletop board game collection for Android featuring **Chinatown 1965** and **Risk: Global Conquest**.
+            Classic tabletop board & card game collection for Android featuring **10 multiplayer games**.
 
             ### Quick Install & In-Place Update (Android)
             1. Download **`GuildHall-${{ steps.meta.outputs.tag }}.apk`** from the **Assets** section below.
             2. Open the APK on your Android phone (Android 7.0+ / API 24+) and tap **Update** / **Install**.
             3. Signing mode: `${{ steps.signing.outputs.signing_mode }}` · Certificate SHA-256: `${{ steps.signing.outputs.cert_sha256 }}` (see `SIGNING_CERT_SHA256.txt` & `SHA256SUMS.txt`).
 
-            ### Highlights
-            - **Risk: Global Conquest**: Classic vintage parchment 42-territory world board with pan & zoom, Revised 2008 Edition, floating Map Layers controls, 3D tumbling dice overlay, Secret Missions, collapsible War Chronicle, and landscape command dock
-            - **Chinatown 1965**: 85-plot / 6-block tabletop map, interactive Trade Desk, undoable unfinalized building placements, and 4-step tutorial
-            - **Three Multiplayer Modes**: Pass-and-Play (with privacy curtains & tactical bots), Offline Local Wi-Fi & Bluetooth (`Nearby Connections` with persistent seat reconnect), and Live Online Cloud Rooms
-            - **Centralized Settings & In-App Update Checker**: Background music tracks, SFX & haptics toggles, Dark/Light theme, bilingual English & Persian (RTL) with bundled `Changa` & `Baloo Bhaijaan 2` fonts, and GitHub Releases update checker
+            ### Included Games (10)
+            - **Board Games (6)**: **Chinatown 1965**, **Risk: Global Conquest**, **Terraforming Mars**, **Dead of Winter**, **Monopoly Classic**, and **Catan Classic**
+            - **Card Games (4)**: **Shelem**, **Hokm**, **Hearts**, and **Haft Khabis**
+
+            ### Platform Highlights
+            - **Three Multiplayer Modes**: Pass-and-Play (with privacy curtains & Smart Bots), Offline Local Wi-Fi & Bluetooth (`Nearby Connections` with persistent seat reconnect), and Live Online Cloud Rooms (with redacted private per-seat state & 90-second disconnect grace bot takeover)
+            - **10-Game Leaderboards, Trophies & Missions**: Cross-game career ledger, verified online match receipts, daily quests, friends hub, and direct voice calls
+            - **Bilingual EN / FA (RTL) & Adaptive Themes**: 1-tap Home Hub language switcher, Dark/Light tabletop themes, synthesized audio & haptics, and in-app GitHub Releases update checker

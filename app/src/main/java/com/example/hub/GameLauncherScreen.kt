@@ -77,6 +77,7 @@ import com.example.core.registry.GameDescriptor
 import com.example.core.registry.GuildPlayMode
 import com.example.core.storage.SavedLocalMatchSummary
 import com.example.core.theme.BurnishedGold
+import com.example.core.profile.GuildTitlePill
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.ImperialJadeLight
@@ -127,6 +128,8 @@ fun GameLauncherScreen(
     savedLocalMatch: SavedLocalMatchSummary? = null,
     onResumeSavedMatch: () -> Unit = {},
     onRestartSavedMatch: () -> Unit = {},
+    profileFrameId: String? = null,
+    profileTitleId: String? = null,
 ) {
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
@@ -402,18 +405,31 @@ fun GameLauncherScreen(
                                 ringColor = BurnishedGold,
                                 size = 42.dp,
                                 isActive = true,
+                                frameId = profileFrameId,
                             )
                             Column(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
-                                Text(
-                                    text = displayName.ifBlank { LocalAppStrings.current.guildPlayerFallback },
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = displayName.ifBlank { LocalAppStrings.current.guildPlayerFallback },
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (!profileTitleId.isNullOrBlank()) {
+                                        GuildTitlePill(
+                                            titleId = profileTitleId,
+                                            isPersian = strings.isPersian,
+                                        )
+                                    }
+                                }
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -735,6 +751,14 @@ fun GameLauncherScreen(
             )
             GameCatalog.HAFT_KHABIS_ID -> com.example.games.haftkhabis.ui.components.HaftKhabisRulesCodexDialog(
                 strings = remember(strings.isPersian) { com.example.games.haftkhabis.ui.HaftKhabisStringBundle(strings.isPersian) },
+                onDismiss = { showRulesSheet = false },
+            )
+            GameCatalog.MONOPOLY_ID -> com.example.games.monopoly.ui.components.MonopolyRulesDialog(
+                isPersian = strings.isPersian,
+                onDismiss = { showRulesSheet = false },
+            )
+            GameCatalog.CATAN_ID -> com.example.games.catan.ui.components.CatanRulesDialog(
+                isPersian = strings.isPersian,
                 onDismiss = { showRulesSheet = false },
             )
             GameCatalog.WINGSPAN_ID -> WingspanRulesDialog(

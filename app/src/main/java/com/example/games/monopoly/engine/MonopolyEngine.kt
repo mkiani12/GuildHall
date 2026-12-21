@@ -1,0 +1,1616 @@
+package com.example.games.monopoly.engine
+
+import com.example.games.monopoly.model.MonopolyAuctionState
+import com.example.games.monopoly.model.MonopolyBoardData
+import com.example.games.monopoly.model.MonopolyCardDeck
+import com.example.games.monopoly.model.MonopolyCardEffect
+import com.example.games.monopoly.model.MonopolyColorGroup
+import com.example.games.monopoly.model.MonopolyDebtState
+import com.example.games.monopoly.model.MonopolyDrawnCard
+import com.example.games.monopoly.model.MonopolyGameState
+import com.example.games.monopoly.model.MonopolyLogEntry
+import com.example.games.monopoly.model.MonopolyMatchConfig
+import com.example.games.monopoly.model.MonopolyPhase
+import com.example.games.monopoly.model.MonopolyPlayerState
+import com.example.games.monopoly.model.MonopolyPropertyState
+import com.example.games.monopoly.model.MonopolySpaceType
+import com.example.games.monopoly.model.MonopolyToken
+import com.example.games.monopoly.model.MonopolyTradeOffer
+import com.example.games.monopoly.model.MonopolyTransactionKind
+import com.example.games.monopoly.model.MonopolyTransactionRecord
+import kotlin.math.max
+import kotlin.random.Random
+
+data class MonopolySeatSpec(
+    val id: String,
+    val name: String,
+    val avatarId: Int = 0,
+    val isBot: Boolean = false,
+    val token: MonopolyToken? = null,
+)
+
+/**
+ * Pure deterministic Monopoly Classic (Atlantic City) rules engine.
+ * All transitions take an immutable [MonopolyGameState] and return a new state.
+ */
+object MonopolyEngine {
+
+    private const val MAX_LOGS = 80
+    private const val MAX_TRANSACTIONS = 80
+
+    fun createMatch(
+        seats: List<MonopolySeatSpec>,
+        config: MonopolyMatchConfig = MonopolyMatchConfig(),
+        matchId: String = "monopoly_${System.currentTimeMillis()}",
+        seed: Long = System.currentTimeMillis(),
+    ): MonopolyGameState {
+        require(seats.size in 2..6) { "Monopoly requires 2 to 6 players." }
+        val rng = Random(seed)
+        val players = seats.mapIndexed { idx, seat ->
+            MonopolyPlayerState(
+                id = seat.id,
+                name = seat.name,
+                avatarId = seat.avatarId,
+                seatIndex = idx,
+                token = (seat.token ?: MonopolyToken.forSeat(idx)).name,
+                isBot = seat.isBot,
+                cash = config.startingCash,
+            )
+        }
+        val properties = MonopolyBoardData.spaces
+            .filter { it.isBuyable }
+            .associate { it.index to MonopolyPropertyState(spaceIndex = it.index) }
+
+        val chanceDeck = MonopolyBoardData.chanceCards.map { it.id }.shuffled(rng)
+        val chestDeck = MonopolyBoardData.communityChestCards.map { it.id }.shuffled(rng)
+
+        val initial = MonopolyGameState(
+            matchId = matchId,
+            config = config,
+            players = players,
+            properties = properties,
+            activePlayerIndex = 0,
+            roundNumber = 1,
+            phase = MonopolyPhase.ROLL_DICE.name,
+            bankHousesRemaining = MonopolyBoardData.MAX_BANK_HOUSES,
+            bankHotelsRemaining = MonopolyBoardData.MAX_BANK_HOTELS,
+            freeParkingPot = 0,
+            chanceDeck = chanceDeck,
+            communityChestDeck = chestDeck,
+            rngSeed = rng.nextLong(),
+            revision = 1,
+        )
+        val firstName = players.first().name
+        return appendLog(
+            initial,
+            en = "Match opened in Atlantic City. $firstName rolls first!",
+            fa = "مسابقه در آتلانتیک سیتی آغاز شد. نوبت تاس انداختن $firstName است!",
+            actorId = players.first().id,
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // Queries & Valuation Helpers
+    // -------------------------------------------------------------------------
+
+    fun ownsFullColorGroup(state: MonopolyGameState, playerId: String, group: MonopolyColorGroup): Boolean {
+        if (!group.isBuildableStreet()) return false
+        val members = MonopolyBoardData.spacesByGroup[group].orEmpty()
+        return members.isNotEmpty() && members.all { state.properties[it.index]?.ownerId == playerId }
+    }
+
+    fun groupHasAnyMortgaged(state: MonopolyGameState, group: MonopolyColorGroup): Boolean {
+        val members = MonopolyBoardData.spacesByGroup[group].orEmpty()
+        return members.any { state.properties[it.index]?.mortgaged == true }
+    }
+
+    fun groupMaxBuildingLevel(state: MonopolyGameState, group: MonopolyColorGroup): Int {
+        val members = MonopolyBoardData.spacesByGroup[group].orEmpty()
+        return members.maxOfOrNull { state.properties[it.index]?.buildingLevel ?: 0 } ?: 0
+    }
+
+    fun groupMinBuildingLevel(state: MonopolyGameState, group: MonopolyColorGroup): Int {
+        val members = MonopolyBoardData.spacesByGroup[group].orEmpty()
+        return members.minOfOrNull { state.properties[it.index]?.buildingLevel ?: 0 } ?: 0
+    }
+
+    fun ownedSpaces(state: MonopolyGameState, playerId: String): List<MonopolyPropertyState> =
+        state.properties.values.filter { it.ownerId == playerId }.sortedBy { it.spaceIndex }
+
+    fun calculateRent(
+        state: MonopolyGameState,
+        spaceIndex: Int,
+        diceTotal: Int,
+        doubleRailroadMultiplier: Boolean = false,
+        forceUtilityTenTimes: Boolean = false,
+    ): Int {
+        val spec = MonopolyBoardData.space(spaceIndex)
+        val prop = state.properties[spaceIndex] ?: return 0
+        val ownerId = prop.ownerId ?: return 0
+        if (prop.mortgaged) return 0
+
+        return when (spec.type) {
+            MonopolySpaceType.PROPERTY -> {
+                if (prop.buildingLevel > 0) {
+                    spec.rents.getOrElse(prop.buildingLevel) { spec.rents.lastOrNull() ?: 0 }
+                } else {
+                    val base = spec.rents.firstOrNull() ?: 0
+                    if (ownsFullColorGroup(state, ownerId, spec.group)) base * 2 else base
+                }
+            }
+            MonopolySpaceType.RAILROAD -> {
+                val ownedCount = MonopolyBoardData.railroadIndices.count {
+                    state.properties[it]?.ownerId == ownerId
+                }.coerceIn(1, 4)
+                val base = 25 * (1 shl (ownedCount - 1))
+                if (doubleRailroadMultiplier) base * 2 else base
+            }
+            MonopolySpaceType.UTILITY -> {
+                val ownedCount = MonopolyBoardData.utilityIndices.count {
+                    state.properties[it]?.ownerId == ownerId
+                }
+                val multiplier = if (forceUtilityTenTimes || ownedCount >= 2) 10 else 4
+                diceTotal.coerceAtLeast(2) * multiplier
+            }
+            else -> 0
+        }
+    }
+
+    fun calculateNetWorth(state: MonopolyGameState, playerId: String): Int {
+        val player = state.playerById(playerId) ?: return 0
+        if (player.bankrupt) return 0
+        var total = player.cash
+        for (prop in state.properties.values) {
+            if (prop.ownerId != playerId) continue
+            val spec = MonopolyBoardData.space(prop.spaceIndex)
+            total += if (prop.mortgaged) spec.mortgageValue else spec.price
+            if (prop.buildingLevel > 0) {
+                total += prop.buildingLevel * spec.houseCost
+            }
+        }
+        return total
+    }
+
+    fun calculateLiquidationValue(state: MonopolyGameState, playerId: String): Int {
+        val player = state.playerById(playerId) ?: return 0
+        if (player.bankrupt) return 0
+        var total = player.cash
+        for (prop in state.properties.values) {
+            if (prop.ownerId != playerId) continue
+            val spec = MonopolyBoardData.space(prop.spaceIndex)
+            if (prop.buildingLevel > 0) {
+                total += prop.buildingLevel * (spec.houseCost / 2)
+            }
+            if (!prop.mortgaged) {
+                total += spec.mortgageValue
+            }
+        }
+        return total
+    }
+
+    fun rankPlayers(state: MonopolyGameState): List<MonopolyPlayerState> =
+        state.players.sortedWith(
+            compareBy<MonopolyPlayerState> { it.bankrupt }
+                .thenByDescending { calculateNetWorth(state, it.id) }
+                .thenByDescending { it.cash }
+                .thenBy { it.seatIndex },
+        )
+
+    fun canBuildHouse(state: MonopolyGameState, playerId: String, spaceIndex: Int): Boolean {
+        val player = state.playerById(playerId) ?: return false
+        if (player.bankrupt) return false
+        val spec = MonopolyBoardData.space(spaceIndex)
+        if (spec.type != MonopolySpaceType.PROPERTY) return false
+        val prop = state.properties[spaceIndex] ?: return false
+        if (prop.ownerId != playerId || prop.mortgaged) return false
+        if (prop.buildingLevel >= 5) return false
+        if (!ownsFullColorGroup(state, playerId, spec.group)) return false
+        if (groupHasAnyMortgaged(state, spec.group)) return false
+        if (prop.buildingLevel > groupMinBuildingLevel(state, spec.group)) return false
+        if (player.cash < spec.houseCost) return false
+        return if (prop.buildingLevel == 4) {
+            state.bankHotelsRemaining > 0
+        } else {
+            state.bankHousesRemaining > 0
+        }
+    }
+
+    fun canSellHouse(state: MonopolyGameState, playerId: String, spaceIndex: Int): Boolean {
+        val player = state.playerById(playerId) ?: return false
+        if (player.bankrupt) return false
+        val spec = MonopolyBoardData.space(spaceIndex)
+        if (spec.type != MonopolySpaceType.PROPERTY) return false
+        val prop = state.properties[spaceIndex] ?: return false
+        if (prop.ownerId != playerId || prop.buildingLevel <= 0) return false
+        if (prop.buildingLevel < groupMaxBuildingLevel(state, spec.group)) return false
+        return true
+    }
+
+    fun canMortgage(state: MonopolyGameState, playerId: String, spaceIndex: Int): Boolean {
+        val player = state.playerById(playerId) ?: return false
+        if (player.bankrupt) return false
+        val spec = MonopolyBoardData.space(spaceIndex)
+        val prop = state.properties[spaceIndex] ?: return false
+        if (prop.ownerId != playerId || prop.mortgaged) return false
+        if (spec.group.isBuildableStreet() && groupMaxBuildingLevel(state, spec.group) > 0) return false
+        return true
+    }
+
+    fun canUnmortgage(state: MonopolyGameState, playerId: String, spaceIndex: Int): Boolean {
+        val player = state.playerById(playerId) ?: return false
+        if (player.bankrupt) return false
+        val spec = MonopolyBoardData.space(spaceIndex)
+        val prop = state.properties[spaceIndex] ?: return false
+        if (prop.ownerId != playerId || !prop.mortgaged) return false
+        return player.cash >= spec.unmortgageCost
+    }
+
+    fun canTradeProperty(state: MonopolyGameState, playerId: String, spaceIndex: Int): Boolean {
+        val spec = MonopolyBoardData.space(spaceIndex)
+        val prop = state.properties[spaceIndex] ?: return false
+        if (prop.ownerId != playerId) return false
+        if (spec.group.isBuildableStreet() && groupMaxBuildingLevel(state, spec.group) > 0) return false
+        return true
+    }
+
+    // -------------------------------------------------------------------------
+    // Core Turn Actions
+    // -------------------------------------------------------------------------
+
+    fun payJailBail(state: MonopolyGameState, playerId: String): MonopolyGameState {
+        if (state.phaseEnum() != MonopolyPhase.ROLL_DICE) return state
+        val active = state.activePlayer ?: return state
+        if (active.id != playerId || !active.inJail || active.cash < MonopolyBoardData.JAIL_BAIL) return state
+        var next = updatePlayer(state, playerId) {
+            it.copy(cash = it.cash - MonopolyBoardData.JAIL_BAIL, inJail = false, jailTurns = 0)
+        }
+        if (next.config.freeParkingJackpotEnabled) {
+            next = next.copy(freeParkingPot = next.freeParkingPot + MonopolyBoardData.JAIL_BAIL)
+        }
+        next = bumpRevision(next)
+        return appendLog(
+            next,
+            en = "${active.name} paid $${MonopolyBoardData.JAIL_BAIL} bail and left Jail.",
+            fa = "${active.name} مبلغ ۵۰ دلار وثیقه پرداخت کرد و از زندان آزاد شد.",
+            actorId = playerId,
+        )
+    }
+
+    fun useJailCard(state: MonopolyGameState, playerId: String): MonopolyGameState {
+        if (state.phaseEnum() != MonopolyPhase.ROLL_DICE) return state
+        val active = state.activePlayer ?: return state
+        if (active.id != playerId || !active.inJail || active.getOutOfJailCards <= 0) return state
+        var next = updatePlayer(state, playerId) {
+            it.copy(getOutOfJailCards = it.getOutOfJailCards - 1, inJail = false, jailTurns = 0)
+        }
+        // Return a jail-free card to Chance deck bottom if absent
+        if ("ch_jail_free" !in next.chanceDeck) {
+            next = next.copy(chanceDeck = next.chanceDeck + "ch_jail_free")
+        } else if ("cc_jail_free" !in next.communityChestDeck) {
+            next = next.copy(communityChestDeck = next.communityChestDeck + "cc_jail_free")
+        }
+        next = bumpRevision(next)
+        return appendLog(
+            next,
+            en = "${active.name} used a Get Out of Jail Free card.",
+            fa = "${active.name} از کارت آزادی رایگان از زندان استفاده کرد.",
+            actorId = playerId,
+        )
+    }
+
+    fun rollDice(
+        state: MonopolyGameState,
+        playerId: String,
+        forcedDie1: Int? = null,
+        forcedDie2: Int? = null,
+    ): MonopolyGameState {
+        if (state.phaseEnum() != MonopolyPhase.ROLL_DICE) return state
+        val active = state.activePlayer ?: return state
+        if (active.id != playerId || active.bankrupt) return state
+
+        val rng = Random(state.rngSeed)
+        val d1 = (forcedDie1 ?: rng.nextInt(1, 7)).coerceIn(1, 6)
+        val d2 = (forcedDie2 ?: rng.nextInt(1, 7)).coerceIn(1, 6)
+        val isDoubles = d1 == d2
+        val sum = d1 + d2
+
+        var next = state.copy(
+            lastDie1 = d1,
+            lastDie2 = d2,
+            lastRollSeq = state.lastRollSeq + 1,
+            extraRollPending = false,
+            lastDrawnCard = null,
+            rngSeed = rng.nextLong(),
+            revision = state.revision + 1,
+        )
+
+        // Handle Jail roll
+        if (active.inJail) {
+            if (isDoubles) {
+                next = updatePlayer(next, playerId) { it.copy(inJail = false, jailTurns = 0) }
+                next = appendLog(
+                    next,
+                    en = "${active.name} rolled doubles ($d1+$d2) and escaped Jail!",
+                    fa = "${active.name} جفت آورد ($d1+$d2) و از زندان آزاد شد!",
+                    actorId = playerId,
+                )
+                return movePlayerBySteps(next, playerId, sum, allowExtraRoll = false)
+            } else {
+                val turns = active.jailTurns + 1
+                if (turns < 3) {
+                    next = updatePlayer(next, playerId) { it.copy(jailTurns = turns) }
+                    next = next.copy(phase = MonopolyPhase.MANAGE_TURN.name)
+                    return appendLog(
+                        next,
+                        en = "${active.name} rolled $d1+$d2 and stays in Jail (attempt $turns/3).",
+                        fa = "${active.name} عدد $d1+$d2 آورد و در زندان ماند (تلاش $turns از ۳).",
+                        actorId = playerId,
+                    )
+                } else {
+                    // 3rd failed attempt -> mandatory $50 bail, then move sum spaces
+                    next = updatePlayer(next, playerId) { it.copy(inJail = false, jailTurns = 0) }
+                    if (active.cash >= MonopolyBoardData.JAIL_BAIL) {
+                        next = updatePlayer(next, playerId) { it.copy(cash = it.cash - MonopolyBoardData.JAIL_BAIL) }
+                        if (next.config.freeParkingJackpotEnabled) {
+                            next = next.copy(freeParkingPot = next.freeParkingPot + MonopolyBoardData.JAIL_BAIL)
+                        }
+                        next = appendLog(
+                            next,
+                            en = "${active.name} paid mandatory $50 bail on 3rd turn and moved $sum.",
+                            fa = "${active.name} در نوبت سوم ۵۰ دلار وثیقه اجباری پرداخت کرد و $sum خانه حرکت کرد.",
+                            actorId = playerId,
+                        )
+                        return movePlayerBySteps(next, playerId, sum, allowExtraRoll = false)
+                    } else {
+                        // Enter debt recovery for the $50 bail; after settling they finish turn
+                        return enterDebtRecovery(
+                            state = next,
+                            debtorId = playerId,
+                            creditorId = null,
+                            amount = MonopolyBoardData.JAIL_BAIL,
+                            reasonEn = "Mandatory $50 Jail bail",
+                            reasonFa = "وثیقه اجباری ۵۰ دلاری زندان",
+                            returnPhase = MonopolyPhase.MANAGE_TURN,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Standard roll outside Jail
+        val newDoublesCount = if (isDoubles) state.consecutiveDoubles + 1 else 0
+        if (newDoublesCount >= 3) {
+            next = sendToJail(next, playerId)
+            return appendLog(
+                next,
+                en = "${active.name} rolled 3 consecutive doubles ($d1+$d2) and was sent to Jail!",
+                fa = "${active.name} سه جفت پیاپی آورد ($d1+$d2) و به زندان رفت!",
+                actorId = playerId,
+            )
+        }
+
+        next = next.copy(
+            consecutiveDoubles = newDoublesCount,
+            extraRollPending = isDoubles,
+        )
+        next = appendLog(
+            next,
+            en = "${active.name} rolled $d1 + $d2 = $sum" + if (isDoubles) " (Doubles!)" else ".",
+            fa = "${active.name} تاس $d1 + $d2 = $sum آورد" + if (isDoubles) " (جفت!)" else ".",
+            actorId = playerId,
+        )
+        return movePlayerBySteps(next, playerId, sum, allowExtraRoll = isDoubles)
+    }
+
+    private fun movePlayerBySteps(
+        state: MonopolyGameState,
+        playerId: String,
+        steps: Int,
+        allowExtraRoll: Boolean,
+    ): MonopolyGameState {
+        val player = state.playerById(playerId) ?: return state
+        val from = player.position
+        val rawTarget = from + steps
+        val wrapped = rawTarget >= MonopolyBoardData.BOARD_SIZE
+        val to = rawTarget.mod(MonopolyBoardData.BOARD_SIZE)
+
+        var next = updatePlayer(state, playerId) { it.copy(position = to) }.copy(
+            movementFromSpace = from,
+            movementToSpace = to,
+            movementPlayerId = playerId,
+            movementSeq = state.movementSeq + 1,
+            extraRollPending = allowExtraRoll,
+        )
+
+        if (steps > 0 && wrapped) {
+            val goBonus = if (to == MonopolyBoardData.GO_SPACE && next.config.doubleGoBonusEnabled) {
+                MonopolyBoardData.GO_SALARY * 2
+            } else {
+                MonopolyBoardData.GO_SALARY
+            }
+            next = updatePlayer(next, playerId) { it.copy(cash = it.cash + goBonus) }
+            next = appendLog(
+                next,
+                en = if (goBonus == 400) "${player.name} landed exactly on GO and collected $$goBonus!"
+                else "${player.name} passed GO and collected $$goBonus.",
+                fa = if (goBonus == 400) "${player.name} دقیقاً روی خانه شروع نشست و ۴۰۰ دلار گرفت!"
+                else "${player.name} از خانه شروع عبور کرد و ۲۰۰ دلار گرفت.",
+                actorId = playerId,
+            )
+        }
+        return resolveLanding(next, playerId, to)
+    }
+
+    private fun movePlayerToSpace(
+        state: MonopolyGameState,
+        playerId: String,
+        targetSpace: Int,
+        collectGoIfPassing: Boolean,
+        doubleRailroadRent: Boolean = false,
+        forceUtilityTenTimes: Boolean = false,
+    ): MonopolyGameState {
+        val player = state.playerById(playerId) ?: return state
+        val from = player.position
+        val passedGo = collectGoIfPassing && (targetSpace <= from)
+        var next = updatePlayer(state, playerId) { it.copy(position = targetSpace) }.copy(
+            movementFromSpace = from,
+            movementToSpace = targetSpace,
+            movementPlayerId = playerId,
+            movementSeq = state.movementSeq + 1,
+        )
+        if (passedGo) {
+            val goBonus = if (targetSpace == MonopolyBoardData.GO_SPACE && next.config.doubleGoBonusEnabled) {
+                MonopolyBoardData.GO_SALARY * 2
+            } else {
+                MonopolyBoardData.GO_SALARY
+            }
+            next = updatePlayer(next, playerId) { it.copy(cash = it.cash + goBonus) }
+            next = appendLog(
+                next,
+                en = "${player.name} collected $$goBonus for passing GO.",
+                fa = "${player.name} بابت عبور از خانه شروع $goBonus دلار گرفت.",
+                actorId = playerId,
+            )
+        }
+        return resolveLanding(
+            state = next,
+            playerId = playerId,
+            spaceIndex = targetSpace,
+            doubleRailroadRent = doubleRailroadRent,
+            forceUtilityTenTimes = forceUtilityTenTimes,
+        )
+    }
+
+    private fun resolveLanding(
+        state: MonopolyGameState,
+        playerId: String,
+        spaceIndex: Int,
+        doubleRailroadRent: Boolean = false,
+        forceUtilityTenTimes: Boolean = false,
+    ): MonopolyGameState {
+        val player = state.playerById(playerId) ?: return state
+        val spec = MonopolyBoardData.space(spaceIndex)
+        val postPhase = if (state.extraRollPending) MonopolyPhase.ROLL_DICE else MonopolyPhase.MANAGE_TURN
+
+        return when (spec.type) {
+            MonopolySpaceType.GO, MonopolySpaceType.JAIL -> {
+                state.copy(phase = postPhase.name)
+            }
+            MonopolySpaceType.FREE_PARKING -> {
+                var next = state.copy(phase = postPhase.name)
+                if (next.config.freeParkingJackpotEnabled && next.freeParkingPot > 0) {
+                    val pot = next.freeParkingPot
+                    next = updatePlayer(next, playerId) { it.copy(cash = it.cash + pot) }
+                        .copy(freeParkingPot = 0)
+                    next = appendLog(
+                        next,
+                        en = "${player.name} claimed the Free Parking jackpot of $$pot!",
+                        fa = "${player.name} جایزه پارکینگ آزاد به مبلغ $pot دلار را برد!",
+                        actorId = playerId,
+                    )
+                }
+                next
+            }
+            MonopolySpaceType.GO_TO_JAIL -> {
+                val jailed = sendToJail(state, playerId)
+                appendLog(
+                    jailed,
+                    en = "${player.name} landed on Go To Jail!",
+                    fa = "${player.name} به خانه برو به زندان افتاد!",
+                    actorId = playerId,
+                )
+            }
+            MonopolySpaceType.INCOME_TAX, MonopolySpaceType.LUXURY_TAX -> {
+                chargePlayer(
+                    state = state,
+                    debtorId = playerId,
+                    creditorId = null,
+                    amount = spec.taxAmount,
+                    reasonEn = "${spec.nameEn} ($${spec.taxAmount})",
+                    reasonFa = "${spec.nameFa} (${spec.taxAmount} دلار)",
+                    returnPhase = postPhase,
+                    addToFreeParking = true,
+                )
+            }
+            MonopolySpaceType.CHANCE -> drawCard(state, playerId, MonopolyCardDeck.CHANCE)
+            MonopolySpaceType.COMMUNITY_CHEST -> drawCard(state, playerId, MonopolyCardDeck.COMMUNITY_CHEST)
+            MonopolySpaceType.PROPERTY, MonopolySpaceType.RAILROAD, MonopolySpaceType.UTILITY -> {
+                val prop = state.properties[spaceIndex]
+                val ownerId = prop?.ownerId
+                when {
+                    ownerId == null -> {
+                        state.copy(phase = MonopolyPhase.RESOLVE_SPACE.name)
+                    }
+                    ownerId == playerId -> {
+                        state.copy(phase = postPhase.name)
+                    }
+                    prop.mortgaged -> {
+                        appendLog(
+                            state.copy(phase = postPhase.name),
+                            en = "${spec.nameEn} is mortgaged — no rent owed.",
+                            fa = "${spec.nameFa} در رهن است؛ اجاره‌ای پرداخت نمی‌شود.",
+                            actorId = playerId,
+                        )
+                    }
+                    else -> {
+                        val rent = calculateRent(
+                            state = state,
+                            spaceIndex = spaceIndex,
+                            diceTotal = state.lastDie1 + state.lastDie2,
+                            doubleRailroadMultiplier = doubleRailroadRent,
+                            forceUtilityTenTimes = forceUtilityTenTimes,
+                        )
+                        val ownerName = state.playerById(ownerId)?.name ?: "Owner"
+                        chargePlayer(
+                            state = state,
+                            debtorId = playerId,
+                            creditorId = ownerId,
+                            amount = rent,
+                            reasonEn = "Rent at ${spec.nameEn} to $ownerName",
+                            reasonFa = "اجاره ${spec.nameFa} به $ownerName",
+                            returnPhase = postPhase,
+                            addToFreeParking = false,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun drawCard(
+        state: MonopolyGameState,
+        playerId: String,
+        deckType: MonopolyCardDeck,
+    ): MonopolyGameState {
+        val player = state.playerById(playerId) ?: return state
+        val deck = if (deckType == MonopolyCardDeck.CHANCE) state.chanceDeck else state.communityChestDeck
+        val cardId = deck.firstOrNull() ?: return state.copy(phase = nextPhaseAfterAction(state).name)
+        val remaining = deck.drop(1)
+        val spec = MonopolyBoardData.cardById[cardId] ?: return state.copy(phase = nextPhaseAfterAction(state).name)
+
+        // Put card at bottom unless it is a Get Out of Jail Free card held by player
+        val updatedDeck = if (spec.effect is MonopolyCardEffect.GetOutOfJailFree) remaining else remaining + cardId
+        var next = if (deckType == MonopolyCardDeck.CHANCE) {
+            state.copy(chanceDeck = updatedDeck)
+        } else {
+            state.copy(communityChestDeck = updatedDeck)
+        }
+
+        val drawn = MonopolyDrawnCard(
+            deck = deckType.name,
+            cardId = spec.id,
+            titleEn = spec.titleEn,
+            titleFa = spec.titleFa,
+            bodyEn = spec.bodyEn,
+            bodyFa = spec.bodyFa,
+            drawnByPlayerId = playerId,
+            seq = (state.lastDrawnCard?.seq ?: 0) + 1,
+        )
+        next = next.copy(lastDrawnCard = drawn)
+        next = appendLog(
+            next,
+            en = "${player.name} drew ${if (deckType == MonopolyCardDeck.CHANCE) "Chance" else "Community Chest"}: ${spec.titleEn}.",
+            fa = "${player.name} کارت ${if (deckType == MonopolyCardDeck.CHANCE) "شانس" else "صندوق همگانی"} کشید: ${spec.titleFa}.",
+            actorId = playerId,
+        )
+
+        val postPhase = nextPhaseAfterAction(next)
+        return when (val effect = spec.effect) {
+            is MonopolyCardEffect.MoveTo ->
+                movePlayerToSpace(next, playerId, effect.targetSpace, effect.collectGoIfPassing)
+            is MonopolyCardEffect.MoveBack -> {
+                val target = (player.position - effect.steps).mod(MonopolyBoardData.BOARD_SIZE)
+                movePlayerToSpace(next, playerId, target, collectGoIfPassing = false)
+            }
+            MonopolyCardEffect.AdvanceNearestRailroadDoubleRent -> {
+                val target = MonopolyBoardData.railroadIndices.firstOrNull { it > player.position }
+                    ?: MonopolyBoardData.railroadIndices.first()
+                movePlayerToSpace(next, playerId, target, collectGoIfPassing = true, doubleRailroadRent = true)
+            }
+            MonopolyCardEffect.AdvanceNearestUtilityTenTimes -> {
+                val target = MonopolyBoardData.utilityIndices.firstOrNull { it > player.position }
+                    ?: MonopolyBoardData.utilityIndices.first()
+                movePlayerToSpace(next, playerId, target, collectGoIfPassing = true, forceUtilityTenTimes = true)
+            }
+            is MonopolyCardEffect.CollectBank -> {
+                updatePlayer(next, playerId) { it.copy(cash = it.cash + effect.amount) }
+                    .copy(phase = postPhase.name)
+            }
+            is MonopolyCardEffect.PayBank -> {
+                chargePlayer(
+                    state = next,
+                    debtorId = playerId,
+                    creditorId = null,
+                    amount = effect.amount,
+                    reasonEn = spec.titleEn,
+                    reasonFa = spec.titleFa,
+                    returnPhase = postPhase,
+                    addToFreeParking = true,
+                )
+            }
+            is MonopolyCardEffect.CollectFromEachPlayer -> {
+                val others = next.activeNonBankruptPlayers.filter { it.id != playerId }
+                var totalCollected = 0
+                for (other in others) {
+                    val paid = minOf(other.cash, effect.amount)
+                    totalCollected += paid
+                    next = updatePlayer(next, other.id) { it.copy(cash = it.cash - paid) }
+                }
+                updatePlayer(next, playerId) { it.copy(cash = it.cash + totalCollected) }
+                    .copy(phase = postPhase.name)
+            }
+            is MonopolyCardEffect.PayEachPlayer -> {
+                val others = next.activeNonBankruptPlayers.filter { it.id != playerId }
+                val totalDue = others.size * effect.amount
+                val currentCash = next.playerById(playerId)?.cash ?: 0
+                if (currentCash >= totalDue) {
+                    next = updatePlayer(next, playerId) { it.copy(cash = it.cash - totalDue) }
+                    for (other in others) {
+                        next = updatePlayer(next, other.id) { it.copy(cash = it.cash + effect.amount) }
+                    }
+                    next.copy(phase = postPhase.name)
+                } else {
+                    chargePlayer(
+                        state = next,
+                        debtorId = playerId,
+                        creditorId = null,
+                        amount = totalDue,
+                        reasonEn = spec.titleEn,
+                        reasonFa = spec.titleFa,
+                        returnPhase = postPhase,
+                        addToFreeParking = true,
+                    )
+                }
+            }
+            is MonopolyCardEffect.Repairs -> {
+                var houses = 0
+                var hotels = 0
+                for (prop in next.properties.values) {
+                    if (prop.ownerId == playerId) {
+                        if (prop.buildingLevel == 5) hotels++ else houses += prop.buildingLevel
+                    }
+                }
+                val totalCost = houses * effect.perHouse + hotels * effect.perHotel
+                if (totalCost == 0) {
+                    next.copy(phase = postPhase.name)
+                } else {
+                    chargePlayer(
+                        state = next,
+                        debtorId = playerId,
+                        creditorId = null,
+                        amount = totalCost,
+                        reasonEn = "${spec.titleEn} ($$totalCost)",
+                        reasonFa = "${spec.titleFa} ($totalCost دلار)",
+                        returnPhase = postPhase,
+                        addToFreeParking = true,
+                    )
+                }
+            }
+            MonopolyCardEffect.GoToJail -> sendToJail(next, playerId)
+            MonopolyCardEffect.GetOutOfJailFree -> {
+                updatePlayer(next, playerId) { it.copy(getOutOfJailCards = it.getOutOfJailCards + 1) }
+                    .copy(phase = postPhase.name)
+            }
+        }
+    }
+
+    fun buyCurrentProperty(state: MonopolyGameState, playerId: String): MonopolyGameState {
+        if (state.phaseEnum() != MonopolyPhase.RESOLVE_SPACE) return state
+        val active = state.activePlayer ?: return state
+        if (active.id != playerId) return state
+        val spaceIndex = active.position
+        val spec = MonopolyBoardData.space(spaceIndex)
+        val prop = state.properties[spaceIndex] ?: return state
+        if (!spec.isBuyable || prop.ownerId != null) return state
+        if (active.cash < spec.price) return state
+
+        val updatedProps = state.properties.toMutableMap()
+        updatedProps[spaceIndex] = prop.copy(ownerId = playerId)
+
+        var next = updatePlayer(state, playerId) {
+            it.copy(cash = it.cash - spec.price, propertiesBought = it.propertiesBought + 1)
+        }.copy(
+            properties = updatedProps,
+            phase = nextPhaseAfterAction(state).name,
+            revision = state.revision + 1,
+        )
+        next = appendLog(
+            next,
+            en = "${active.name} bought ${spec.nameEn} for $${spec.price}.",
+            fa = "${active.name} ملک ${spec.nameFa} را به قیمت ${spec.price} دلار خرید.",
+            actorId = playerId,
+        )
+        return next
+    }
+
+    fun declineCurrentProperty(state: MonopolyGameState, playerId: String): MonopolyGameState {
+        if (state.phaseEnum() != MonopolyPhase.RESOLVE_SPACE) return state
+        val active = state.activePlayer ?: return state
+        if (active.id != playerId) return state
+        val spaceIndex = active.position
+        val spec = MonopolyBoardData.space(spaceIndex)
+        val prop = state.properties[spaceIndex] ?: return state
+        if (!spec.isBuyable || prop.ownerId != null) return state
+
+        if (!state.config.auctionsEnabled) {
+            val next = state.copy(
+                phase = nextPhaseAfterAction(state).name,
+                revision = state.revision + 1,
+            )
+            return appendLog(
+                next,
+                en = "${active.name} passed on buying ${spec.nameEn}.",
+                fa = "${active.name} از خرید ${spec.nameFa} صرف‌نظر کرد.",
+                actorId = playerId,
+            )
+        }
+        return startAuction(
+            state = state,
+            spaceIndex = spaceIndex,
+            initiatorPlayerId = playerId,
+            isBankruptcyLiquidation = false,
+            pendingSpaces = emptyList(),
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // Live Property Auctions
+    // -------------------------------------------------------------------------
+
+    private fun startAuction(
+        state: MonopolyGameState,
+        spaceIndex: Int,
+        initiatorPlayerId: String?,
+        isBankruptcyLiquidation: Boolean,
+        pendingSpaces: List<Int>,
+    ): MonopolyGameState {
+        val bidders = orderedBiddersStartingAfter(state, initiatorPlayerId)
+        if (bidders.isEmpty()) {
+            return state.copy(phase = nextPhaseAfterAction(state).name, activeAuction = null)
+        }
+        val spec = MonopolyBoardData.space(spaceIndex)
+        val auction = MonopolyAuctionState(
+            spaceIndex = spaceIndex,
+            highestBid = 0,
+            highestBidderId = null,
+            activeBidderIds = bidders,
+            currentTurnBidderId = bidders.first(),
+            initiatorPlayerId = initiatorPlayerId,
+            isBankruptcyLiquidation = isBankruptcyLiquidation,
+            pendingLiquidationSpaces = pendingSpaces,
+            bidHistory = emptyList(),
+        )
+        val next = state.copy(
+            phase = MonopolyPhase.AUCTION.name,
+            activeAuction = auction,
+            revision = state.revision + 1,
+        )
+        return appendLog(
+            next,
+            en = "Auction opened for ${spec.nameEn} (list $${spec.price})!",
+            fa = "مزایده برای ${spec.nameFa} (قیمت پایه ${spec.price} دلار) آغاز شد!",
+            actorId = initiatorPlayerId,
+        )
+    }
+
+    fun placeAuctionBid(state: MonopolyGameState, bidderId: String, amount: Int): MonopolyGameState {
+        if (state.phaseEnum() != MonopolyPhase.AUCTION) return state
+        val auction = state.activeAuction ?: return state
+        if (auction.currentTurnBidderId != bidderId) return state
+        if (bidderId !in auction.activeBidderIds) return state
+        val bidder = state.playerById(bidderId) ?: return state
+        val minBid = if (auction.highestBid == 0) 10 else auction.highestBid + 10
+        if (amount < minBid || amount > bidder.cash) return state
+
+        val spec = MonopolyBoardData.space(auction.spaceIndex)
+        val nextTurn = nextBidderAfter(auction.activeBidderIds, bidderId)
+        val historyEntry = "${bidder.name}: $$amount"
+        val updatedAuction = auction.copy(
+            highestBid = amount,
+            highestBidderId = bidderId,
+            currentTurnBidderId = nextTurn,
+            bidHistory = (auction.bidHistory + historyEntry).takeLast(12),
+        )
+        var next = state.copy(activeAuction = updatedAuction, revision = state.revision + 1)
+        next = appendTransaction(
+            state = next,
+            kind = MonopolyTransactionKind.AUCTION_BID,
+            actorId = bidderId,
+            spaceIndices = listOf(auction.spaceIndex),
+            amount = amount,
+            summaryEn = "${bidder.name} bid $$amount on ${spec.nameEn}",
+            summaryFa = "پیشنهاد ${bidder.name} برای ${spec.nameFa}: $$amount",
+            detailEn = "Live auction bid · List $${spec.price}",
+            detailFa = "پیشنهاد مزایده زنده · قیمت سند $${spec.price}",
+        )
+
+        // If only 1 bidder remains and they just bid, conclude immediately
+        if (updatedAuction.activeBidderIds.size == 1) {
+            return concludeAuction(next, updatedAuction)
+        }
+        return next
+    }
+
+    fun passAuction(state: MonopolyGameState, bidderId: String): MonopolyGameState {
+        if (state.phaseEnum() != MonopolyPhase.AUCTION) return state
+        val auction = state.activeAuction ?: return state
+        if (auction.currentTurnBidderId != bidderId) return state
+        val bidder = state.playerById(bidderId)
+
+        val remaining = auction.activeBidderIds.filter { it != bidderId }
+        val nextTurn = nextBidderAfter(auction.activeBidderIds, bidderId)
+            ?.takeIf { it in remaining }
+            ?: remaining.firstOrNull()
+
+        val historyEntry = "${bidder?.name ?: "Player"}: Pass"
+        val updatedAuction = auction.copy(
+            activeBidderIds = remaining,
+            currentTurnBidderId = nextTurn,
+            bidHistory = (auction.bidHistory + historyEntry).takeLast(12),
+        )
+        val next = state.copy(activeAuction = updatedAuction, revision = state.revision + 1)
+
+        return when {
+            remaining.isEmpty() -> concludeAuction(next, updatedAuction)
+            remaining.size == 1 && updatedAuction.highestBidderId == remaining.first() ->
+                concludeAuction(next, updatedAuction)
+            else -> next
+        }
+    }
+
+    private fun concludeAuction(state: MonopolyGameState, auction: MonopolyAuctionState): MonopolyGameState {
+        val spec = MonopolyBoardData.space(auction.spaceIndex)
+        var next = state
+        val winnerId = auction.highestBidderId
+        if (winnerId != null && auction.highestBid > 0) {
+            val winner = next.playerById(winnerId)
+            if (winner != null && winner.cash >= auction.highestBid) {
+                val updatedProps = next.properties.toMutableMap()
+                val existingProp = updatedProps[auction.spaceIndex] ?: MonopolyPropertyState(auction.spaceIndex)
+                updatedProps[auction.spaceIndex] = existingProp.copy(ownerId = winnerId, mortgaged = false)
+                next = updatePlayer(next, winnerId) {
+                    it.copy(
+                        cash = it.cash - auction.highestBid,
+                        auctionsWon = it.auctionsWon + 1,
+                        propertiesBought = it.propertiesBought + 1,
+                    )
+                }.copy(properties = updatedProps)
+                next = appendTransaction(
+                    state = next,
+                    kind = MonopolyTransactionKind.AUCTION_WIN,
+                    actorId = winnerId,
+                    spaceIndices = listOf(auction.spaceIndex),
+                    amount = auction.highestBid,
+                    summaryEn = "${winner.name} won ${spec.nameEn} for $${auction.highestBid}",
+                    summaryFa = "${winner.name} برنده مزایده ${spec.nameFa} ($$${auction.highestBid})",
+                    detailEn = "Auction gavel closed · List $${spec.price}",
+                    detailFa = "پایان مزایده · قیمت سند $${spec.price}",
+                )
+                next = appendLog(
+                    next,
+                    en = "${winner.name} won ${spec.nameEn} at auction for $${auction.highestBid}!",
+                    fa = "${winner.name} ملک ${spec.nameFa} را در مزایده به مبلغ ${auction.highestBid} دلار برنده شد!",
+                    actorId = winnerId,
+                )
+            }
+        } else {
+            next = appendLog(
+                next,
+                en = "No bids placed for ${spec.nameEn}; deed returned to Bank.",
+                fa = "هیچ پیشنهادی برای ${spec.nameFa} ثبت نشد؛ سند نزد بانک ماند.",
+            )
+        }
+
+        if (auction.pendingLiquidationSpaces.isNotEmpty()) {
+            val nextSpace = auction.pendingLiquidationSpaces.first()
+            return startAuction(
+                state = next.copy(activeAuction = null),
+                spaceIndex = nextSpace,
+                initiatorPlayerId = null,
+                isBankruptcyLiquidation = true,
+                pendingSpaces = auction.pendingLiquidationSpaces.drop(1),
+            )
+        }
+
+        if (auction.isBankruptcyLiquidation) {
+            return advanceToNextPlayer(next.copy(activeAuction = null))
+        }
+
+        return next.copy(
+            activeAuction = null,
+            phase = nextPhaseAfterAction(next).name,
+            revision = next.revision + 1,
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // Building, Selling & Mortgaging
+    // -------------------------------------------------------------------------
+
+    fun buildHouse(state: MonopolyGameState, playerId: String, spaceIndex: Int): MonopolyGameState {
+        if (state.phaseEnum() == MonopolyPhase.GAME_OVER || state.phaseEnum() == MonopolyPhase.AUCTION) return state
+        if (!canBuildHouse(state, playerId, spaceIndex)) return state
+        val spec = MonopolyBoardData.space(spaceIndex)
+        val prop = state.properties[spaceIndex] ?: return state
+        val isHotelUpgrade = prop.buildingLevel == 4
+        val newLevel = prop.buildingLevel + 1
+
+        val updatedProps = state.properties.toMutableMap()
+        updatedProps[spaceIndex] = prop.copy(buildingLevel = newLevel)
+
+        val nextHouses = if (isHotelUpgrade) state.bankHousesRemaining + 4 else state.bankHousesRemaining - 1
+        val nextHotels = if (isHotelUpgrade) state.bankHotelsRemaining - 1 else state.bankHotelsRemaining
+
+        var next = updatePlayer(state, playerId) { p ->
+            val currentHotels = updatedProps.values.count { it.ownerId == playerId && it.buildingLevel == 5 }
+            p.copy(
+                cash = p.cash - spec.houseCost,
+                highestHotelsOwned = max(p.highestHotelsOwned, currentHotels),
+            )
+        }.copy(
+            properties = updatedProps,
+            bankHousesRemaining = nextHouses.coerceAtMost(MonopolyBoardData.MAX_BANK_HOUSES),
+            bankHotelsRemaining = nextHotels.coerceAtLeast(0),
+            revision = state.revision + 1,
+        )
+        val playerName = state.playerById(playerId)?.name ?: "Player"
+        return appendLog(
+            next,
+            en = if (isHotelUpgrade) "$playerName built a Hotel on ${spec.nameEn} (-$${spec.houseCost})."
+            else "$playerName built House #$newLevel on ${spec.nameEn} (-$${spec.houseCost}).",
+            fa = if (isHotelUpgrade) "$playerName در ${spec.nameFa} هتل ساخت (-${spec.houseCost} دلار)."
+            else "$playerName خانه شماره $newLevel را در ${spec.nameFa} ساخت (-${spec.houseCost} دلار).",
+            actorId = playerId,
+        )
+    }
+
+    fun sellHouse(state: MonopolyGameState, playerId: String, spaceIndex: Int): MonopolyGameState {
+        if (state.phaseEnum() == MonopolyPhase.GAME_OVER || state.phaseEnum() == MonopolyPhase.AUCTION) return state
+        if (!canSellHouse(state, playerId, spaceIndex)) return state
+        val spec = MonopolyBoardData.space(spaceIndex)
+        val prop = state.properties[spaceIndex] ?: return state
+        val wasHotel = prop.buildingLevel == 5
+        val newLevel = if (wasHotel) {
+            minOf(4, state.bankHousesRemaining)
+        } else {
+            prop.buildingLevel - 1
+        }
+        val levelsSold = (prop.buildingLevel - newLevel).coerceAtLeast(1)
+        val refund = levelsSold * (spec.houseCost / 2)
+        val housesDelta = if (wasHotel) -newLevel else 1
+        val hotelsDelta = if (wasHotel) 1 else 0
+
+        val updatedProps = state.properties.toMutableMap()
+        updatedProps[spaceIndex] = prop.copy(buildingLevel = newLevel)
+
+        val next = updatePlayer(state, playerId) { it.copy(cash = it.cash + refund) }.copy(
+            properties = updatedProps,
+            bankHousesRemaining = (state.bankHousesRemaining + housesDelta).coerceIn(0, MonopolyBoardData.MAX_BANK_HOUSES),
+            bankHotelsRemaining = (state.bankHotelsRemaining + hotelsDelta).coerceIn(0, MonopolyBoardData.MAX_BANK_HOTELS),
+            revision = state.revision + 1,
+        )
+        val playerName = state.playerById(playerId)?.name ?: "Player"
+        return appendLog(
+            next,
+            en = "$playerName sold a ${if (wasHotel) "Hotel" else "House"} on ${spec.nameEn} (+$$refund).",
+            fa = "$playerName یک ${if (wasHotel) "هتل" else "خانه"} در ${spec.nameFa} فروخت (+$refund دلار).",
+            actorId = playerId,
+        )
+    }
+
+    fun mortgageProperty(state: MonopolyGameState, playerId: String, spaceIndex: Int): MonopolyGameState {
+        if (state.phaseEnum() == MonopolyPhase.GAME_OVER || state.phaseEnum() == MonopolyPhase.AUCTION) return state
+        if (!canMortgage(state, playerId, spaceIndex)) return state
+        val spec = MonopolyBoardData.space(spaceIndex)
+        val prop = state.properties[spaceIndex] ?: return state
+
+        val updatedProps = state.properties.toMutableMap()
+        updatedProps[spaceIndex] = prop.copy(mortgaged = true)
+
+        val next = updatePlayer(state, playerId) {
+            it.copy(cash = it.cash + spec.mortgageValue, everMortgaged = true)
+        }.copy(
+            properties = updatedProps,
+            revision = state.revision + 1,
+        )
+        val playerName = state.playerById(playerId)?.name ?: "Player"
+        val withTx = appendTransaction(
+            state = next,
+            kind = MonopolyTransactionKind.MORTGAGE,
+            actorId = playerId,
+            spaceIndices = listOf(spaceIndex),
+            amount = spec.mortgageValue,
+            summaryEn = "$playerName mortgaged ${spec.nameEn} (+$${spec.mortgageValue})",
+            summaryFa = "$playerName ملک ${spec.nameFa} را رهن گذاشت (+$${spec.mortgageValue})",
+            detailEn = "Unmortgage payoff: $${spec.unmortgageCost}",
+            detailFa = "هزینه فک رهن: $${spec.unmortgageCost}",
+        )
+        return appendLog(
+            withTx,
+            en = "$playerName mortgaged ${spec.nameEn} (+$${spec.mortgageValue}).",
+            fa = "$playerName ملک ${spec.nameFa} را رهن گذاشت (+${spec.mortgageValue} دلار).",
+            actorId = playerId,
+        )
+    }
+
+    fun unmortgageProperty(state: MonopolyGameState, playerId: String, spaceIndex: Int): MonopolyGameState {
+        if (state.phaseEnum() == MonopolyPhase.GAME_OVER || state.phaseEnum() == MonopolyPhase.AUCTION) return state
+        if (!canUnmortgage(state, playerId, spaceIndex)) return state
+        val spec = MonopolyBoardData.space(spaceIndex)
+        val prop = state.properties[spaceIndex] ?: return state
+
+        val updatedProps = state.properties.toMutableMap()
+        updatedProps[spaceIndex] = prop.copy(mortgaged = false)
+
+        val next = updatePlayer(state, playerId) {
+            it.copy(cash = it.cash - spec.unmortgageCost)
+        }.copy(
+            properties = updatedProps,
+            revision = state.revision + 1,
+        )
+        val playerName = state.playerById(playerId)?.name ?: "Player"
+        val withTx = appendTransaction(
+            state = next,
+            kind = MonopolyTransactionKind.UNMORTGAGE,
+            actorId = playerId,
+            spaceIndices = listOf(spaceIndex),
+            amount = spec.unmortgageCost,
+            summaryEn = "$playerName unmortgaged ${spec.nameEn} (-$${spec.unmortgageCost})",
+            summaryFa = "$playerName ملک ${spec.nameFa} را از رهن خارج کرد (-$${spec.unmortgageCost})",
+            detailEn = "Deed restored to active rent",
+            detailFa = "سند به دریافت اجاره بازگشت",
+        )
+        return appendLog(
+            withTx,
+            en = "$playerName unmortgaged ${spec.nameEn} (-$${spec.unmortgageCost}).",
+            fa = "$playerName ملک ${spec.nameFa} را از رهن خارج کرد (-${spec.unmortgageCost} دلار).",
+            actorId = playerId,
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // Tap-on-Board Property Trading
+    // -------------------------------------------------------------------------
+
+    fun proposeTrade(
+        state: MonopolyGameState,
+        fromPlayerId: String,
+        toPlayerId: String,
+        offerSpaces: List<Int>,
+        requestSpaces: List<Int>,
+        offerCash: Int,
+        requestCash: Int,
+        offerJailCards: Int = 0,
+        requestJailCards: Int = 0,
+    ): MonopolyGameState {
+        if (state.phaseEnum() == MonopolyPhase.GAME_OVER || state.phaseEnum() == MonopolyPhase.AUCTION) return state
+        if (fromPlayerId == toPlayerId) return state
+        val from = state.playerById(fromPlayerId) ?: return state
+        val to = state.playerById(toPlayerId) ?: return state
+        if (from.bankrupt || to.bankrupt) return state
+
+        val cleanOfferSpaces = offerSpaces.distinct().filter { canTradeProperty(state, fromPlayerId, it) }
+        val cleanRequestSpaces = requestSpaces.distinct().filter { canTradeProperty(state, toPlayerId, it) }
+        val cleanOfferCash = offerCash.coerceIn(0, from.cash)
+        val cleanRequestCash = requestCash.coerceIn(0, to.cash)
+        val cleanOfferJail = offerJailCards.coerceIn(0, from.getOutOfJailCards)
+        val cleanRequestJail = requestJailCards.coerceIn(0, to.getOutOfJailCards)
+
+        val hasAnyAssets = cleanOfferSpaces.isNotEmpty() || cleanRequestSpaces.isNotEmpty() ||
+            cleanOfferCash > 0 || cleanRequestCash > 0 || cleanOfferJail > 0 || cleanRequestJail > 0
+        if (!hasAnyAssets) return state
+
+        val offer = MonopolyTradeOffer(
+            id = "tr_${state.revision + 1}",
+            fromPlayerId = fromPlayerId,
+            toPlayerId = toPlayerId,
+            offerSpaces = cleanOfferSpaces,
+            requestSpaces = cleanRequestSpaces,
+            offerCash = cleanOfferCash,
+            requestCash = cleanRequestCash,
+            offerJailCards = cleanOfferJail,
+            requestJailCards = cleanRequestJail,
+            status = "PENDING",
+        )
+        val next = state.copy(pendingTrade = offer, revision = state.revision + 1)
+        return appendLog(
+            next,
+            en = "${from.name} proposed a trade to ${to.name}.",
+            fa = "${from.name} پیشنهاد معامله به ${to.name} ارسال کرد.",
+            actorId = fromPlayerId,
+        )
+    }
+
+    fun respondToTrade(state: MonopolyGameState, responderId: String, accept: Boolean): MonopolyGameState {
+        val trade = state.pendingTrade ?: return state
+        if (trade.status != "PENDING") return state
+        if (responderId != trade.toPlayerId && responderId != trade.fromPlayerId) return state
+
+        val from = state.playerById(trade.fromPlayerId) ?: return state.copy(pendingTrade = null)
+        val to = state.playerById(trade.toPlayerId) ?: return state.copy(pendingTrade = null)
+
+        if (!accept || responderId == trade.fromPlayerId) {
+            val next = state.copy(pendingTrade = null, revision = state.revision + 1)
+            return appendLog(
+                next,
+                en = if (responderId == trade.fromPlayerId) "${from.name} withdrew the trade offer."
+                else "${to.name} declined ${from.name}'s trade offer.",
+                fa = if (responderId == trade.fromPlayerId) "${from.name} پیشنهاد معامله را لغو کرد."
+                else "${to.name} پیشنهاد معامله ${from.name} را رد کرد.",
+                actorId = responderId,
+            )
+        }
+
+        // Re-validate assets atomically
+        val valid = from.cash >= trade.offerCash &&
+            to.cash >= trade.requestCash &&
+            from.getOutOfJailCards >= trade.offerJailCards &&
+            to.getOutOfJailCards >= trade.requestJailCards &&
+            trade.offerSpaces.all { canTradeProperty(state, from.id, it) } &&
+            trade.requestSpaces.all { canTradeProperty(state, to.id, it) }
+        if (!valid) {
+            return state.copy(pendingTrade = null, revision = state.revision + 1)
+        }
+
+        val updatedProps = state.properties.toMutableMap()
+        for (idx in trade.offerSpaces) {
+            val p = updatedProps[idx] ?: continue
+            updatedProps[idx] = p.copy(ownerId = to.id)
+        }
+        for (idx in trade.requestSpaces) {
+            val p = updatedProps[idx] ?: continue
+            updatedProps[idx] = p.copy(ownerId = from.id)
+        }
+
+        var next = updatePlayer(state, from.id) {
+            it.copy(
+                cash = it.cash - trade.offerCash + trade.requestCash,
+                getOutOfJailCards = it.getOutOfJailCards - trade.offerJailCards + trade.requestJailCards,
+                tradesCompleted = it.tradesCompleted + 1,
+            )
+        }
+        next = updatePlayer(next, to.id) {
+            it.copy(
+                cash = it.cash - trade.requestCash + trade.offerCash,
+                getOutOfJailCards = it.getOutOfJailCards - trade.requestJailCards + trade.offerJailCards,
+                tradesCompleted = it.tradesCompleted + 1,
+            )
+        }.copy(
+            properties = updatedProps,
+            pendingTrade = null,
+            revision = state.revision + 1,
+        )
+        val offeredPartsEn = buildList {
+            if (trade.offerSpaces.isNotEmpty()) add(trade.offerSpaces.joinToString(", ") { MonopolyBoardData.space(it).nameEn })
+            if (trade.offerCash > 0) add("$${trade.offerCash}")
+            if (trade.offerJailCards > 0) add("${trade.offerJailCards} Jail Card")
+        }.joinToString(" + ").ifEmpty { "—" }
+        val requestedPartsEn = buildList {
+            if (trade.requestSpaces.isNotEmpty()) add(trade.requestSpaces.joinToString(", ") { MonopolyBoardData.space(it).nameEn })
+            if (trade.requestCash > 0) add("$${trade.requestCash}")
+            if (trade.requestJailCards > 0) add("${trade.requestJailCards} Jail Card")
+        }.joinToString(" + ").ifEmpty { "—" }
+
+        val offeredPartsFa = buildList {
+            if (trade.offerSpaces.isNotEmpty()) add(trade.offerSpaces.joinToString("، ") { MonopolyBoardData.space(it).nameFa })
+            if (trade.offerCash > 0) add("$${trade.offerCash}")
+            if (trade.offerJailCards > 0) add("${trade.offerJailCards} کارت آزادی")
+        }.joinToString(" + ").ifEmpty { "—" }
+        val requestedPartsFa = buildList {
+            if (trade.requestSpaces.isNotEmpty()) add(trade.requestSpaces.joinToString("، ") { MonopolyBoardData.space(it).nameFa })
+            if (trade.requestCash > 0) add("$${trade.requestCash}")
+            if (trade.requestJailCards > 0) add("${trade.requestJailCards} کارت آزادی")
+        }.joinToString(" + ").ifEmpty { "—" }
+
+        val withTx = appendTransaction(
+            state = next,
+            kind = MonopolyTransactionKind.TRADE,
+            actorId = from.id,
+            counterpartyId = to.id,
+            spaceIndices = (trade.offerSpaces + trade.requestSpaces).distinct(),
+            amount = trade.offerCash + trade.requestCash,
+            summaryEn = "${from.name} ⇄ ${to.name} trade closed",
+            summaryFa = "معامله ${from.name} ⇄ ${to.name} انجام شد",
+            detailEn = "$offeredPartsEn ⇄ $requestedPartsEn",
+            detailFa = "$offeredPartsFa ⇄ $requestedPartsFa",
+        )
+        return appendLog(
+            withTx,
+            en = "Deal closed! ${from.name} and ${to.name} exchanged deeds & cash.",
+            fa = "معامله انجام شد! ${from.name} و ${to.name} سند و وجه نقد مبادله کردند.",
+            actorId = responderId,
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // Debt Recovery, Bankruptcy & Turn Progression
+    // -------------------------------------------------------------------------
+
+    fun settlePendingDebt(state: MonopolyGameState, playerId: String): MonopolyGameState {
+        if (state.phaseEnum() != MonopolyPhase.DEBT_RECOVERY) return state
+        val debt = state.pendingDebt ?: return state
+        if (debt.debtorId != playerId) return state
+        val debtor = state.playerById(playerId) ?: return state
+        if (debtor.cash < debt.amount) return state
+
+        var next = updatePlayer(state, playerId) { it.copy(cash = it.cash - debt.amount) }
+        if (debt.creditorId != null) {
+            next = updatePlayer(next, debt.creditorId) {
+                it.copy(cash = it.cash + debt.amount, rentCollected = it.rentCollected + debt.amount)
+            }
+        } else if (next.config.freeParkingJackpotEnabled) {
+            next = next.copy(freeParkingPot = next.freeParkingPot + debt.amount)
+        }
+        next = next.copy(
+            pendingDebt = null,
+            phase = debt.returnPhase,
+            revision = state.revision + 1,
+        )
+        return appendLog(
+            next,
+            en = "${debtor.name} settled debt of $${debt.amount} (${debt.reasonEn}).",
+            fa = "${debtor.name} بدهی ${debt.amount} دلاری (${debt.reasonFa}) را تسویه کرد.",
+            actorId = playerId,
+        )
+    }
+
+    fun declareBankruptcy(state: MonopolyGameState, playerId: String): MonopolyGameState {
+        if (state.phaseEnum() == MonopolyPhase.GAME_OVER) return state
+        val debtor = state.playerById(playerId) ?: return state
+        if (debtor.bankrupt) return state
+        val isActivePlayer = state.activePlayer?.id == playerId
+        val isPendingDebtor = state.pendingDebt?.debtorId == playerId
+        if (!isActivePlayer && !isPendingDebtor) return state
+        // If another player currently owes a debt, don't let someone else interrupt DEBT_RECOVERY.
+        if (state.pendingDebt != null && !isPendingDebtor) return state
+
+        val debt = state.pendingDebt?.takeIf { it.debtorId == playerId }
+        val creditorId = debt?.creditorId
+
+        val updatedProps = state.properties.toMutableMap()
+        var bankHouses = state.bankHousesRemaining
+        var bankHotels = state.bankHotelsRemaining
+        var liquidatedCash = debtor.cash.coerceAtLeast(0)
+        val ownedIndices = mutableListOf<Int>()
+
+        for ((idx, prop) in state.properties) {
+            if (prop.ownerId != playerId) continue
+            ownedIndices.add(idx)
+            val spec = MonopolyBoardData.space(idx)
+            if (prop.buildingLevel > 0) {
+                liquidatedCash += prop.buildingLevel * (spec.houseCost / 2)
+                if (prop.buildingLevel == 5) {
+                    bankHotels = (bankHotels + 1).coerceAtMost(MonopolyBoardData.MAX_BANK_HOTELS)
+                } else {
+                    bankHouses = (bankHouses + prop.buildingLevel).coerceAtMost(MonopolyBoardData.MAX_BANK_HOUSES)
+                }
+            }
+            updatedProps[idx] = if (creditorId != null) {
+                prop.copy(ownerId = creditorId, buildingLevel = 0)
+            } else {
+                prop.copy(ownerId = null, buildingLevel = 0, mortgaged = false)
+            }
+        }
+
+        var next = updatePlayer(state, playerId) {
+            it.copy(cash = 0, bankrupt = true, inJail = false, getOutOfJailCards = 0)
+        }.copy(
+            properties = updatedProps,
+            bankHousesRemaining = bankHouses,
+            bankHotelsRemaining = bankHotels,
+            pendingDebt = state.pendingDebt?.takeIf { it.debtorId != playerId },
+            pendingTrade = state.pendingTrade?.takeIf {
+                it.fromPlayerId != playerId && it.toPlayerId != playerId
+            },
+            extraRollPending = false,
+            consecutiveDoubles = 0,
+            revision = state.revision + 1,
+        )
+
+        if (creditorId != null) {
+            next = updatePlayer(next, creditorId) {
+                it.copy(
+                    cash = it.cash + liquidatedCash,
+                    getOutOfJailCards = it.getOutOfJailCards + debtor.getOutOfJailCards,
+                    rentCollected = it.rentCollected + liquidatedCash,
+                )
+            }
+            val creditorName = next.playerById(creditorId)?.name ?: "Creditor"
+            next = appendLog(
+                next,
+                en = "${debtor.name} declared bankruptcy! All assets transferred to $creditorName.",
+                fa = "${debtor.name} ورشکست شد! تمام دارایی‌ها به $creditorName منتقل شد.",
+                actorId = playerId,
+            )
+        } else {
+            next = appendLog(
+                next,
+                en = "${debtor.name} declared bankruptcy to the Bank!",
+                fa = "${debtor.name} در برابر بانک ورشکست شد!",
+                actorId = playerId,
+            )
+        }
+
+        // Check for last surviving player
+        val survivors = next.activeNonBankruptPlayers
+        if (survivors.size <= 1) {
+            val winner = survivors.firstOrNull()
+            next = next.copy(
+                phase = MonopolyPhase.GAME_OVER.name,
+                winnerId = winner?.id,
+            )
+            return appendLog(
+                next,
+                en = "${winner?.name ?: "Tycoon"} stands alone as the Atlantic City Mogul!",
+                fa = "${winner?.name ?: "برنده"} به‌عنوان سلطان آتلانتیک سیتی پیروز شد!",
+                actorId = winner?.id,
+            )
+        }
+
+        // If bankrupted to Bank and properties existed + auctions enabled -> auction them off
+        if (creditorId == null && ownedIndices.isNotEmpty() && next.config.auctionsEnabled) {
+            val sorted = ownedIndices.sorted()
+            return startAuction(
+                state = next,
+                spaceIndex = sorted.first(),
+                initiatorPlayerId = null,
+                isBankruptcyLiquidation = true,
+                pendingSpaces = sorted.drop(1),
+            )
+        }
+
+        return if (state.activePlayer?.id == playerId) {
+            advanceToNextPlayer(next)
+        } else {
+            next
+        }
+    }
+
+    fun endTurn(state: MonopolyGameState, playerId: String): MonopolyGameState {
+        if (state.phaseEnum() != MonopolyPhase.MANAGE_TURN) return state
+        val active = state.activePlayer ?: return state
+        if (active.id != playerId) return state
+        return advanceToNextPlayer(state)
+    }
+
+    fun concludeMatchByNetWorth(state: MonopolyGameState): MonopolyGameState {
+        if (state.phaseEnum() == MonopolyPhase.GAME_OVER) return state
+        val ranked = rankPlayers(state)
+        val winner = ranked.firstOrNull()
+        val next = state.copy(
+            phase = MonopolyPhase.GAME_OVER.name,
+            winnerId = winner?.id,
+            activeAuction = null,
+            pendingDebt = null,
+            pendingTrade = null,
+            revision = state.revision + 1,
+        )
+        return appendLog(
+            next,
+            en = "Match concluded! ${winner?.name ?: "Champion"} wins by Net Worth ($${calculateNetWorth(next, winner?.id ?: "")}).",
+            fa = "مسابقه پایان یافت! ${winner?.name ?: "قهرمان"} با بیشترین دارایی خالص پیروز شد.",
+            actorId = winner?.id,
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // Internal Helpers
+    // -------------------------------------------------------------------------
+
+    private fun chargePlayer(
+        state: MonopolyGameState,
+        debtorId: String,
+        creditorId: String?,
+        amount: Int,
+        reasonEn: String,
+        reasonFa: String,
+        returnPhase: MonopolyPhase,
+        addToFreeParking: Boolean,
+    ): MonopolyGameState {
+        if (amount <= 0) return state.copy(phase = returnPhase.name)
+        val debtor = state.playerById(debtorId) ?: return state
+        if (debtor.cash >= amount) {
+            var next = updatePlayer(state, debtorId) { it.copy(cash = it.cash - amount) }
+            if (creditorId != null) {
+                next = updatePlayer(next, creditorId) {
+                    it.copy(cash = it.cash + amount, rentCollected = it.rentCollected + amount)
+                }
+            } else if (addToFreeParking && next.config.freeParkingJackpotEnabled) {
+                next = next.copy(freeParkingPot = next.freeParkingPot + amount)
+            }
+            next = next.copy(phase = returnPhase.name)
+            return appendLog(
+                next,
+                en = "${debtor.name} paid $$amount ($reasonEn).",
+                fa = "${debtor.name} مبلغ $amount دلار پرداخت کرد ($reasonFa).",
+                actorId = debtorId,
+            )
+        }
+
+        return enterDebtRecovery(
+            state = state,
+            debtorId = debtorId,
+            creditorId = creditorId,
+            amount = amount,
+            reasonEn = reasonEn,
+            reasonFa = reasonFa,
+            returnPhase = returnPhase,
+        )
+    }
+
+    private fun enterDebtRecovery(
+        state: MonopolyGameState,
+        debtorId: String,
+        creditorId: String?,
+        amount: Int,
+        reasonEn: String,
+        reasonFa: String,
+        returnPhase: MonopolyPhase,
+    ): MonopolyGameState {
+        val debtor = state.playerById(debtorId)
+        val next = state.copy(
+            phase = MonopolyPhase.DEBT_RECOVERY.name,
+            pendingDebt = MonopolyDebtState(
+                debtorId = debtorId,
+                creditorId = creditorId,
+                amount = amount,
+                reasonEn = reasonEn,
+                reasonFa = reasonFa,
+                returnPhase = returnPhase.name,
+            ),
+        )
+        return appendLog(
+            next,
+            en = "${debtor?.name ?: "Player"} owes $$amount ($reasonEn) — raise funds or declare bankruptcy!",
+            fa = "${debtor?.name ?: "بازیکن"} مبلغ $amount دلار بدهکار شد ($reasonFa) — نقدینگی تأمین کنید یا اعلام ورشکستگی کنید!",
+            actorId = debtorId,
+        )
+    }
+
+    private fun sendToJail(state: MonopolyGameState, playerId: String): MonopolyGameState {
+        val player = state.playerById(playerId) ?: return state
+        return updatePlayer(state, playerId) {
+            it.copy(position = MonopolyBoardData.JAIL_SPACE, inJail = true, jailTurns = 0)
+        }.copy(
+            consecutiveDoubles = 0,
+            extraRollPending = false,
+            movementFromSpace = player.position,
+            movementToSpace = MonopolyBoardData.JAIL_SPACE,
+            movementPlayerId = playerId,
+            movementSeq = state.movementSeq + 1,
+            phase = MonopolyPhase.MANAGE_TURN.name,
+        )
+    }
+
+    private fun nextPhaseAfterAction(state: MonopolyGameState): MonopolyPhase =
+        if (state.extraRollPending && state.activePlayer?.inJail != true) {
+            MonopolyPhase.ROLL_DICE
+        } else {
+            MonopolyPhase.MANAGE_TURN
+        }
+
+    private fun advanceToNextPlayer(state: MonopolyGameState): MonopolyGameState {
+        val count = state.players.size
+        if (count == 0) return state
+        val survivors = state.activeNonBankruptPlayers
+        if (survivors.size <= 1) {
+            return state.copy(
+                phase = MonopolyPhase.GAME_OVER.name,
+                winnerId = survivors.firstOrNull()?.id,
+                revision = state.revision + 1,
+            )
+        }
+        var nextIdx = (state.activePlayerIndex + 1) % count
+        var wrappedRound = nextIdx <= state.activePlayerIndex
+        var guard = 0
+        while (state.players[nextIdx].bankrupt && guard < count) {
+            val prev = nextIdx
+            nextIdx = (nextIdx + 1) % count
+            if (nextIdx <= prev) wrappedRound = true
+            guard++
+        }
+        val nextRound = if (wrappedRound) state.roundNumber + 1 else state.roundNumber
+        return state.copy(
+            activePlayerIndex = nextIdx,
+            roundNumber = nextRound,
+            phase = MonopolyPhase.ROLL_DICE.name,
+            consecutiveDoubles = 0,
+            extraRollPending = false,
+            lastDrawnCard = null,
+            revision = state.revision + 1,
+        )
+    }
+
+    private fun orderedBiddersStartingAfter(state: MonopolyGameState, initiatorPlayerId: String?): List<String> {
+        val active = state.players.filter { !it.bankrupt }
+        if (active.isEmpty()) return emptyList()
+        val initIdx = active.indexOfFirst { it.id == initiatorPlayerId }
+        if (initIdx < 0) return active.map { it.id }
+        val rotated = active.drop(initIdx + 1) + active.take(initIdx + 1)
+        return rotated.map { it.id }
+    }
+
+    private fun nextBidderAfter(bidders: List<String>, currentId: String): String? {
+        if (bidders.isEmpty()) return null
+        val idx = bidders.indexOf(currentId)
+        if (idx < 0) return bidders.first()
+        return bidders[(idx + 1) % bidders.size]
+    }
+
+    private fun updatePlayer(
+        state: MonopolyGameState,
+        playerId: String,
+        transform: (MonopolyPlayerState) -> MonopolyPlayerState,
+    ): MonopolyGameState = state.copy(
+        players = state.players.map { if (it.id == playerId) transform(it) else it },
+    )
+
+    private fun bumpRevision(state: MonopolyGameState): MonopolyGameState =
+        state.copy(revision = state.revision + 1)
+
+    private fun appendTransaction(
+        state: MonopolyGameState,
+        kind: MonopolyTransactionKind,
+        actorId: String,
+        counterpartyId: String? = null,
+        spaceIndices: List<Int> = emptyList(),
+        amount: Int = 0,
+        summaryEn: String,
+        summaryFa: String,
+        detailEn: String = "",
+        detailFa: String = "",
+    ): MonopolyGameState {
+        val seq = (state.transactions.lastOrNull()?.seq ?: 0) + 1
+        val record = MonopolyTransactionRecord(
+            seq = seq,
+            round = state.roundNumber,
+            kind = kind.name,
+            actorId = actorId,
+            counterpartyId = counterpartyId,
+            spaceIndices = spaceIndices,
+            amount = amount,
+            summaryEn = summaryEn,
+            summaryFa = summaryFa,
+            detailEn = detailEn,
+            detailFa = detailFa,
+        )
+        return state.copy(transactions = (state.transactions + record).takeLast(MAX_TRANSACTIONS))
+    }
+
+    private fun appendLog(
+        state: MonopolyGameState,
+        en: String,
+        fa: String,
+        actorId: String? = null,
+    ): MonopolyGameState {
+        val seq = (state.logs.lastOrNull()?.seq ?: 0) + 1
+        val entry = MonopolyLogEntry(
+            seq = seq,
+            round = state.roundNumber,
+            textEn = en,
+            textFa = fa,
+            actorId = actorId,
+        )
+        return state.copy(logs = (state.logs + entry).takeLast(MAX_LOGS))
+    }
+}

@@ -889,7 +889,7 @@ private fun TableauActionsTabBody(
             }
         }
 
-        items(actionCardIds) { cid ->
+        items(items = actionCardIds, key = { "action_$it" }) { cid ->
             val ready = isMyTurn && state.phase == MarsPhase.MARS_ACTION &&
                 MarsRulesEngine.canActivateCardAction(state, player, cid)
             val used = cid in player.usedActionCardIds

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -57,6 +58,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -726,7 +728,8 @@ private fun DockTabChip(
         color = if (selected) accentColor.copy(alpha = 0.28f) else Color.Transparent,
         border = if (selected) BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.85f)) else null,
         modifier = modifier
-            .height(40.dp)
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 48.dp)
             .testTag(tabTestTag),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -1030,7 +1033,8 @@ private fun LazyListScope.chinatownDockPlayItems(
                                     shape = RoundedCornerShape(9.dp),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(34.dp),
+                                        .minimumInteractiveComponentSize()
+                                        .heightIn(min = 48.dp),
                                 ) {
                                     Icon(Icons.Default.Handshake, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -1049,7 +1053,9 @@ private fun LazyListScope.chinatownDockPlayItems(
                                     border = BorderStroke(1.dp, BurnishedGold),
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                     shape = RoundedCornerShape(9.dp),
-                                    modifier = Modifier.height(34.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                                 ) {
                                     Icon(
                                         Icons.Default.SwapHoriz,
@@ -1108,22 +1114,25 @@ private fun LazyListScope.chinatownDockPlayItems(
                                         )
                                     }
                                 }
-                                Surface(
+                                IconButton(
                                     onClick = {
                                         haptics.cardTap()
                                         onSelectShopToBuild(null)
                                     },
-                                    shape = CircleShape,
-                                    color = MahoganyInk.copy(alpha = 0.65f),
-                                    modifier = Modifier.size(26.dp),
                                 ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = strings.cancelLabel,
-                                            tint = IvoryCardSurface,
-                                            modifier = Modifier.size(14.dp),
-                                        )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MahoganyInk.copy(alpha = 0.65f),
+                                        modifier = Modifier.size(26.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = strings.cancelLabel,
+                                                tint = IvoryCardSurface,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1149,7 +1158,8 @@ private fun LazyListScope.chinatownDockPlayItems(
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(34.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .heightIn(min = 48.dp)
                                     .testTag("chinatown_undo_build_btn"),
                             ) {
                                 Icon(
@@ -1182,7 +1192,8 @@ private fun LazyListScope.chinatownDockPlayItems(
                                     shape = RoundedCornerShape(9.dp),
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                     modifier = Modifier
-                                        .height(34.dp)
+                                        .minimumInteractiveComponentSize()
+                                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                         .testTag("chinatown_reset_builds_btn"),
                                 ) {
                                     Icon(
@@ -1974,7 +1985,9 @@ private fun DockTradeSideButton(
         shape = RoundedCornerShape(9.dp),
         color = if (selected) accent else MahoganyInk,
         border = BorderStroke(1.dp, if (selected) BurnishedGoldBright else accent.copy(alpha = 0.55f)),
-        modifier = modifier.height(34.dp),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 48.dp),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 7.dp),

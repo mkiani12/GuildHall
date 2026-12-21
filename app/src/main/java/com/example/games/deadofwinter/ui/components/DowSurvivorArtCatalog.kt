@@ -1,5 +1,7 @@
 package com.example.games.deadofwinter.ui.components
 
+import com.example.core.theme.DeadOfWinterArtPalette
+
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.example.core.theme.DeadOfWinterPalette
@@ -125,94 +127,94 @@ data class DowSurvivorArtTraits(
 object DowSurvivorArtCatalog {
 
     private val skinTones = listOf(
-        Color(0xFFF4D3B8),
-        Color(0xFFEDC3A3),
-        Color(0xFFDDA982),
-        Color(0xFFC99066),
-        Color(0xFFAC7550),
-        Color(0xFF8C5B3A),
-        Color(0xFF6B432B),
-        Color(0xFF4E2F1F),
+        DeadOfWinterArtPalette.C_FFF4D3B8,
+        DeadOfWinterArtPalette.C_FFEDC3A3,
+        DeadOfWinterArtPalette.C_FFDDA982,
+        DeadOfWinterArtPalette.C_FFC99066,
+        DeadOfWinterArtPalette.C_FFAC7550,
+        DeadOfWinterArtPalette.C_FF8C5B3A,
+        DeadOfWinterArtPalette.C_FF6B432B,
+        DeadOfWinterArtPalette.C_FF4E2F1F,
     )
 
     private val hairColors = listOf(
-        Color(0xFF1F1815), // espresso
-        Color(0xFF3B2418), // dark brown
-        Color(0xFF5A3420), // chestnut
-        Color(0xFF7C4526), // auburn
-        Color(0xFFA55F2B), // copper
-        Color(0xFFC99A55), // honey
-        Color(0xFFE0C58A), // blonde
-        Color(0xFF8A9298), // salt and pepper
-        Color(0xFFC4C9CE), // silver
-        Color(0xFF262B36), // blue black
-        Color(0xFFECE8DF), // snow white
+        DeadOfWinterArtPalette.C_FF1F1815, // espresso
+        DeadOfWinterArtPalette.C_FF3B2418, // dark brown
+        DeadOfWinterArtPalette.C_FF5A3420, // chestnut
+        DeadOfWinterArtPalette.C_FF7C4526, // auburn
+        DeadOfWinterArtPalette.C_FFA55F2B, // copper
+        DeadOfWinterArtPalette.C_FFC99A55, // honey
+        DeadOfWinterArtPalette.C_FFE0C58A, // blonde
+        DeadOfWinterArtPalette.C_FF8A9298, // salt and pepper
+        DeadOfWinterArtPalette.C_FFC4C9CE, // silver
+        DeadOfWinterArtPalette.C_FF262B36, // blue black
+        DeadOfWinterArtPalette.C_FFECE8DF, // snow white
     )
 
     private val coatColors = listOf(
-        Color(0xFF2F5D5B), // deep teal
-        Color(0xFF8E3D32), // rust
-        Color(0xFFB47C2C), // ochre
-        Color(0xFF3D5F39), // forest
-        Color(0xFF2E4A73), // navy
-        Color(0xFF5B3A69), // plum
-        Color(0xFF383D44), // charcoal
-        Color(0xFF5B6B3E), // olive
-        Color(0xFF9A7B5A), // camel
-        Color(0xFF7A2E3E), // burgundy
-        Color(0xFF4E6B7E), // slate blue
-        Color(0xFF6B4630), // brown
-        Color(0xFF8FA1A6), // frost grey
-        Color(0xFF4A3F5E), // dusk violet
-        Color(0xFFB55A3C), // terracotta
-        Color(0xFF2E6B58), // pine
+        DeadOfWinterArtPalette.C_FF2F5D5B, // deep teal
+        DeadOfWinterArtPalette.C_FF8E3D32, // rust
+        DeadOfWinterArtPalette.C_FFB47C2C, // ochre
+        DeadOfWinterArtPalette.C_FF3D5F39, // forest
+        DeadOfWinterArtPalette.C_FF2E4A73, // navy
+        DeadOfWinterArtPalette.C_FF5B3A69, // plum
+        DeadOfWinterArtPalette.C_FF383D44, // charcoal
+        DeadOfWinterArtPalette.C_FF5B6B3E, // olive
+        DeadOfWinterArtPalette.C_FF9A7B5A, // camel
+        DeadOfWinterArtPalette.C_FF7A2E3E, // burgundy
+        DeadOfWinterArtPalette.C_FF4E6B7E, // slate blue
+        DeadOfWinterArtPalette.C_FF6B4630, // brown
+        DeadOfWinterArtPalette.C_FF8FA1A6, // frost grey
+        DeadOfWinterArtPalette.C_FF4A3F5E, // dusk violet
+        DeadOfWinterArtPalette.C_FFB55A3C, // terracotta
+        DeadOfWinterArtPalette.C_FF2E6B58, // pine
     )
 
     private val scarfColors = listOf(
-        Color(0xFFD1A23B), // mustard
-        Color(0xFFB5483F), // crimson
-        Color(0xFF3F7E8C), // teal
-        Color(0xFF8E5BA6), // violet
-        Color(0xFFE6DCC8), // cream
-        Color(0xFF5A8F56), // green
-        Color(0xFFD97B45), // orange
-        Color(0xFF4A6FB5), // cobalt
-        Color(0xFFB76A7C), // rose
-        Color(0xFF2F6E62), // emerald
-        Color(0xFF8C6A4A), // tan
-        Color(0xFFA5B8C8), // ice
-        Color(0xFF6B4A8C), // purple
-        Color(0xFFC94F6D), // raspberry
-        Color(0xFFE3B07A), // peach
-        Color(0xFF7E9B4E), // moss
+        DeadOfWinterArtPalette.C_FFD1A23B, // mustard
+        DeadOfWinterArtPalette.C_FFB5483F, // crimson
+        DeadOfWinterArtPalette.C_FF3F7E8C, // teal
+        DeadOfWinterArtPalette.C_FF8E5BA6, // violet
+        DeadOfWinterArtPalette.C_FFE6DCC8, // cream
+        DeadOfWinterArtPalette.C_FF5A8F56, // green
+        DeadOfWinterArtPalette.C_FFD97B45, // orange
+        DeadOfWinterArtPalette.C_FF4A6FB5, // cobalt
+        DeadOfWinterArtPalette.C_FFB76A7C, // rose
+        DeadOfWinterArtPalette.C_FF2F6E62, // emerald
+        DeadOfWinterArtPalette.C_FF8C6A4A, // tan
+        DeadOfWinterArtPalette.C_FFA5B8C8, // ice
+        DeadOfWinterArtPalette.C_FF6B4A8C, // purple
+        DeadOfWinterArtPalette.C_FFC94F6D, // raspberry
+        DeadOfWinterArtPalette.C_FFE3B07A, // peach
+        DeadOfWinterArtPalette.C_FF7E9B4E, // moss
     )
 
     private val accentColors = listOf(
-        Color(0xFFC64038), // red
-        Color(0xFFE0A23A), // amber
-        Color(0xFF2E8B6E), // jade
-        Color(0xFF3B8FB0), // cyan
-        Color(0xFF7B5AA6), // violet
-        Color(0xFFC95B7A), // rose
-        Color(0xFFEDE3D0), // cream
-        Color(0xFF3E6E48), // forest
-        Color(0xFFB85C32), // rust
-        Color(0xFF4E6278), // slate
+        DeadOfWinterArtPalette.C_FFC64038, // red
+        DeadOfWinterArtPalette.C_FFE0A23A, // amber
+        DeadOfWinterArtPalette.C_FF2E8B6E, // jade
+        DeadOfWinterArtPalette.C_FF3B8FB0, // cyan
+        DeadOfWinterArtPalette.C_FF7B5AA6, // violet
+        DeadOfWinterArtPalette.C_FFC95B7A, // rose
+        DeadOfWinterArtPalette.C_FFEDE3D0, // cream
+        DeadOfWinterArtPalette.C_FF3E6E48, // forest
+        DeadOfWinterArtPalette.C_FFB85C32, // rust
+        DeadOfWinterArtPalette.C_FF4E6278, // slate
     )
 
     private data class BackdropSpec(val top: Color, val bottom: Color, val accent: Color)
 
     private val backdropSpecs = mapOf(
-        DowBackdropCue.SNOW_SUN to BackdropSpec(Color(0xFF35506A), Color(0xFFA9C3CC), Color(0xFFF4D79B)),
-        DowBackdropCue.MOON_NIGHT to BackdropSpec(Color(0xFF141C33), Color(0xFF3A4B6E), Color(0xFFE8EEFA)),
-        DowBackdropCue.PINE_RIDGE to BackdropSpec(Color(0xFF2C4A42), Color(0xFF85A69A), Color(0xFF2F6B57)),
-        DowBackdropCue.CITY_SKYLINE to BackdropSpec(Color(0xFF343A52), Color(0xFF8B8FA6), Color(0xFFF2C879)),
-        DowBackdropCue.AURORA to BackdropSpec(Color(0xFF162A3F), Color(0xFF3A6D77), Color(0xFF7CE0B4)),
-        DowBackdropCue.LAMP_GLOW to BackdropSpec(Color(0xFF2A3344), Color(0xFF6B7488), Color(0xFFF5C96B)),
-        DowBackdropCue.ROOFTOPS to BackdropSpec(Color(0xFF3D4A5C), Color(0xFFA6B7C5), Color(0xFFE9DCC7)),
-        DowBackdropCue.BLIZZARD to BackdropSpec(Color(0xFF566777), Color(0xFFC6D6DF), Color(0xFFF4F8FB)),
-        DowBackdropCue.STAGE_LIGHTS to BackdropSpec(Color(0xFF3A2447), Color(0xFF7A4B7D), Color(0xFFFFD479)),
-        DowBackdropCue.LAB_GLOW to BackdropSpec(Color(0xFF1F3B40), Color(0xFF4C8A8A), Color(0xFF9FF0E0)),
+        DowBackdropCue.SNOW_SUN to BackdropSpec(DeadOfWinterArtPalette.C_FF35506A, DeadOfWinterArtPalette.C_FFA9C3CC, DeadOfWinterArtPalette.C_FFF4D79B),
+        DowBackdropCue.MOON_NIGHT to BackdropSpec(DeadOfWinterArtPalette.C_FF141C33, DeadOfWinterArtPalette.C_FF3A4B6E, DeadOfWinterArtPalette.C_FFE8EEFA),
+        DowBackdropCue.PINE_RIDGE to BackdropSpec(DeadOfWinterArtPalette.C_FF2C4A42, DeadOfWinterArtPalette.C_FF85A69A, DeadOfWinterArtPalette.C_FF2F6B57),
+        DowBackdropCue.CITY_SKYLINE to BackdropSpec(DeadOfWinterArtPalette.C_FF343A52, DeadOfWinterArtPalette.C_FF8B8FA6, DeadOfWinterArtPalette.C_FFF2C879),
+        DowBackdropCue.AURORA to BackdropSpec(DeadOfWinterArtPalette.C_FF162A3F, DeadOfWinterArtPalette.C_FF3A6D77, DeadOfWinterArtPalette.C_FF7CE0B4),
+        DowBackdropCue.LAMP_GLOW to BackdropSpec(DeadOfWinterArtPalette.C_FF2A3344, DeadOfWinterArtPalette.C_FF6B7488, DeadOfWinterArtPalette.C_FFF5C96B),
+        DowBackdropCue.ROOFTOPS to BackdropSpec(DeadOfWinterArtPalette.C_FF3D4A5C, DeadOfWinterArtPalette.C_FFA6B7C5, DeadOfWinterArtPalette.C_FFE9DCC7),
+        DowBackdropCue.BLIZZARD to BackdropSpec(DeadOfWinterArtPalette.C_FF566777, DeadOfWinterArtPalette.C_FFC6D6DF, DeadOfWinterArtPalette.C_FFF4F8FB),
+        DowBackdropCue.STAGE_LIGHTS to BackdropSpec(DeadOfWinterArtPalette.C_FF3A2447, DeadOfWinterArtPalette.C_FF7A4B7D, DeadOfWinterArtPalette.C_FFFFD479),
+        DowBackdropCue.LAB_GLOW to BackdropSpec(DeadOfWinterArtPalette.C_FF1F3B40, DeadOfWinterArtPalette.C_FF4C8A8A, DeadOfWinterArtPalette.C_FF9FF0E0),
     )
 
     private val headwearRotation = listOf(
@@ -762,7 +764,7 @@ object DowSurvivorArtCatalog {
         val h = hash.ushr(4)
 
         val skin = skinTones[Math.floorMod(n * 3, skinTones.size)]
-        val skinShade = skin.mix(Color(0xFF4E2F1F), 0.34f)
+        val skinShade = skin.mix(DeadOfWinterArtPalette.C_FF4E2F1F, 0.34f)
         val skinLight = skin.mix(Color.White, 0.24f)
 
         val faceShape = override?.faceShape
@@ -810,7 +812,7 @@ object DowSurvivorArtCatalog {
             ?: expressions[Math.floorMod(n * 3 + (h ushr 17), expressions.size)]
 
         val coat = coatColors[Math.floorMod(override?.coatColor ?: (n * 7 + (h ushr 19)), coatColors.size)]
-        val coatShade = coat.mix(Color(0xFF12161C), 0.36f)
+        val coatShade = coat.mix(DeadOfWinterArtPalette.C_FF12161C, 0.36f)
         val coatLight = coat.mix(Color.White, 0.22f)
         val coatStyle = override?.coatStyle
             ?: coatStyles[Math.floorMod(n * 5 + (h ushr 21), coatStyles.size)]
@@ -825,7 +827,7 @@ object DowSurvivorArtCatalog {
             scarf = scarfColors[Math.floorMod(scarfIndex, scarfColors.size)]
             guard++
         }
-        val scarfShade = scarf.mix(Color(0xFF12161C), 0.34f)
+        val scarfShade = scarf.mix(DeadOfWinterArtPalette.C_FF12161C, 0.34f)
         val scarfStyle = scarfStyles[Math.floorMod(n * 3 + salt + (h ushr 27), scarfStyles.size)]
 
         val backdrop = override?.backdrop ?: run {
@@ -891,21 +893,21 @@ object DowSurvivorArtCatalog {
     ): Pair<Color, Color> {
         explicitColor?.let { return it to it.mix(Color.White, 0.55f) }
         return when (headwear) {
-            DowHeadwear.HARD_HAT -> Color(0xFFE0B040) to Color(0xFFB07E22)
-            DowHeadwear.POLICE_CAP -> Color(0xFF263A5C) to Color(0xFF16233A)
-            DowHeadwear.NURSE_CAP -> Color(0xFFF2EDE2) to Color(0xFFC92A2A)
-            DowHeadwear.SANTA_HAT -> Color(0xFFB52222) to Color(0xFFF2EDE2)
-            DowHeadwear.PARTY_HAT -> Color(0xFF7B5AA6) to Color(0xFFE0A23A)
-            DowHeadwear.CHEF_HAT -> Color(0xFFF2EDE2) to Color(0xFFD7CEBC)
-            DowHeadwear.DOG_EARS -> Color(0xFF6B432B) to Color(0xFF8C5B3A)
-            DowHeadwear.WIDE_BRIM -> Color(0xFF6B4A2E) to Color(0xFFC99A55)
-            DowHeadwear.USHANKA -> Color(0xFF4A3B32) to Color(0xFFD9CDB8)
-            DowHeadwear.HELMET -> Color(0xFF8C3B32) to Color(0xFFE3B24C)
-            DowHeadwear.BANDANA -> accent to accent.mix(Color(0xFF12161C), 0.4f)
-            DowHeadwear.BERET -> accent to accent.mix(Color(0xFF12161C), 0.4f)
-            DowHeadwear.HEADBAND -> accent to accent.mix(Color(0xFF12161C), 0.4f)
+            DowHeadwear.HARD_HAT -> DeadOfWinterArtPalette.C_FFE0B040 to DeadOfWinterArtPalette.C_FFB07E22
+            DowHeadwear.POLICE_CAP -> DeadOfWinterArtPalette.C_FF263A5C to DeadOfWinterArtPalette.C_FF16233A
+            DowHeadwear.NURSE_CAP -> DeadOfWinterArtPalette.C_FFF2EDE2 to DeadOfWinterArtPalette.C_FFC92A2A
+            DowHeadwear.SANTA_HAT -> DeadOfWinterArtPalette.C_FFB52222 to DeadOfWinterArtPalette.C_FFF2EDE2
+            DowHeadwear.PARTY_HAT -> DeadOfWinterArtPalette.C_FF7B5AA6 to DeadOfWinterArtPalette.C_FFE0A23A
+            DowHeadwear.CHEF_HAT -> DeadOfWinterArtPalette.C_FFF2EDE2 to DeadOfWinterArtPalette.C_FFD7CEBC
+            DowHeadwear.DOG_EARS -> DeadOfWinterArtPalette.C_FF6B432B to DeadOfWinterArtPalette.C_FF8C5B3A
+            DowHeadwear.WIDE_BRIM -> DeadOfWinterArtPalette.C_FF6B4A2E to DeadOfWinterArtPalette.C_FFC99A55
+            DowHeadwear.USHANKA -> DeadOfWinterArtPalette.C_FF4A3B32 to DeadOfWinterArtPalette.C_FFD9CDB8
+            DowHeadwear.HELMET -> DeadOfWinterArtPalette.C_FF8C3B32 to DeadOfWinterArtPalette.C_FFE3B24C
+            DowHeadwear.BANDANA -> accent to accent.mix(DeadOfWinterArtPalette.C_FF12161C, 0.4f)
+            DowHeadwear.BERET -> accent to accent.mix(DeadOfWinterArtPalette.C_FF12161C, 0.4f)
+            DowHeadwear.HEADBAND -> accent to accent.mix(DeadOfWinterArtPalette.C_FF12161C, 0.4f)
             DowHeadwear.BEANIE -> accent to accent.mix(Color.White, 0.5f)
-            DowHeadwear.CAP -> accent to accent.mix(Color(0xFF12161C), 0.35f)
+            DowHeadwear.CAP -> accent to accent.mix(DeadOfWinterArtPalette.C_FF12161C, 0.35f)
             DowHeadwear.HOOD -> coat to coatLight
             DowHeadwear.NONE -> Color.Transparent to Color.Transparent
         }

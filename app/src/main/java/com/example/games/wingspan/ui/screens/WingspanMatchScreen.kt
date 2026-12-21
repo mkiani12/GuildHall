@@ -1,5 +1,7 @@
 package com.example.games.wingspan.ui.screens
 
+import com.example.core.theme.WingspanArtPalette
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -631,7 +633,7 @@ fun WingspanMatchScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x55101B17)),
+                    .background(WingspanArtPalette.C_55101B17),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(
@@ -656,7 +658,7 @@ fun WingspanMatchScreen(
                     )
                     Text(
                         text = strings.roundsLeftText(bannerRound),
-                        color = Color(0xFFFFF8E8),
+                        color = WingspanArtPalette.C_FFFFF8E8,
                         fontFamily = WingspanTokens.displayFont(),
                         fontWeight = FontWeight.Bold,
                         fontSize = 27.sp,
@@ -673,7 +675,7 @@ fun WingspanMatchScreen(
                                 "Round ${bannerRound - 1} goal — ${strings.roundGoal(bannerResult.goal.type)}",
                                 "هدف دور ${bannerRound - 1} — ${strings.roundGoal(bannerResult.goal.type)}",
                             ),
-                            color = Color(0xFFE6D9C0),
+                            color = WingspanArtPalette.C_FFE6D9C0,
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(top = 5.dp),
@@ -683,12 +685,12 @@ fun WingspanMatchScreen(
                                 val pname = state.playerById(pid)?.name ?: pid
                                 Text(
                                     text = "$pname +${strings.digits(pts)} VP",
-                                    color = if (pts > 0) WingspanTokens.GoldBright else Color(0xFFD9CEB9),
+                                    color = if (pts > 0) WingspanTokens.GoldBright else WingspanArtPalette.C_FFD9CEB9,
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(999.dp))
-                                        .background(Color(0x33FFFFFF))
+                                        .background(WingspanArtPalette.C_33FFFFFF)
                                         .padding(horizontal = 7.dp, vertical = 3.dp),
                                 )
                             }
@@ -991,7 +993,7 @@ private fun FeedbackBar(
     isError: Boolean,
     onDismiss: () -> Unit,
 ) {
-    val accent = if (isError) Color(0xFFB04A3E) else WingspanTokens.Forest
+    val accent = if (isError) WingspanArtPalette.C_FFB04A3E else WingspanTokens.Forest
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1032,11 +1034,11 @@ private fun MatchActionButton(
             .clip(shape)
             .background(
                 if (enabled) Brush.verticalGradient(listOf(light, base, base.copy(alpha = 0.95f)))
-                else Brush.verticalGradient(listOf(Color(0xFF8C8578), Color(0xFF6E685E)))
+                else Brush.verticalGradient(listOf(WingspanArtPalette.C_FF8C8578, WingspanArtPalette.C_FF6E685E))
             )
             .border(
                 1.dp,
-                if (enabled) Color(0xFFFFF2D2).copy(alpha = 0.7f) else Color(0x33FFFFFF),
+                if (enabled) WingspanArtPalette.C_FFFFF2D2.copy(alpha = 0.7f) else WingspanArtPalette.C_33FFFFFF,
                 shape,
             )
             .clickable(enabled = enabled, onClick = onClick)
@@ -1047,7 +1049,7 @@ private fun MatchActionButton(
         WingspanHabitatBadge(habitat = habitat, size = 24.dp)
         Text(
             text = title,
-            color = Color(0xFFFFF9EC),
+            color = WingspanArtPalette.C_FFFFF9EC,
             fontSize = 10.5.sp,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 1,
@@ -1056,7 +1058,7 @@ private fun MatchActionButton(
         )
         Text(
             text = detail,
-            color = Color(0xFFFFF4DF).copy(alpha = 0.85f),
+            color = WingspanArtPalette.C_FFFFF4DF.copy(alpha = 0.85f),
             fontSize = 8.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,

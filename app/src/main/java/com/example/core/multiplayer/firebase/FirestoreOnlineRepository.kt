@@ -33,14 +33,26 @@ import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+
+data class PrivateSeatSnapshot(
+    val roomId: String,
+    val seatUid: String,
+    val gameId: String,
+    val revision: Int,
+    val payload: Map<String, Any?>,
+    val updatedAt: Timestamp? = null,
+)
 
 data class OnlinePrepSeatRequest(
     val seatUid: String,
@@ -68,6 +80,8 @@ data class OnlineRoomSummary(
     val gameState: GameState? = null,
     val rawBoardState: Map<String, Any?> = emptyMap(),
     val prepRequests: Map<String, OnlinePrepSeatRequest> = emptyMap(),
+    val winnerUids: List<String> = emptyList(),
+    val finishedPlayerCount: Int? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
@@ -198,12 +212,16 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             ?: throw IllegalStateException("Please sign in with Google to use Live Online multiplayer.")
     }
 
-    fun generateRoomCode(): String {
-        val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-        return (1..6).map { alphabet.random() }.joinToString("")
-    }
+    fun generateRoomCode(): String = generateSecureRoomCode()
 
     companion object {
+        private val ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        private val roomCodeRandom = java.security.SecureRandom()
+
+        fun generateSecureRoomCode(): String = buildString(6) {
+            repeat(6) { append(ROOM_CODE_ALPHABET[roomCodeRandom.nextInt(ROOM_CODE_ALPHABET.length)]) }
+        }
+
         fun deduplicateLobbyRoster(roster: List<LobbySeat>): List<LobbySeat> =
             PlayerNameUtils.deduplicateNames(
                 items = roster,
@@ -211,6 +229,105 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 fallbackPrefix = "Player",
                 updater = { seat, finalName -> seat.copy(name = finalName) },
             )
+
+        /**
+         * Encodes a Chinatown [GameState] into a Firestore map.
+         * When [redactSecrets] is true, undealt decks (`lotDeck`, `discardLotDeck`, `shopBag`)
+         * and non-viewer players' private hands/dealt lots/bot internals are stripped so public
+         * room documents and guest `privateSeats` snapshots never leak opponents' hidden state.
+         */
+        fun encodeChinatownStateMap(
+            state: GameState,
+            viewerUid: String? = null,
+            redactSecrets: Boolean = false,
+        ): Map<String, Any> {
+            val isGameOver = state.phaseEnum() == GamePhase.GAME_OVER
+            val playersList = state.players.map { p ->
+                val canSeePrivate = !redactSecrets || isGameOver || (viewerUid != null && p.id == viewerUid)
+                buildMap<String, Any> {
+                    put("id", p.id)
+                    put("name", p.name)
+                    put("colorIndex", p.colorIndex)
+                    put("avatarId", p.avatarId)
+                    put("isBot", p.isBot)
+                    p.botDifficulty?.let { put("botDifficulty", it) }
+                    if (!redactSecrets) {
+                        p.botPersona?.let { put("botPersona", it) }
+                        if (p.diplomacyTrust.isNotEmpty()) put("diplomacyTrust", p.diplomacyTrust)
+                    }
+                    put("replacedByBotFromHuman", p.replacedByBotFromHuman)
+                    p.disconnectedAtEpochMs?.let { put("disconnectedAtEpochMs", it) }
+                    put("cash", p.cash)
+                    put("dealtLotIds", if (canSeePrivate) p.dealtLotIds else emptyList<Int>())
+                    put("pendingKeptLotIds", if (canSeePrivate) p.pendingKeptLotIds else emptyList<Int>())
+                    put("lotSelectionDone", p.lotSelectionDone)
+                    put("shopsDrawnThisYear", p.shopsDrawnThisYear)
+                    put("shopHand", if (canSeePrivate) p.shopHand else emptyList<String>())
+                    put("doneTrading", p.doneTrading)
+                    put("doneBuilding", p.doneBuilding)
+                    put("lastRoundIncome", p.lastRoundIncome)
+                    put("dealsClosed", p.dealsClosed)
+                    put("cashSpentInTrades", p.cashSpentInTrades)
+                }
+            }
+            val lotsMap = state.boardLots.entries
+                .filter { it.value.ownerId != null || it.value.businessType != null }
+                .associate { (k, v) ->
+                    k to mapOf(
+                        "ownerId" to v.ownerId,
+                        "businessType" to v.businessType,
+                    ).filterValues { it != null }.mapValues { it.value!! }
+                }
+            val offersSource = if (redactSecrets) state.tradeOffers.takeLast(30) else state.tradeOffers
+            val offersList = offersSource.map { offer ->
+                mapOf(
+                    "offerId" to offer.offerId,
+                    "fromPlayerId" to offer.fromPlayerId,
+                    "toPlayerId" to offer.toPlayerId,
+                    "offeredCash" to offer.offeredCash,
+                    "offeredLots" to offer.offeredLots,
+                    "offeredShops" to offer.offeredShops,
+                    "requestedCash" to offer.requestedCash,
+                    "requestedLots" to offer.requestedLots,
+                    "requestedShops" to offer.requestedShops,
+                    "status" to offer.status,
+                    "createdYear" to offer.createdYear,
+                    "offerIntent" to offer.offerIntent,
+                    "counteringOfferId" to offer.counteringOfferId,
+                ).filterValues { it != null }.mapValues { it.value!! }
+            }
+            val ledgerSource = if (redactSecrets) state.ledger.takeLast(40) else state.ledger
+            val ledgerList = ledgerSource.map { e ->
+                mapOf(
+                    "id" to e.id,
+                    "year" to e.year,
+                    "summary" to e.summary,
+                    "category" to e.category,
+                )
+            }
+            val stagedBuildsList = state.stagedBuilds.map { sb ->
+                mapOf(
+                    "playerId" to sb.playerId,
+                    "lotId" to sb.lotId,
+                    "businessType" to sb.businessType,
+                )
+            }
+            return buildMap {
+                put("mode", state.mode)
+                put("players", playersList)
+                put("boardLots", lotsMap)
+                put("lotDeck", if (redactSecrets) emptyList<Int>() else state.lotDeck)
+                put("discardLotDeck", if (redactSecrets) emptyList<Int>() else state.discardLotDeck)
+                put("shopBag", if (redactSecrets) emptyList<String>() else state.shopBag)
+                put("tradeOffers", offersList)
+                put("ledger", ledgerList)
+                put("activeTurnPlayerIndex", state.activeTurnPlayerIndex)
+                put("stagedBuilds", stagedBuildsList)
+                if (redactSecrets && viewerUid == null) {
+                    put("publicRedacted", true)
+                }
+            }
+        }
     }
 
     private fun initialPhaseForGame(gameId: String): String = when (gameId) {
@@ -221,6 +338,8 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         GameCatalog.HOKM_ID -> "HAKEM_SELECTION"
         GameCatalog.HEARTS_ID -> "PASSING"
         GameCatalog.HAFT_KHABIS_ID -> "PLAYING"
+        GameCatalog.MONOPOLY_ID -> "ROLL_DICE"
+        GameCatalog.CATAN_ID -> "SETUP_SETTLEMENT_1"
         else -> GamePhase.DEAL_LOTS.name
     }
 
@@ -815,19 +934,31 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         state: GameState,
         status: String = if (state.phaseEnum() == GamePhase.GAME_OVER) "FINISHED" else "IN_PROGRESS",
         updatedRoster: List<LobbySeat>? = null,
+        memberUids: List<String>? = null,
     ): Result<Unit> {
-        val path = "onlineRooms/$roomCode"
+        val code = roomCode.trim().uppercase()
+        val path = "onlineRooms/$code"
         return try {
-            requireUserId()
-            val boardMap = encodeGameStateToMap(state)
+            val hostUid = requireUserId()
+            val publicBoardMap = encodePublicGameStateToMap(state)
             val updates = mutableMapOf<String, Any>(
                 "status" to status,
                 "year" to state.year,
                 "phase" to state.phase,
                 "revision" to state.revision,
-                "boardState" to boardMap,
+                "boardState" to publicBoardMap,
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
+            if (status == "FINISHED") {
+                val topCash = state.players.maxOfOrNull { it.cash } ?: Int.MIN_VALUE
+                val winners = state.players
+                    .filter { it.cash == topCash && !it.isBot }
+                    .map { it.id }
+                    .distinct()
+                    .take(6)
+                updates["winnerUids"] = winners
+                updates["finishedPlayerCount"] = state.players.size.coerceIn(1, 6)
+            }
             if (updatedRoster != null) {
                 updates["roster"] = updatedRoster.map { seat ->
                     mapOf(
@@ -840,7 +971,37 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                     )
                 }
             }
-            db.collection("onlineRooms").document(roomCode).update(updates).await()
+            val humanTargets = (memberUids?.takeIf { it.isNotEmpty() }
+                ?: state.players.filter { !it.isBot || it.replacedByBotFromHuman }.map { it.id })
+                .filter { it.isNotBlank() && !it.startsWith("bot_") }
+                .distinct()
+            val roomDocRef = db.collection("onlineRooms").document(code)
+            if (humanTargets.isNotEmpty()) {
+                val batch = db.batch()
+                batch.update(roomDocRef, updates)
+                for (seatUid in humanTargets) {
+                    val payload = if (seatUid == hostUid) {
+                        encodeGameStateToMap(state, viewerUid = null, redactSecrets = false)
+                    } else {
+                        encodeGameStateToMap(state, viewerUid = seatUid, redactSecrets = true)
+                    }
+                    val seatRef = roomDocRef.collection("privateSeats").document(seatUid)
+                    batch.set(
+                        seatRef,
+                        mapOf(
+                            "roomId" to code,
+                            "seatUid" to seatUid,
+                            "gameId" to GameCatalog.CHINATOWN_ID,
+                            "revision" to state.revision,
+                            "payload" to payload,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        ),
+                    )
+                }
+                batch.commit().await()
+            } else {
+                roomDocRef.update(updates).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -858,8 +1019,13 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         revision: Int,
         boardMap: Map<String, Any>,
         updatedRoster: List<LobbySeat>? = null,
+        gameId: String? = null,
+        privateSeatPayloads: Map<String, Map<String, Any>> = emptyMap(),
+        winnerUids: List<String>? = null,
+        finishedPlayerCount: Int? = null,
     ): Result<Unit> {
-        val path = "onlineRooms/$roomCode"
+        val code = roomCode.trim().uppercase()
+        val path = "onlineRooms/$code"
         return try {
             requireUserId()
             val updates = mutableMapOf<String, Any>(
@@ -870,6 +1036,12 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 "boardState" to boardMap,
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
+            if (winnerUids != null) {
+                updates["winnerUids"] = winnerUids.distinct().take(6)
+            }
+            if (finishedPlayerCount != null) {
+                updates["finishedPlayerCount"] = finishedPlayerCount.coerceIn(1, 6)
+            }
             if (updatedRoster != null) {
                 updates["roster"] = updatedRoster.map { seat ->
                     mapOf(
@@ -882,7 +1054,29 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                     )
                 }
             }
-            db.collection("onlineRooms").document(roomCode).update(updates).await()
+            val roomDocRef = db.collection("onlineRooms").document(code)
+            val validPrivateSeats = privateSeatPayloads.filterKeys { it.isNotBlank() && !it.startsWith("bot_") }
+            if (validPrivateSeats.isNotEmpty() && !gameId.isNullOrBlank()) {
+                val batch = db.batch()
+                batch.update(roomDocRef, updates)
+                for ((seatUid, payload) in validPrivateSeats) {
+                    val seatRef = roomDocRef.collection("privateSeats").document(seatUid)
+                    batch.set(
+                        seatRef,
+                        mapOf(
+                            "roomId" to code,
+                            "seatUid" to seatUid,
+                            "gameId" to gameId,
+                            "revision" to revision.coerceIn(0, 100_000),
+                            "payload" to payload,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        ),
+                    )
+                }
+                batch.commit().await()
+            } else {
+                roomDocRef.update(updates).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1013,10 +1207,11 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
 
     fun observeRoom(roomCode: String): Flow<OnlineRoomSummary?> = flow {
         val uid = requireUserId()
-        val path = "onlineRooms/$roomCode"
+        val code = roomCode.trim().uppercase()
+        val path = "onlineRooms/$code"
         emitAll(
             db.collection("onlineRooms")
-                .document(roomCode)
+                .document(code)
                 .snapshots()
                 .map { snap -> if (snap.exists()) parseRoomSnapshot(snap) else null }
                 .catch { error ->
@@ -1029,6 +1224,84 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                         handleFirestoreError(ex, OperationType.GET, path)
                     }
                     throw error
+                }
+        )
+    }
+
+    /**
+     * Strictly observes ONLY the caller's own `privateSeats/{uid}` document (single-doc GET, never list).
+     * Emits null while the room is still in LOBBY or before the host writes the first seat snapshot.
+     */
+    fun observeMyPrivateSeat(roomCode: String): Flow<PrivateSeatSnapshot?> = flow {
+        val uid = requireUserId()
+        val code = roomCode.trim().uppercase()
+        emitAll(
+            db.collection("onlineRooms")
+                .document(code)
+                .collection("privateSeats")
+                .document(uid)
+                .snapshots()
+                .map { snap -> if (snap.exists()) parsePrivateSeatSnapshot(snap, code, uid) else null }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    // Gracefully fall back to null if the room was deleted or caller is no longer seated.
+                    emit(null)
+                }
+        )
+    }
+
+    /**
+     * Combines the public room metadata with the caller's strictly-locked `privateSeats/{uid}` snapshot.
+     * Whenever the host publishes a redacted public `boardState` (`publicRedacted == true`), this hydrates
+     * `rawBoardState` (and Chinatown `gameState`) from the caller's own private seat document so guests
+     * see only their own private cards/secrets while public room documents remain leak-free.
+     */
+    fun observeRoomForSession(roomCode: String): Flow<OnlineRoomSummary?> = flow {
+        val uid = requireUserId()
+        val code = roomCode.trim().uppercase()
+        emitAll(
+            combine(
+                observeRoom(code),
+                observeMyPrivateSeat(code).onStart { emit(null) },
+            ) { room, privateSeat -> room to privateSeat }
+                .transform { (room, privateSeat) ->
+                    if (room == null) {
+                        emit(null)
+                        return@transform
+                    }
+                    if (room.status == "LOBBY") {
+                        emit(room)
+                        return@transform
+                    }
+                    val isPublicRedacted = room.rawBoardState["publicRedacted"] == true
+                    val hasPrivateMatch = privateSeat != null &&
+                        privateSeat.roomId == room.roomCode &&
+                        privateSeat.revision >= room.revision &&
+                        privateSeat.payload.isNotEmpty()
+                    if (hasPrivateMatch) {
+                        val hydratedChinatown = if (room.gameId == GameCatalog.CHINATOWN_ID) {
+                            decodeGameStateFromMap(
+                                sessionId = room.roomCode,
+                                year = room.year,
+                                phase = room.phase,
+                                revision = privateSeat!!.revision,
+                                map = privateSeat.payload,
+                            )
+                        } else {
+                            room.gameState
+                        }
+                        emit(
+                            room.copy(
+                                rawBoardState = privateSeat!!.payload,
+                                gameState = hydratedChinatown,
+                            )
+                        )
+                    } else if (room.status != "IN_PROGRESS" || !isPublicRedacted || uid !in room.memberUids) {
+                        emit(room)
+                    }
                 }
         )
     }
@@ -1351,6 +1624,9 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             decodeGameStateFromMap(roomCode, year, phase, revision, boardStateMap)
         } else null
 
+        val winnerUids = (data["winnerUids"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+        val finishedPlayerCount = (data["finishedPlayerCount"] as? Number)?.toInt()
+
         return OnlineRoomSummary(
             id = doc.id,
             gameId = gameId,
@@ -1367,7 +1643,27 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
             gameState = parsedGameState,
             rawBoardState = boardStateMap ?: emptyMap(),
             prepRequests = prepRequests,
+            winnerUids = winnerUids,
+            finishedPlayerCount = finishedPlayerCount,
             createdAt = data["createdAt"] as? Timestamp,
+            updatedAt = data["updatedAt"] as? Timestamp,
+        )
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun parsePrivateSeatSnapshot(
+        doc: DocumentSnapshot,
+        fallbackRoomCode: String,
+        fallbackSeatUid: String,
+    ): PrivateSeatSnapshot? {
+        val data = doc.getData(DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) ?: return null
+        val payload = data["payload"] as? Map<String, Any?> ?: return null
+        return PrivateSeatSnapshot(
+            roomId = data["roomId"] as? String ?: fallbackRoomCode,
+            seatUid = data["seatUid"] as? String ?: fallbackSeatUid,
+            gameId = data["gameId"] as? String ?: "",
+            revision = (data["revision"] as? Number)?.toInt() ?: 0,
+            payload = payload,
             updatedAt = data["updatedAt"] as? Timestamp,
         )
     }
@@ -1425,69 +1721,14 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         return raw.filterValues { it != null }.mapValues { it.value!! }
     }
 
-    private fun encodeGameStateToMap(state: GameState): Map<String, Any> {
-        val playersList = state.players.map { p ->
-            buildMap<String, Any> {
-                put("id", p.id)
-                put("name", p.name)
-                put("colorIndex", p.colorIndex)
-                put("avatarId", p.avatarId)
-                put("isBot", p.isBot)
-                p.botDifficulty?.let { put("botDifficulty", it) }
-                p.botPersona?.let { put("botPersona", it) }
-                if (p.diplomacyTrust.isNotEmpty()) put("diplomacyTrust", p.diplomacyTrust)
-                put("replacedByBotFromHuman", p.replacedByBotFromHuman)
-                p.disconnectedAtEpochMs?.let { put("disconnectedAtEpochMs", it) }
-                put("cash", p.cash)
-                put("dealtLotIds", p.dealtLotIds)
-                put("pendingKeptLotIds", p.pendingKeptLotIds)
-                put("lotSelectionDone", p.lotSelectionDone)
-                put("shopsDrawnThisYear", p.shopsDrawnThisYear)
-                put("shopHand", p.shopHand)
-                put("doneTrading", p.doneTrading)
-                put("doneBuilding", p.doneBuilding)
-                put("lastRoundIncome", p.lastRoundIncome)
-                put("dealsClosed", p.dealsClosed)
-                put("cashSpentInTrades", p.cashSpentInTrades)
-            }
-        }
-        val lotsMap = state.boardLots.entries
-            .filter { it.value.ownerId != null || it.value.businessType != null }
-            .associate { (k, v) ->
-                k to mapOf(
-                    "ownerId" to v.ownerId,
-                    "businessType" to v.businessType,
-                ).filterValues { it != null }.mapValues { it.value!! }
-            }
-        val offersList = state.tradeOffers.takeLast(30).map { encodeTradeOffer(it) }
-        val ledgerList = state.ledger.takeLast(40).map { e ->
-            mapOf(
-                "id" to e.id,
-                "year" to e.year,
-                "summary" to e.summary,
-                "category" to e.category,
-            )
-        }
-        val stagedBuildsList = state.stagedBuilds.map { sb ->
-            mapOf(
-                "playerId" to sb.playerId,
-                "lotId" to sb.lotId,
-                "businessType" to sb.businessType,
-            )
-        }
-        return mapOf(
-            "mode" to state.mode,
-            "players" to playersList,
-            "boardLots" to lotsMap,
-            "lotDeck" to state.lotDeck,
-            "discardLotDeck" to state.discardLotDeck,
-            "shopBag" to state.shopBag,
-            "tradeOffers" to offersList,
-            "ledger" to ledgerList,
-            "activeTurnPlayerIndex" to state.activeTurnPlayerIndex,
-            "stagedBuilds" to stagedBuildsList,
-        )
-    }
+    private fun encodePublicGameStateToMap(state: GameState): Map<String, Any> =
+        encodeChinatownStateMap(state, viewerUid = null, redactSecrets = true)
+
+    private fun encodeGameStateToMap(
+        state: GameState,
+        viewerUid: String? = null,
+        redactSecrets: Boolean = false,
+    ): Map<String, Any> = encodeChinatownStateMap(state, viewerUid = viewerUid, redactSecrets = redactSecrets)
 
     @Suppress("UNCHECKED_CAST")
     private fun decodeGameStateFromMap(
@@ -1547,10 +1788,10 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         val tradeOffers = (map["tradeOffers"] as? List<*>)?.mapNotNull {
             (it as? Map<String, Any?>)?.let { m -> decodeTradeOffer(m) }
         } ?: emptyList()
-        val ledger = (map["ledger"] as? List<*>)?.mapNotNull { entry ->
-            val m = entry as? Map<String, Any?> ?: return@mapNotNull null
+        val ledger = (map["ledger"] as? List<*>)?.mapIndexedNotNull { idx, entry ->
+            val m = entry as? Map<String, Any?> ?: return@mapIndexedNotNull null
             LedgerEvent(
-                id = m["id"] as? String ?: UUID.randomUUID().toString(),
+                id = (m["id"] as? String)?.takeIf { it.isNotBlank() } ?: "ledger_${revision}_$idx",
                 year = (m["year"] as? Number)?.toInt() ?: year,
                 summary = m["summary"] as? String ?: "",
                 category = m["category"] as? String ?: "INFO",

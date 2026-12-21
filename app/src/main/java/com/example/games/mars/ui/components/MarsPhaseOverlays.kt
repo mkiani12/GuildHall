@@ -198,7 +198,7 @@ fun MarsCorpSelectionOverlay(
                     )
                 }
 
-                items(player.offeredCorpIds) { cid ->
+                items(items = player.offeredCorpIds, key = { "corp_$it" }) { cid ->
                     val c = MarsCorpCatalog.get(cid)
                     val isSel = cid == selectedCorpId
                     val accent = Color(c.accentHex)
@@ -382,7 +382,7 @@ fun MarsCorpSelectionOverlay(
                     )
                 }
 
-                items(player.offeredCardIds) { cid ->
+                items(items = player.offeredCardIds, key = { "offer_$it" }) { cid ->
                     val spec = MarsCardCatalog.get(cid) ?: return@items
                     val isKept = cid in effectiveKept
                     MarsWideSelectableCard(

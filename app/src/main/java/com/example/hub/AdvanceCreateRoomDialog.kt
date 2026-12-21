@@ -537,7 +537,9 @@ fun AdvanceCreateRoomDialog(
                         }
                         GameCatalog.HOKM_ID,
                         GameCatalog.HEARTS_ID,
-                        GameCatalog.HAFT_KHABIS_ID -> {
+                        GameCatalog.HAFT_KHABIS_ID,
+                        GameCatalog.MONOPOLY_ID,
+                        GameCatalog.CATAN_ID -> {
                             val summaryText = when (selectedGameId) {
                                 GameCatalog.HOKM_ID -> if (fa) {
                                     "حکم ۴ نفره تیمی با کُت، حاکم‌کُتی و بام · جای صندلی‌های خالی با بات پر می‌شود"
@@ -548,6 +550,16 @@ fun AdvanceCreateRoomDialog(
                                     "هارتس کلاسیک با پاس کارت، بی‌بی پیک و شلیک به ماه · ۴ بازیکن روی میز مخملی"
                                 } else {
                                     "Classic 4-Player Hearts with card passing, Queen of Spades & Shoot the Moon"
+                                }
+                                GameCatalog.MONOPOLY_ID -> if (fa) {
+                                    "مونوپولی کلاسیک آتلانتیک سیتی با مزایده زنده، معامله روی نقشه و خانه/هتل · ۲ تا ۶ بازیکن"
+                                } else {
+                                    "Classic Atlantic City Monopoly with live auctions, tap-on-board trades & houses/hotels · 2–6 players"
+                                }
+                                GameCatalog.CATAN_ID -> if (fa) {
+                                    "کاتان کلاسیک روی جزیره ۱۹خانه‌ای با ساخت مستقیم روی نقشه، تجارت بندری و کارت توسعه · ۳ تا ۴ بازیکن"
+                                } else {
+                                    "Classic 19-hex Catan Island with tap-on-board building, harbor trading & Development Cards · 3–4 players"
                                 }
                                 else -> if (fa) {
                                     "هفت خبیث پرتحرک با کارت‌های جریمه و تغییر خال · ۲ تا ۵ بازیکن"

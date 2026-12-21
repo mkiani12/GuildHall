@@ -1,10 +1,9 @@
 package com.example.core.multiplayer.firebase
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.util.Log
+import com.example.core.ui.findActivity
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -142,11 +141,5 @@ object GoogleAuthHelper {
                 ?: resources.getIdentifier("default_web_client_id", "string", "com.example")
             if (resId != 0) context.getString(resId) else null
         }.getOrNull()?.takeIf { it.isNotBlank() }
-    }
-
-    private tailrec fun Context.findActivity(): Activity? = when (this) {
-        is Activity -> this
-        is ContextWrapper -> baseContext.findActivity()
-        else -> null
     }
 }

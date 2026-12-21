@@ -1,9 +1,6 @@
 package com.example.games.chinatown.ui.screens
 
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
-import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -102,7 +99,7 @@ import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.theme.MahoganyInk
 import com.example.core.theme.ParchmentSurface
 import com.example.core.theme.clanColor
-import com.example.core.ui.GameImmersiveFullscreenEffect
+import com.example.core.ui.GameLandscapeImmersiveEffect
 import com.example.core.ui.GuildInGameMenuSheet
 import com.example.core.ui.GuildMenuActionItem
 import com.example.core.ui.HostLeaveOrTerminateDialog
@@ -132,12 +129,6 @@ import com.example.games.chinatown.viewmodel.SessionUiState
 import com.example.games.chinatown.viewmodel.TradeDraft
 import com.example.hub.RoomChatModalSheet
 import kotlinx.coroutines.delay
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}
 
 /**
  * Fullscreen Horizontal Landscape Chinatown 1965 Match Workspace (benchmarked on Risk & Dead of Winter):
@@ -196,16 +187,7 @@ fun MatchWorkspaceScreen(
     onTerminateMatchAsHost: () -> Unit = onExitToHub,
 ) {
     // Engage immersive sticky fullscreen & lock horizontal landscape matching Risk's tabletop UX
-    GameImmersiveFullscreenEffect()
-    val context = LocalContext.current
-    DisposableEffect(context) {
-        val activity = context.findActivity()
-        val previousOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        onDispose {
-            activity?.requestedOrientation = previousOrientation
-        }
-    }
+    GameLandscapeImmersiveEffect()
 
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()

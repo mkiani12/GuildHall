@@ -54,9 +54,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,6 +70,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -94,18 +99,21 @@ import com.example.games.hokm.model.HokmTrumpMode
 import com.example.games.hokm.ui.HokmStringBundle
 import com.example.games.hokm.viewmodel.HokmDramaticCue
 import com.example.games.hokm.viewmodel.HokmDramaticCueKind
-import com.example.games.shelem.ui.components.CARD_THROW_DURATION_MS
-import com.example.games.shelem.ui.components.CompactEdgeSeatPoint
-import com.example.games.shelem.ui.components.HumanCardSweepEasing
-import com.example.games.shelem.ui.components.HumanCardThrowEasing
-import com.example.games.shelem.ui.components.PlacedOpponentEdgeFan
-import com.example.games.shelem.ui.components.ShelemPlayingCard
-import com.example.games.shelem.ui.components.TRICK_SWEEP_DURATION_MS
-import com.example.games.shelem.ui.components.TRICK_SWEEP_STAGGER_MS
-import com.example.games.shelem.ui.components.computeCompactEdgeTableGeometry
-import com.example.games.shelem.ui.components.computeCurvedSweepPose
-import com.example.games.shelem.ui.components.computeCurvedTossPose
-import com.example.games.shelem.ui.theme.ShelemDeckSkin
+import com.example.core.cards.CARD_THROW_DURATION_MS
+import com.example.core.cards.CompactEdgeSeatPoint
+import com.example.core.cards.GuildDeckSkin as ShelemDeckSkin
+import com.example.core.cards.HumanCardSweepEasing
+import com.example.core.cards.LocalCardThrowCoordinator
+import com.example.core.cards.MutableCardFlightPose
+import com.example.core.cards.MutableOffsetHolder
+import com.example.core.cards.PhysicalCardThrowEasing
+import com.example.core.cards.PlacedOpponentEdgeFan
+import com.example.core.cards.ShelemPlayingCard
+import com.example.core.cards.TRICK_SWEEP_DURATION_MS
+import com.example.core.cards.TRICK_SWEEP_STAGGER_MS
+import com.example.core.cards.computeCompactEdgeTableGeometry
+import com.example.core.cards.computeCurvedSweepPose
+import com.example.core.cards.evaluatePhysicalCardThrowPose
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
@@ -439,10 +447,16 @@ fun HokmRoundTableStage(
     val displayedTrick = heldCompletedTrick ?: state.currentTrick
     val plays = displayedTrick?.plays.orEmpty()
     val density = LocalDensity.current
+    val stageRootOrigin = remember { MutableOffsetHolder() }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                val pos = coords.positionInRoot()
+                stageRootOrigin.x = pos.x
+                stageRootOrigin.y = pos.y
+            }
             .testTag("hokm_round_table_stage"),
     ) {
         val stageW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
@@ -562,6 +576,7 @@ fun HokmRoundTableStage(
                             playOrder = playIndex,
                             seatPoint = seatPoint,
                             winnerPoint = winnerPoint,
+                            stageRootOrigin = stageRootOrigin,
                             centerX = geometry.cx,
                             centerY = geometry.cy,
                             sweepActive = trickSweepActive && heldCompletedTrick != null,
@@ -704,6 +719,7 @@ private fun HokmThrownTrickCard(
     playOrder: Int,
     seatPoint: CompactEdgeSeatPoint,
     winnerPoint: CompactEdgeSeatPoint?,
+    stageRootOrigin: MutableOffsetHolder,
     centerX: Float,
     centerY: Float,
     sweepActive: Boolean,
@@ -718,14 +734,45 @@ private fun HokmThrownTrickCard(
     isPersian: Boolean,
     compact: Boolean,
 ) {
-    val throwProgress = remember { Animatable(0f) }
-    val sweepProgress = remember { Animatable(0f) }
+    val coordinator = LocalCardThrowCoordinator.current
+    val boundFlight = remember(play.card.id) {
+        coordinator?.bindTableTarget(
+            cardId = play.card.id,
+            landRootX = stageRootOrigin.x + seatPoint.cardLandingX,
+            landRootY = stageRootOrigin.y + seatPoint.cardLandingY,
+            finalAngleDeg = seatPoint.cardAngleDeg,
+            cardW = cardW,
+            cardH = cardH,
+            cardWPx = cardWPx,
+            compact = compact,
+            isWinner = isWinner,
+        )
+    }
+    SideEffect {
+        if (boundFlight != null && boundFlight.isOverlayActive) {
+            coordinator?.updateBoundTarget(
+                flight = boundFlight,
+                landRootX = stageRootOrigin.x + seatPoint.cardLandingX,
+                landRootY = stageRootOrigin.y + seatPoint.cardLandingY,
+                finalAngleDeg = seatPoint.cardAngleDeg,
+                isWinner = isWinner,
+            )
+        }
+    }
+
+    val throwProgress = remember(play.card.id) { Animatable(if (boundFlight != null) 1f else 0f) }
+    val sweepProgress = remember(play.card.id) { Animatable(0f) }
+    var isLocalThrowInFlight by remember(play.card.id) { mutableStateOf(boundFlight == null) }
+    val poseScratch = remember(play.card.id) { MutableCardFlightPose() }
 
     LaunchedEffect(play.card.id) {
-        throwProgress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = CARD_THROW_DURATION_MS, easing = HumanCardThrowEasing),
-        )
+        if (boundFlight == null) {
+            throwProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = CARD_THROW_DURATION_MS, easing = PhysicalCardThrowEasing),
+            )
+            isLocalThrowInFlight = false
+        }
     }
 
     LaunchedEffect(sweepActive) {
@@ -749,7 +796,13 @@ private fun HokmThrownTrickCard(
         modifier = Modifier
             .zIndex(zOrder)
             .graphicsLayer {
-                val tossPose = computeCurvedTossPose(
+                if (boundFlight != null && boundFlight.isOverlayActive) {
+                    translationX = seatPoint.cardLandingX - halfW
+                    translationY = seatPoint.cardLandingY - halfH
+                    alpha = 0f
+                    return@graphicsLayer
+                }
+                evaluatePhysicalCardThrowPose(
                     startX = seatPoint.handAnchorX,
                     startY = seatPoint.handAnchorY,
                     landX = seatPoint.cardLandingX,
@@ -758,31 +811,38 @@ private fun HokmThrownTrickCard(
                     finalAngleDeg = seatPoint.cardAngleDeg,
                     spinSign = spinSign,
                     isWinnerHighlight = winnerHighlight,
+                    out = poseScratch,
                 )
                 val sp = sweepProgress.value
-                val pose = if (sp > 0.001f) {
-                    computeCurvedSweepPose(
-                        fromX = tossPose.x,
-                        fromY = tossPose.y,
+                if (sp > 0.001f) {
+                    val swept = computeCurvedSweepPose(
+                        fromX = poseScratch.x,
+                        fromY = poseScratch.y,
                         targetX = winnerPoint?.handAnchorX ?: seatPoint.cardLandingX,
                         targetY = winnerPoint?.handAnchorY ?: seatPoint.cardLandingY,
                         centerX = centerX,
                         centerY = centerY,
                         sweepProgress = sp,
-                        baseAngleDeg = tossPose.rotationDeg,
-                        baseScale = tossPose.scale,
+                        baseAngleDeg = poseScratch.rotationDeg,
+                        baseScale = poseScratch.scale,
                     )
+                    translationX = swept.x - halfW
+                    translationY = swept.y - halfH
+                    scaleX = swept.scale
+                    scaleY = swept.scale
+                    rotationZ = swept.rotationDeg
+                    rotationX = swept.rotationXDeg
+                    alpha = swept.alpha
                 } else {
-                    tossPose
+                    translationX = poseScratch.x - halfW
+                    translationY = poseScratch.y - halfH
+                    scaleX = poseScratch.scale
+                    scaleY = poseScratch.scale
+                    rotationZ = poseScratch.rotationDeg
+                    rotationX = poseScratch.rotationXDeg
+                    alpha = poseScratch.alpha
                 }
-                translationX = pose.x - halfW
-                translationY = pose.y - halfH
-                scaleX = pose.scale
-                scaleY = pose.scale
-                rotationZ = pose.rotationDeg
-                rotationX = pose.rotationXDeg
                 cameraDistance = 14f * density
-                alpha = pose.alpha
             }
             .testTag("hokm_trick_card_seat_${play.seat}"),
     ) {
@@ -795,6 +855,7 @@ private fun HokmThrownTrickCard(
             isTrump = isTrump,
             isHighlighted = isWinner,
             compact = compact,
+            inFlight = isLocalThrowInFlight || sweepActive,
         )
     }
 }
@@ -928,7 +989,7 @@ fun HokmDramaticAlertBanner(
     modifier: Modifier = Modifier,
 ) {
     val infinite = rememberInfiniteTransition(label = "hokm_cue_pulse")
-    val pulse by infinite.animateFloat(
+    val pulseState = infinite.animateFloat(
         initialValue = 0.96f,
         targetValue = 1.03f,
         animationSpec = infiniteRepeatable(
@@ -977,7 +1038,11 @@ fun HokmDramaticAlertBanner(
         border = BorderStroke(2.dp, accent),
         shadowElevation = 14.dp,
         modifier = modifier
-            .graphicsLayer { scaleX = pulse; scaleY = pulse }
+            .graphicsLayer {
+                val p = pulseState.value
+                scaleX = p
+                scaleY = p
+            }
             .clickable(onClick = onDismiss)
             .testTag("hokm_dramatic_cue_banner"),
     ) {

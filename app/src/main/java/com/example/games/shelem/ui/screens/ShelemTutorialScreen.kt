@@ -61,7 +61,7 @@ import com.example.games.shelem.model.ShelemCardKind
 import com.example.games.shelem.model.ShelemRank
 import com.example.games.shelem.model.ShelemSuit
 import com.example.games.shelem.ui.ShelemStringBundle
-import com.example.games.shelem.ui.components.ShelemPlayingCard
+import com.example.core.cards.ShelemPlayingCard
 import com.example.games.shelem.ui.theme.ShelemCosmetics
 
 private data class ShelemTutorialChapter(

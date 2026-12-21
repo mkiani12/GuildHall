@@ -1,5 +1,7 @@
 package com.example.games.deadofwinter.ui.components
 
+import com.example.core.theme.DeadOfWinterArtPalette
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -51,6 +54,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,7 +69,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -83,8 +86,8 @@ import com.example.core.ui.GuildTopHudDivider
 import com.example.core.ui.GuildTopHudIconButton
 import com.example.core.ui.GuildTopHudMenuButton
 import com.example.games.deadofwinter.engine.DowEngine
-import com.example.games.deadofwinter.model.DowVariant
 import com.example.games.deadofwinter.model.DowGameState
+import com.example.games.deadofwinter.model.DowVariant
 import com.example.games.deadofwinter.model.DowPhase
 import com.example.games.deadofwinter.ui.DowStrings
 import kotlinx.coroutines.delay
@@ -173,7 +176,7 @@ fun DowLandscapeTopHud(
         color = p.FrostTableNight,
         shadowElevation = 6.dp,
     ) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
@@ -187,84 +190,10 @@ fun DowLandscapeTopHud(
                 .statusBarsPadding()
                 .displayCutoutPadding(),
         ) {
-            val screenConfig = LocalConfiguration.current
-            val compactHud = screenConfig.screenWidthDp < 720 && screenConfig.screenHeightDp < 480
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 42.dp)
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                // 1. Framed Back / Leave button matching Chinatown Top HUD standard
-                GuildTopHudIconButton(
-                    icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = strings.back,
-                    iconTint = BurnishedGoldBright,
-                    containerColor = p.FrostTableSlate.copy(alpha = 0.94f),
-                    borderColor = BurnishedGold.copy(alpha = 0.55f),
-                    badgeBorderColor = p.FrostTableNight,
-                    onClick = onBackPressed,
-                    testTag = "dow_hud_back_btn",
-                )
-
-                // 2. Active Player Turn + Round Pill
-                Surface(
-                    shape = RoundedCornerShape(9.dp),
-                    color = p.FrostTableSlate.copy(alpha = 0.94f),
-                    border = BorderStroke(1.dp, activeDotColor.copy(alpha = 0.8f)),
-                    modifier = Modifier
-                        .height(34.dp)
-                        .widthIn(min = if (compactHud) 54.dp else 68.dp, max = if (compactHud) 112.dp else 144.dp)
-                        .testTag("dow_hud_turn_pill"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(activeDotColor),
-                        )
-                        Column(verticalArrangement = Arrangement.Center) {
-                            Text(
-                                text = phaseText,
-                                style = TextStyle(
-                                    fontSize = 11.sp,
-                                    lineHeight = 12.sp,
-                                    fontWeight = FontWeight.Black,
-                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                ),
-                                color = p.SnowdriftPaper,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "${strings.round} ${strings.ratio(state.round, state.maxRounds)}",
-                                style = TextStyle(
-                                    fontSize = 9.sp,
-                                    lineHeight = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
-                                ),
-                                color = BurnishedGoldBright,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-
-                // 3. Center Survival Vitals Strip (Horizontally scrollable on narrow phones)
+            val compactWidth = maxWidth < 600.dp
+            val vitalsContent: @Composable (Modifier) -> Unit = { stripModifier ->
                 Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .horizontalScroll(rememberScrollState()),
+                    modifier = stripModifier.horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                 ) {
@@ -274,24 +203,33 @@ fun DowLandscapeTopHud(
                         snapshot.isWarningMorale -> p.NoiseAmber
                         else -> p.MoraleSafeJade
                     }
-                    Surface(
-                        shape = RoundedCornerShape(9.dp),
-                        color = moraleColor.copy(alpha = 0.2f),
-                        border = BorderStroke(1.2.dp, moraleColor.copy(alpha = 0.88f)),
+                    Box(
                         modifier = Modifier
-                            .height(34.dp)
-                            .graphicsLayer {
-                                val s = if (snapshot.isCriticalMorale) dangerScale else 1f
-                                scaleX = s
-                                scaleY = s
-                            }
-                            .clip(RoundedCornerShape(9.dp))
-                            .clickable {
+                            .minimumInteractiveComponentSize()
+                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(
+                                role = androidx.compose.ui.semantics.Role.Button,
+                                onClickLabel = strings.morale,
+                            ) {
                                 haptics.cardTap()
                                 onOpenCrisisLog()
                             }
                             .testTag("dow_hud_morale_meter"),
+                        contentAlignment = Alignment.Center,
                     ) {
+                        Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = moraleColor.copy(alpha = 0.2f),
+                            border = BorderStroke(1.2.dp, moraleColor.copy(alpha = 0.88f)),
+                            modifier = Modifier
+                                .height(34.dp)
+                                .graphicsLayer {
+                                    val s = if (snapshot.isCriticalMorale) dangerScale else 1f
+                                    scaleX = s
+                                    scaleY = s
+                                },
+                        ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -342,6 +280,7 @@ fun DowLandscapeTopHud(
                             }
                         }
                     }
+                }
 
                     // Shared Main Story / Main Objective chip (tap -> top-left story overlay)
                     val mainStoryEval = remember(state.mainObjectiveId, state.round, state.players.map { it.stats.zombiesKilled }, state.colony.morale, state.colony.food) {
@@ -358,7 +297,6 @@ fun DowLandscapeTopHud(
                             onOpenStory()
                         },
                         testTag = "dow_hud_story_chip",
-                        compact = compactHud,
                     )
 
                     // Local player's Secret Mission chip (visible alongside the public story).
@@ -389,7 +327,6 @@ fun DowLandscapeTopHud(
                             onOpenSecretObjective()
                         },
                         testTag = "dow_hud_secret_chip",
-                        compact = compactHud,
                     )
 
                     // Active Crisis Chip (tap -> Crisis Board Overlay)
@@ -413,7 +350,6 @@ fun DowLandscapeTopHud(
                                 onOpenCrisis()
                             },
                             testTag = "dow_hud_crisis_chip",
-                            compact = compactHud,
                         )
                     }
 
@@ -429,7 +365,6 @@ fun DowLandscapeTopHud(
                             onOpenCrisisLog()
                         },
                         testTag = "dow_hud_food_chip",
-                        compact = compactHud,
                     )
 
                     // Waste Pile Chip (x/10)
@@ -449,7 +384,6 @@ fun DowLandscapeTopHud(
                             onOpenCrisisLog()
                         },
                         testTag = "dow_hud_waste_chip",
-                        compact = compactHud,
                     )
 
                     // Colony Noise / Panic chip is shown only when the optional Panic variant is enabled.
@@ -466,34 +400,113 @@ fun DowLandscapeTopHud(
                                 onOpenPanic()
                             },
                             testTag = "dow_hud_panic_chip",
-                            compact = compactHud,
                         )
                     }
                 }
+            }
 
-                // Subtle brass hairline divider between Vitals and Utility Tools
-                GuildTopHudDivider()
-
-                // 4. Right Quick Utility Tools (Chinatown-unified 34dp framed tools + Menu)
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 42.dp)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    // Crossroads Watch Deck button with remaining deck badge
-                    if (!compactHud) {
-                        GuildTopHudIconButton(
-                            icon = Icons.Default.Explore,
-                            contentDescription = strings.crossroads,
-                            iconTint = BurnishedGoldBright,
-                            containerColor = p.FrostTableSlate.copy(alpha = 0.94f),
-                            borderColor = if (state.activeCrossroads != null) p.BiohazardCrimson else BurnishedGold.copy(alpha = 0.55f),
-                            badgeText = strings.digit(state.crossroadsDeck.size.coerceAtMost(99)),
-                            badgeColor = if (state.activeCrossroads != null) p.BiohazardCrimson else p.CrossroadsHeaderAmber,
-                            badgeBorderColor = p.FrostTableNight,
-                            onClick = onOpenCrossroads,
-                            testTag = "dow_hud_crossroads_btn",
-                        )
+                    // 1. Framed Back / Leave button matching Chinatown Top HUD standard
+                    GuildTopHudIconButton(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = strings.back,
+                        iconTint = BurnishedGoldBright,
+                        containerColor = p.FrostTableSlate.copy(alpha = 0.94f),
+                        borderColor = BurnishedGold.copy(alpha = 0.55f),
+                        badgeBorderColor = p.FrostTableNight,
+                        onClick = onBackPressed,
+                        testTag = "dow_hud_back_btn",
+                    )
+
+                    // 2. Active Player Turn + Round Pill
+                    Surface(
+                        shape = RoundedCornerShape(9.dp),
+                        color = p.FrostTableSlate.copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, activeDotColor.copy(alpha = 0.8f)),
+                        modifier = Modifier
+                            .height(34.dp)
+                            .widthIn(min = 68.dp, max = 144.dp)
+                            .testTag("dow_hud_turn_pill"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(activeDotColor),
+                            )
+                            Column(verticalArrangement = Arrangement.Center) {
+                                Text(
+                                    text = phaseText,
+                                    style = TextStyle(
+                                        fontSize = 11.sp,
+                                        lineHeight = 12.sp,
+                                        fontWeight = FontWeight.Black,
+                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                    ),
+                                    color = p.SnowdriftPaper,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${strings.round} ${strings.ratio(state.round, state.maxRounds)}",
+                                    style = TextStyle(
+                                        fontSize = 9.sp,
+                                        lineHeight = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                    ),
+                                    color = BurnishedGoldBright,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
+
+                    // 3. Center Survival Vitals Strip (inline on wide landscape, dedicated row on compact width)
+                    if (!compactWidth) {
+                        vitalsContent(Modifier.weight(1f))
+                        GuildTopHudDivider()
+                    }
+
+                    // 4. Right Quick Utility Tools (48dp touch targets around 34dp visual pills)
+                    Row(
+                        modifier = if (compactWidth) {
+                            Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState())
+                        } else {
+                            Modifier
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(0.dp, Alignment.End),
+                    ) {
+                    // Crossroads Watch Deck button with remaining deck badge
+                    GuildTopHudIconButton(
+                        icon = Icons.Default.Explore,
+                        contentDescription = strings.crossroads,
+                        iconTint = BurnishedGoldBright,
+                        containerColor = p.FrostTableSlate.copy(alpha = 0.94f),
+                        borderColor = if (state.activeCrossroads != null) p.BiohazardCrimson else BurnishedGold.copy(alpha = 0.55f),
+                        badgeText = strings.digit(state.crossroadsDeck.size.coerceAtMost(99)),
+                        badgeColor = if (state.activeCrossroads != null) p.BiohazardCrimson else p.CrossroadsHeaderAmber,
+                        badgeBorderColor = p.FrostTableNight,
+                        onClick = onOpenCrossroads,
+                        testTag = "dow_hud_crossroads_btn",
+                    )
 
                     // Rivals Dossier button
                     GuildTopHudIconButton(
@@ -522,7 +535,7 @@ fun DowLandscapeTopHud(
                     }
 
                     // Online Room Chat
-                    if (showChatButton && !compactHud) {
+                    if (showChatButton) {
                         GuildTopHudIconButton(
                             icon = Icons.AutoMirrored.Filled.Chat,
                             contentDescription = strings.t("Room Chat", "گفت‌وگو"),
@@ -537,7 +550,6 @@ fun DowLandscapeTopHud(
                     }
 
                     // Crisis & Morale Resolution Ledger
-                    if (!compactHud) {
                     GuildTopHudIconButton(
                         icon = Icons.Default.History,
                         contentDescription = strings.t("Crisis Resolution Log", "دفترچه بحران و روحیه"),
@@ -550,28 +562,25 @@ fun DowLandscapeTopHud(
                         onClick = onOpenCrisisLog,
                         testTag = "dow_hud_crisis_log_btn",
                     )
-                    }
 
                     // Rules / Survival Archive button matching Chinatown Top HUD
-                    if (!compactHud) {
-                        GuildTopHudIconButton(
-                            icon = Icons.AutoMirrored.Filled.MenuBook,
-                            contentDescription = strings.t("Survival Codex", "قوانین بازی"),
-                            iconTint = BurnishedGoldBright,
-                            containerColor = p.FrostTableSlate.copy(alpha = 0.94f),
-                            borderColor = BurnishedGold.copy(alpha = 0.55f),
-                            badgeBorderColor = p.FrostTableNight,
-                            onClick = onOpenRules,
-                            testTag = "dow_hud_rules_btn",
-                        )
-                    }
+                    GuildTopHudIconButton(
+                        icon = Icons.AutoMirrored.Filled.MenuBook,
+                        contentDescription = strings.t("Survival Codex", "قوانین بازی"),
+                        iconTint = BurnishedGoldBright,
+                        containerColor = p.FrostTableSlate.copy(alpha = 0.94f),
+                        borderColor = BurnishedGold.copy(alpha = 0.55f),
+                        badgeBorderColor = p.FrostTableNight,
+                        onClick = onOpenRules,
+                        testTag = "dow_hud_rules_btn",
+                    )
 
                     if (showDebugButton) {
                         GuildTopHudIconButton(
                             icon = Icons.Default.BugReport,
                             contentDescription = "Open debug panel",
                             iconTint = BurnishedGoldBright,
-                            containerColor = Color(0xFF3A1420),
+                            containerColor = DeadOfWinterArtPalette.C_FF3A1420,
                             borderColor = DeadOfWinterPalette.BiohazardCrimson,
                             badgeBorderColor = p.FrostTableNight,
                             onClick = onOpenDebug,
@@ -580,18 +589,16 @@ fun DowLandscapeTopHud(
                     }
 
                     // Sound Toggle
-                    if (!compactHud) {
-                        GuildTopHudIconButton(
-                            icon = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                            contentDescription = strings.soundAndHaptics,
-                            iconTint = if (soundEnabled) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.45f),
-                            containerColor = p.FrostTableSlate.copy(alpha = 0.94f),
-                            borderColor = BurnishedGold.copy(alpha = 0.55f),
-                            badgeBorderColor = p.FrostTableNight,
-                            onClick = onToggleSound,
-                            testTag = "dow_hud_sound_btn",
-                        )
-                    }
+                    GuildTopHudIconButton(
+                        icon = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                        contentDescription = strings.soundAndHaptics,
+                        iconTint = if (soundEnabled) BurnishedGoldBright else IvoryCardSurface.copy(alpha = 0.45f),
+                        containerColor = p.FrostTableSlate.copy(alpha = 0.94f),
+                        borderColor = BurnishedGold.copy(alpha = 0.55f),
+                        badgeBorderColor = p.FrostTableNight,
+                        onClick = onToggleSound,
+                        testTag = "dow_hud_sound_btn",
+                    )
 
                     // Standardized GuildHall Match Menu Button (matching Chinatown 34dp framed square)
                     GuildTopHudMenuButton(
@@ -605,15 +612,23 @@ fun DowLandscapeTopHud(
                     )
                 }
             }
-            }
 
-            // Bottom burnished gold accent hairline matching Chinatown Top HUD
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.2.dp)
-                    .background(BurnishedGold.copy(alpha = 0.62f)),
-            )
+                if (compactWidth) {
+                    vitalsContent(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 6.dp, end = 6.dp, bottom = 4.dp),
+                    )
+                }
+
+                // Bottom burnished gold accent hairline matching Chinatown Top HUD
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.2.dp)
+                        .background(BurnishedGold.copy(alpha = 0.62f)),
+                )
+            }
         }
     }
 }
@@ -627,57 +642,63 @@ private fun DowHudVitalChip(
     highlighted: Boolean,
     onClick: () -> Unit,
     testTag: String,
-    compact: Boolean = false,
     scaleModifier: Modifier = Modifier,
 ) {
     val p = DeadOfWinterPalette
-    Surface(
-        shape = RoundedCornerShape(9.dp),
-        color = if (highlighted) accent.copy(alpha = 0.24f) else p.FrostTableSlate.copy(alpha = 0.92f),
-        border = BorderStroke(if (highlighted) 1.2.dp else 0.9.dp, accent.copy(alpha = if (highlighted) 0.95f else 0.55f)),
-        modifier = scaleModifier
-            .height(34.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .clickable(onClick = onClick)
-            .testTag(testTag),
-    ) {
-        Row(
-            modifier = Modifier.padding(
-                horizontal = if (compact) 5.dp else 7.dp,
-                vertical = 3.dp,
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 5.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = accent,
-                modifier = Modifier.size(if (compact) 12.dp else 14.dp),
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(
+                role = androidx.compose.ui.semantics.Role.Button,
+                onClickLabel = label,
+                onClick = onClick,
             )
-            Column(verticalArrangement = Arrangement.Center) {
-                Text(
-                    text = label,
-                    style = TextStyle(
-                        fontSize = 7.5.sp,
-                        lineHeight = 9.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    ),
-                    color = p.GlacierIce,
-                    maxLines = 1,
+            .testTag(testTag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(9.dp),
+            color = if (highlighted) accent.copy(alpha = 0.24f) else p.FrostTableSlate.copy(alpha = 0.92f),
+            border = BorderStroke(if (highlighted) 1.2.dp else 0.9.dp, accent.copy(alpha = if (highlighted) 0.95f else 0.55f)),
+            modifier = scaleModifier.height(34.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = accent,
+                    modifier = Modifier.size(14.dp),
                 )
-                Text(
-                    text = value,
-                    style = TextStyle(
-                        fontSize = 10.5.sp,
-                        lineHeight = 12.sp,
-                        fontWeight = FontWeight.Black,
-                        platformStyle = PlatformTextStyle(includeFontPadding = false),
-                    ),
-                    color = p.SnowdriftPaper,
-                    maxLines = 1,
-                )
+                Column(verticalArrangement = Arrangement.Center) {
+                    Text(
+                        text = label,
+                        style = TextStyle(
+                            fontSize = 7.5.sp,
+                            lineHeight = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
+                        color = p.GlacierIce,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = value,
+                        style = TextStyle(
+                            fontSize = 10.5.sp,
+                            lineHeight = 12.sp,
+                            fontWeight = FontWeight.Black,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                        ),
+                        color = p.SnowdriftPaper,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

@@ -3,10 +3,10 @@ package com.example.games.haftkhabis.ui.components
 import com.example.games.haftkhabis.model.HaftKhabisCard
 import com.example.games.haftkhabis.model.HaftKhabisRank
 import com.example.games.haftkhabis.model.HaftKhabisSuit
-import com.example.games.shelem.model.ShelemCard
-import com.example.games.shelem.model.ShelemCardKind
-import com.example.games.shelem.model.ShelemRank
-import com.example.games.shelem.model.ShelemSuit
+import com.example.core.cards.GuildCardKind as ShelemCardKind
+import com.example.core.cards.GuildPlayingCard as ShelemCard
+import com.example.core.cards.GuildRank as ShelemRank
+import com.example.core.cards.GuildSuit as ShelemSuit
 
 fun HaftKhabisSuit.toShelemSuit(): ShelemSuit = when (this) {
     HaftKhabisSuit.CLUBS -> ShelemSuit.CLUBS

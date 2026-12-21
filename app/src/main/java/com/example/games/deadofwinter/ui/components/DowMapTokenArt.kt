@@ -1,5 +1,7 @@
 package com.example.games.deadofwinter.ui.components
 
+import com.example.core.theme.DeadOfWinterArtPalette
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
@@ -265,22 +267,22 @@ private class PathBuilder(private val t: TokenCanvas) {
 /** Thick laminated punchboard disc with cast shadow, beveled edge and rim highlight. */
 private fun TokenCanvas.punchboardBase(rimEdge: Color, rimFace: Color, rimHi: Color) {
     // Soft cast shadow from the thick token.
-    circle(0.512f, 0.516f, 0.474f, Color(0xFF000000), alpha = 0.16f)
-    circle(0.505f, 0.509f, 0.476f, Color(0xFF000000), alpha = 0.15f)
+    circle(0.512f, 0.516f, 0.474f, DeadOfWinterArtPalette.C_FF000000, alpha = 0.16f)
+    circle(0.505f, 0.509f, 0.476f, DeadOfWinterArtPalette.C_FF000000, alpha = 0.15f)
     // Card-stock thickness and printed rim edge.
-    circle(0.5f, 0.5f, 0.474f, Color(0xFF171112))
+    circle(0.5f, 0.5f, 0.474f, DeadOfWinterArtPalette.C_FF171112)
     circle(0.5f, 0.5f, 0.466f, rimEdge)
     circle(0.5f, 0.5f, 0.452f, rimFace)
     // Sculpted bevel: light catches the upper-left lip, thickness shades lower-right.
     arc(0.5f, 0.5f, 0.459f, 198f, 102f, rimHi, 0.020f, alpha = 0.85f)
     arc(0.5f, 0.5f, 0.447f, 206f, 74f, Color.White, 0.008f, alpha = 0.40f)
-    arc(0.5f, 0.5f, 0.458f, 22f, 104f, Color(0xFF050303), 0.022f, alpha = 0.42f)
-    ring(0.5f, 0.5f, 0.470f, 0.007f, Color(0xFF0B0808), alpha = 0.75f)
+    arc(0.5f, 0.5f, 0.458f, 22f, 104f, DeadOfWinterArtPalette.C_FF050303, 0.022f, alpha = 0.42f)
+    ring(0.5f, 0.5f, 0.470f, 0.007f, DeadOfWinterArtPalette.C_FF0B0808, alpha = 0.75f)
 }
 
 /** Inner rim shadow, glossy lacquer sweep and edge wear drawn over the printed face. */
 private fun TokenCanvas.punchboardGlaze(rimHi: Color) {
-    ring(0.5f, 0.5f, 0.428f, 0.016f, Color(0xFF070505), alpha = 0.42f)
+    ring(0.5f, 0.5f, 0.428f, 0.016f, DeadOfWinterArtPalette.C_FF070505, alpha = 0.42f)
     arc(0.5f, 0.5f, 0.398f, 204f, 72f, Color.White, 0.020f, alpha = 0.15f)
     arc(0.5f, 0.5f, 0.372f, 212f, 44f, Color.White, 0.011f, alpha = 0.10f)
     arc(0.5f, 0.5f, 0.405f, 26f, 52f, Color.White, 0.009f, alpha = 0.05f)
@@ -313,38 +315,38 @@ private fun TokenCanvas.printWear(seed: Int, dark: Color, light: Color, count: I
 // ---------------------------------------------------------------------------------------------
 
 private fun TokenCanvas.drawFrozenStalker() {
-    val skin = Color(0xFF9DB6BF)
-    val skinLight = Color(0xFFC8DDE2)
-    val skinShadow = Color(0xFF46606C)
-    val deep = Color(0xFF243742)
-    val woundRed = Color(0xFF7A2929)
-    val woundDark = Color(0xFF3A1114)
-    val frost = Color(0xFFDDEBF0)
-    val coat = Color(0xFF36434F)
-    val coatDark = Color(0xFF1E2730)
-    val coatLight = Color(0xFF536572)
-    val lip = Color(0xFF5B6085)
+    val skin = DeadOfWinterArtPalette.C_FF9DB6BF
+    val skinLight = DeadOfWinterArtPalette.C_FFC8DDE2
+    val skinShadow = DeadOfWinterArtPalette.C_FF46606C
+    val deep = DeadOfWinterArtPalette.C_FF243742
+    val woundRed = DeadOfWinterArtPalette.C_FF7A2929
+    val woundDark = DeadOfWinterArtPalette.C_FF3A1114
+    val frost = DeadOfWinterArtPalette.C_FFDDEBF0
+    val coat = DeadOfWinterArtPalette.C_FF36434F
+    val coatDark = DeadOfWinterArtPalette.C_FF1E2730
+    val coatLight = DeadOfWinterArtPalette.C_FF536572
+    val lip = DeadOfWinterArtPalette.C_FF5B6085
 
     punchboardBase(
-        rimEdge = Color(0xFF2E2A3C),
-        rimFace = Color(0xFF4B475E),
-        rimHi = Color(0xFFC9C4D6),
+        rimEdge = DeadOfWinterArtPalette.C_FF2E2A3C,
+        rimFace = DeadOfWinterArtPalette.C_FF4B475E,
+        rimHi = DeadOfWinterArtPalette.C_FFC9C4D6,
     )
     clipFace {
         // Cold slate-plum painted backdrop.
         circleBrush(
             0.45f, 0.40f, 0.74f,
             Brush.radialGradient(
-                colors = listOf(Color(0xFF4A4668), Color(0xFF33304C), Color(0xFF1B192C)),
+                colors = listOf(DeadOfWinterArtPalette.C_FF4A4668, DeadOfWinterArtPalette.C_FF33304C, DeadOfWinterArtPalette.C_FF1B192C),
                 center = pt(0.42f, 0.36f),
                 radius = len(0.72f),
             ),
         )
         // Broad dry-brush background strokes.
-        line(0.12f, 0.24f, 0.86f, 0.14f, Color(0xFF636086), 0.075f, alpha = 0.28f)
-        line(0.10f, 0.66f, 0.88f, 0.52f, Color(0xFF151326), 0.085f, alpha = 0.30f)
-        line(0.22f, 0.88f, 0.80f, 0.70f, Color(0xFF464266), 0.060f, alpha = 0.30f)
-        line(0.16f, 0.42f, 0.58f, 0.10f, Color(0xFF7A7A9E), 0.030f, alpha = 0.18f)
+        line(0.12f, 0.24f, 0.86f, 0.14f, DeadOfWinterArtPalette.C_FF636086, 0.075f, alpha = 0.28f)
+        line(0.10f, 0.66f, 0.88f, 0.52f, DeadOfWinterArtPalette.C_FF151326, 0.085f, alpha = 0.30f)
+        line(0.22f, 0.88f, 0.80f, 0.70f, DeadOfWinterArtPalette.C_FF464266, 0.060f, alpha = 0.30f)
+        line(0.16f, 0.42f, 0.58f, 0.10f, DeadOfWinterArtPalette.C_FF7A7A9E, 0.030f, alpha = 0.18f)
         // Frost specks in the air.
         circle(0.18f, 0.22f, 0.012f, frost, alpha = 0.55f)
         circle(0.82f, 0.30f, 0.014f, frost, alpha = 0.45f)
@@ -371,7 +373,7 @@ private fun TokenCanvas.drawFrozenStalker() {
             lineTo(0.46f, 0.98f)
             close()
         }
-        fill(Color(0xFF2B3641)) {
+        fill(DeadOfWinterArtPalette.C_FF2B3641) {
             moveTo(0.55f, 0.98f)
             lineTo(0.58f, 0.84f)
             lineTo(0.63f, 0.745f)
@@ -403,10 +405,10 @@ private fun TokenCanvas.drawFrozenStalker() {
         }
 
         // Neck with a frostbitten bite wound at the collar.
-        roundRect(0.405f, 0.635f, 0.19f, 0.18f, 0.052f, color = Color(0xFF4F6976))
+        roundRect(0.405f, 0.635f, 0.19f, 0.18f, 0.052f, color = DeadOfWinterArtPalette.C_FF4F6976)
         oval(0.50f, 0.75f, 0.085f, 0.04f, deep, alpha = 0.7f)
         // Torn skin rim around the bite.
-        fill(Color(0xFF435E6B)) {
+        fill(DeadOfWinterArtPalette.C_FF435E6B) {
             moveTo(0.292f, 0.75f)
             quadTo(0.325f, 0.69f, 0.385f, 0.70f)
             lineTo(0.432f, 0.755f)
@@ -414,7 +416,7 @@ private fun TokenCanvas.drawFrozenStalker() {
             quadTo(0.35f, 0.862f, 0.305f, 0.825f)
             close()
         }
-        fill(Color(0xFF5A1A1E)) {
+        fill(DeadOfWinterArtPalette.C_FF5A1A1E) {
             moveTo(0.31f, 0.758f)
             quadTo(0.342f, 0.715f, 0.382f, 0.728f)
             lineTo(0.412f, 0.765f)
@@ -438,9 +440,9 @@ private fun TokenCanvas.drawFrozenStalker() {
             close()
         }
         // Jagged tooth punctures around the torn edge.
-        polygon(listOf(0.308f, 0.765f, 0.33f, 0.75f, 0.326f, 0.785f), Color(0xFF2A0C10))
-        polygon(listOf(0.396f, 0.755f, 0.418f, 0.77f, 0.39f, 0.782f), Color(0xFF2A0C10))
-        polygon(listOf(0.34f, 0.828f, 0.36f, 0.842f, 0.372f, 0.816f), Color(0xFF2A0C10))
+        polygon(listOf(0.308f, 0.765f, 0.33f, 0.75f, 0.326f, 0.785f), DeadOfWinterArtPalette.C_FF2A0C10)
+        polygon(listOf(0.396f, 0.755f, 0.418f, 0.77f, 0.39f, 0.782f), DeadOfWinterArtPalette.C_FF2A0C10)
+        polygon(listOf(0.34f, 0.828f, 0.36f, 0.842f, 0.372f, 0.816f), DeadOfWinterArtPalette.C_FF2A0C10)
         line(0.33f, 0.805f, 0.36f, 0.865f, woundRed, 0.016f, alpha = 0.8f)
         circle(0.368f, 0.872f, 0.012f, woundRed, alpha = 0.9f)
         circle(0.326f, 0.79f, 0.007f, skinLight, alpha = 0.8f)
@@ -449,8 +451,8 @@ private fun TokenCanvas.drawFrozenStalker() {
         // Ears, frostbitten at the tips.
         oval(0.29f, 0.505f, 0.045f, 0.072f, skinShadow)
         oval(0.71f, 0.505f, 0.045f, 0.072f, skinShadow)
-        oval(0.292f, 0.50f, 0.024f, 0.040f, Color(0xFF6E8B97))
-        oval(0.708f, 0.50f, 0.024f, 0.040f, Color(0xFF6E8B97))
+        oval(0.292f, 0.50f, 0.024f, 0.040f, DeadOfWinterArtPalette.C_FF6E8B97)
+        oval(0.708f, 0.50f, 0.024f, 0.040f, DeadOfWinterArtPalette.C_FF6E8B97)
         oval(0.294f, 0.465f, 0.020f, 0.018f, frost, alpha = 0.7f)
         oval(0.706f, 0.465f, 0.020f, 0.018f, frost, alpha = 0.65f)
 
@@ -486,7 +488,7 @@ private fun TokenCanvas.drawFrozenStalker() {
             quadTo(0.37f, 0.35f, 0.33f, 0.345f)
             close()
         }
-        fill(Color(0xFF5A7886), alpha = 0.55f) {
+        fill(DeadOfWinterArtPalette.C_FF5A7886, alpha = 0.55f) {
             moveTo(0.60f, 0.55f)
             quadTo(0.67f, 0.54f, 0.665f, 0.61f)
             quadTo(0.635f, 0.66f, 0.60f, 0.63f)
@@ -494,16 +496,16 @@ private fun TokenCanvas.drawFrozenStalker() {
             close()
         }
         // Fever-vein cracks on the temple.
-        outline(Color(0xFF4B6674), 0.011f, alpha = 0.8f) {
+        outline(DeadOfWinterArtPalette.C_FF4B6674, 0.011f, alpha = 0.8f) {
             moveTo(0.36f, 0.335f)
             lineTo(0.40f, 0.365f)
             lineTo(0.39f, 0.395f)
         }
-        line(0.40f, 0.365f, 0.43f, 0.355f, Color(0xFF4B6674), 0.009f, alpha = 0.7f)
+        line(0.40f, 0.365f, 0.43f, 0.355f, DeadOfWinterArtPalette.C_FF4B6674, 0.009f, alpha = 0.7f)
         // Sparse frozen stubble on the sides of the scalp.
-        line(0.655f, 0.27f, 0.675f, 0.30f, Color(0xFF6E8A96), 0.009f, alpha = 0.65f)
-        line(0.668f, 0.31f, 0.686f, 0.345f, Color(0xFF6E8A96), 0.009f, alpha = 0.6f)
-        line(0.33f, 0.35f, 0.315f, 0.385f, Color(0xFF6E8A96), 0.009f, alpha = 0.55f)
+        line(0.655f, 0.27f, 0.675f, 0.30f, DeadOfWinterArtPalette.C_FF6E8A96, 0.009f, alpha = 0.65f)
+        line(0.668f, 0.31f, 0.686f, 0.345f, DeadOfWinterArtPalette.C_FF6E8A96, 0.009f, alpha = 0.6f)
+        line(0.33f, 0.35f, 0.315f, 0.385f, DeadOfWinterArtPalette.C_FF6E8A96, 0.009f, alpha = 0.55f)
 
         // Deep sunken eye sockets; one eye clouded, one dim.
         fill(deep) {
@@ -523,34 +525,34 @@ private fun TokenCanvas.drawFrozenStalker() {
             close()
         }
         // Left: dim murky eye with a small pupil, half-lidded.
-        oval(0.412f, 0.468f, 0.040f, 0.029f, Color(0xFFB3C2C0))
-        circle(0.42f, 0.473f, 0.015f, Color(0xFF27313A))
-        circle(0.413f, 0.463f, 0.005f, Color(0xFFE6EEEE), alpha = 0.85f)
-        arc(0.412f, 0.46f, 0.044f, 195f, 120f, Color(0xFF2B3D47), 0.014f, alpha = 0.85f)
+        oval(0.412f, 0.468f, 0.040f, 0.029f, DeadOfWinterArtPalette.C_FFB3C2C0)
+        circle(0.42f, 0.473f, 0.015f, DeadOfWinterArtPalette.C_FF27313A)
+        circle(0.413f, 0.463f, 0.005f, DeadOfWinterArtPalette.C_FFE6EEEE, alpha = 0.85f)
+        arc(0.412f, 0.46f, 0.044f, 195f, 120f, DeadOfWinterArtPalette.C_FF2B3D47, 0.014f, alpha = 0.85f)
         // Right: smaller milky frozen-over eye, clouded and rimmed with ice.
-        oval(0.607f, 0.466f, 0.039f, 0.031f, Color(0xFFD2E4E8))
+        oval(0.607f, 0.466f, 0.039f, 0.031f, DeadOfWinterArtPalette.C_FFD2E4E8)
         oval(0.598f, 0.458f, 0.016f, 0.011f, Color.White, alpha = 0.6f)
-        arc(0.607f, 0.466f, 0.038f, 190f, 130f, Color(0xFF6E8B98), 0.012f, alpha = 0.9f)
-        arc(0.607f, 0.466f, 0.038f, 20f, 90f, Color(0xFF46606C), 0.010f, alpha = 0.8f)
-        circle(0.628f, 0.478f, 0.008f, Color(0xFF9DB6BF), alpha = 0.7f)
-        outline(Color(0xFF3F5864), 0.012f, alpha = 0.85f) {
+        arc(0.607f, 0.466f, 0.038f, 190f, 130f, DeadOfWinterArtPalette.C_FF6E8B98, 0.012f, alpha = 0.9f)
+        arc(0.607f, 0.466f, 0.038f, 20f, 90f, DeadOfWinterArtPalette.C_FF46606C, 0.010f, alpha = 0.8f)
+        circle(0.628f, 0.478f, 0.008f, DeadOfWinterArtPalette.C_FF9DB6BF, alpha = 0.7f)
+        outline(DeadOfWinterArtPalette.C_FF3F5864, 0.012f, alpha = 0.85f) {
             moveTo(0.565f, 0.448f)
             quadTo(0.61f, 0.425f, 0.658f, 0.448f)
         }
         // Frosted brows and wrinkles.
-        outline(Color(0xFF6E8B98), 0.016f, alpha = 0.9f) {
+        outline(DeadOfWinterArtPalette.C_FF6E8B98, 0.016f, alpha = 0.9f) {
             moveTo(0.33f, 0.392f)
             quadTo(0.40f, 0.355f, 0.485f, 0.392f)
         }
-        outline(Color(0xFFAFC7D0), 0.012f, alpha = 0.85f) {
+        outline(DeadOfWinterArtPalette.C_FFAFC7D0, 0.012f, alpha = 0.85f) {
             moveTo(0.335f, 0.385f)
             quadTo(0.40f, 0.35f, 0.478f, 0.382f)
         }
-        outline(Color(0xFF6E8B98), 0.016f, alpha = 0.9f) {
+        outline(DeadOfWinterArtPalette.C_FF6E8B98, 0.016f, alpha = 0.9f) {
             moveTo(0.52f, 0.39f)
             quadTo(0.60f, 0.35f, 0.682f, 0.39f)
         }
-        outline(Color(0xFFAFC7D0), 0.012f, alpha = 0.85f) {
+        outline(DeadOfWinterArtPalette.C_FFAFC7D0, 0.012f, alpha = 0.85f) {
             moveTo(0.53f, 0.382f)
             quadTo(0.60f, 0.347f, 0.676f, 0.382f)
         }
@@ -578,8 +580,8 @@ private fun TokenCanvas.drawFrozenStalker() {
             close()
         }
         line(0.498f, 0.50f, 0.505f, 0.585f, skinLight, 0.014f, alpha = 0.8f)
-        oval(0.478f, 0.608f, 0.021f, 0.013f, Color(0xFF1B2A34))
-        oval(0.524f, 0.608f, 0.021f, 0.013f, Color(0xFF1B2A34))
+        oval(0.478f, 0.608f, 0.021f, 0.013f, DeadOfWinterArtPalette.C_FF1B2A34)
+        oval(0.524f, 0.608f, 0.021f, 0.013f, DeadOfWinterArtPalette.C_FF1B2A34)
         oval(0.50f, 0.602f, 0.020f, 0.013f, frost, alpha = 0.65f)
 
         // Frozen agape mouth with chipped teeth and rime along the lips.
@@ -591,7 +593,7 @@ private fun TokenCanvas.drawFrozenStalker() {
             quadTo(0.348f, 0.735f, 0.375f, 0.665f)
             close()
         }
-        fill(Color(0xFF121222)) {
+        fill(DeadOfWinterArtPalette.C_FF121222) {
             moveTo(0.395f, 0.685f)
             quadTo(0.50f, 0.655f, 0.605f, 0.685f)
             quadTo(0.625f, 0.735f, 0.565f, 0.758f)
@@ -600,11 +602,11 @@ private fun TokenCanvas.drawFrozenStalker() {
             close()
         }
         // Chipped, uneven teeth.
-        polygon(listOf(0.428f, 0.676f, 0.46f, 0.674f, 0.462f, 0.712f, 0.436f, 0.708f), Color(0xFFCDD9D8))
-        polygon(listOf(0.474f, 0.670f, 0.512f, 0.670f, 0.510f, 0.716f, 0.478f, 0.714f), Color(0xFFDCE6E5))
-        polygon(listOf(0.524f, 0.674f, 0.556f, 0.678f, 0.55f, 0.708f, 0.522f, 0.712f), Color(0xFFC6D2D1))
-        polygon(listOf(0.44f, 0.75f, 0.466f, 0.735f, 0.472f, 0.764f, 0.45f, 0.766f), Color(0xFFB9C6C6))
-        polygon(listOf(0.54f, 0.748f, 0.566f, 0.742f, 0.56f, 0.764f, 0.538f, 0.76f), Color(0xFFBECBCB))
+        polygon(listOf(0.428f, 0.676f, 0.46f, 0.674f, 0.462f, 0.712f, 0.436f, 0.708f), DeadOfWinterArtPalette.C_FFCDD9D8)
+        polygon(listOf(0.474f, 0.670f, 0.512f, 0.670f, 0.510f, 0.716f, 0.478f, 0.714f), DeadOfWinterArtPalette.C_FFDCE6E5)
+        polygon(listOf(0.524f, 0.674f, 0.556f, 0.678f, 0.55f, 0.708f, 0.522f, 0.712f), DeadOfWinterArtPalette.C_FFC6D2D1)
+        polygon(listOf(0.44f, 0.75f, 0.466f, 0.735f, 0.472f, 0.764f, 0.45f, 0.766f), DeadOfWinterArtPalette.C_FFB9C6C6)
+        polygon(listOf(0.54f, 0.748f, 0.566f, 0.742f, 0.56f, 0.764f, 0.538f, 0.76f), DeadOfWinterArtPalette.C_FFBECBCB)
         // Frozen breath crust on the lower lip.
         outline(frost, 0.014f, alpha = 0.8f) {
             moveTo(0.41f, 0.756f)
@@ -612,34 +614,34 @@ private fun TokenCanvas.drawFrozenStalker() {
         }
         circle(0.402f, 0.728f, 0.010f, frost, alpha = 0.85f)
         circle(0.604f, 0.724f, 0.009f, frost, alpha = 0.75f)
-        line(0.61f, 0.71f, 0.63f, 0.76f, Color(0xFFB5D0D9), 0.013f, alpha = 0.75f)
-        line(0.485f, 0.765f, 0.49f, 0.785f, Color(0xFF3F4C68), 0.010f, alpha = 0.8f)
+        line(0.61f, 0.71f, 0.63f, 0.76f, DeadOfWinterArtPalette.C_FFB5D0D9, 0.013f, alpha = 0.75f)
+        line(0.485f, 0.765f, 0.49f, 0.785f, DeadOfWinterArtPalette.C_FF3F4C68, 0.010f, alpha = 0.8f)
         // Cheek hollows and grime.
         oval(0.375f, 0.59f, 0.032f, 0.055f, skinShadow, alpha = 0.55f)
         oval(0.63f, 0.585f, 0.032f, 0.050f, skinShadow, alpha = 0.45f)
-        oval(0.44f, 0.39f, 0.035f, 0.018f, Color(0xFF3F5864), alpha = 0.35f)
+        oval(0.44f, 0.39f, 0.035f, 0.018f, DeadOfWinterArtPalette.C_FF3F5864, alpha = 0.35f)
         // Frost cracks spreading from the temple and brow.
-        outline(Color(0xFF4E6A76), 0.010f, alpha = 0.75f) {
+        outline(DeadOfWinterArtPalette.C_FF4E6A76, 0.010f, alpha = 0.75f) {
             moveTo(0.655f, 0.31f)
             lineTo(0.625f, 0.345f)
             lineTo(0.64f, 0.375f)
         }
-        line(0.625f, 0.345f, 0.60f, 0.335f, Color(0xFF4E6A76), 0.008f, alpha = 0.65f)
+        line(0.625f, 0.345f, 0.60f, 0.335f, DeadOfWinterArtPalette.C_FF4E6A76, 0.008f, alpha = 0.65f)
         // Rime crystals on scalp and brow.
         circle(0.36f, 0.255f, 0.012f, Color.White, alpha = 0.7f)
         circle(0.53f, 0.215f, 0.010f, frost, alpha = 0.8f)
         line(0.345f, 0.275f, 0.375f, 0.275f, frost, 0.009f, alpha = 0.7f)
         line(0.36f, 0.26f, 0.36f, 0.29f, frost, 0.009f, alpha = 0.7f)
         // Wisps of frozen grey hair above the ears.
-        line(0.31f, 0.365f, 0.285f, 0.405f, Color(0xFF8FAAB5), 0.012f, alpha = 0.8f)
-        line(0.325f, 0.35f, 0.305f, 0.39f, Color(0xFF8FAAB5), 0.010f, alpha = 0.7f)
-        line(0.685f, 0.36f, 0.712f, 0.40f, Color(0xFF8FAAB5), 0.011f, alpha = 0.7f)
+        line(0.31f, 0.365f, 0.285f, 0.405f, DeadOfWinterArtPalette.C_FF8FAAB5, 0.012f, alpha = 0.8f)
+        line(0.325f, 0.35f, 0.305f, 0.39f, DeadOfWinterArtPalette.C_FF8FAAB5, 0.010f, alpha = 0.7f)
+        line(0.685f, 0.36f, 0.712f, 0.40f, DeadOfWinterArtPalette.C_FF8FAAB5, 0.011f, alpha = 0.7f)
         // Mottled cold bruising along the left jaw.
-        oval(0.35f, 0.56f, 0.035f, 0.045f, Color(0xFF6C8394), alpha = 0.35f)
+        oval(0.35f, 0.56f, 0.035f, 0.045f, DeadOfWinterArtPalette.C_FF6C8394, alpha = 0.35f)
 
-        printWear(seed = 31, dark = Color(0xFF0E0D18), light = frost, count = 26)
+        printWear(seed = 31, dark = DeadOfWinterArtPalette.C_FF0E0D18, light = frost, count = 26)
     }
-    punchboardGlaze(Color(0xFFC9C4D6))
+    punchboardGlaze(DeadOfWinterArtPalette.C_FFC9C4D6)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -647,39 +649,39 @@ private fun TokenCanvas.drawFrozenStalker() {
 // ---------------------------------------------------------------------------------------------
 
 private fun TokenCanvas.drawRavenousBiter() {
-    val skin = Color(0xFFAC8470)
-    val skinLight = Color(0xFFD3AD92)
-    val skinShadow = Color(0xFF6A4538)
-    val deep = Color(0xFF2C1915)
-    val sclera = Color(0xFFD8C9A0)
-    val hair = Color(0xFF291F1A)
-    val hairLight = Color(0xFF4C382B)
-    val tooth = Color(0xFFC8BA92)
-    val lip = Color(0xFF5C3230)
+    val skin = DeadOfWinterArtPalette.C_FFAC8470
+    val skinLight = DeadOfWinterArtPalette.C_FFD3AD92
+    val skinShadow = DeadOfWinterArtPalette.C_FF6A4538
+    val deep = DeadOfWinterArtPalette.C_FF2C1915
+    val sclera = DeadOfWinterArtPalette.C_FFD8C9A0
+    val hair = DeadOfWinterArtPalette.C_FF291F1A
+    val hairLight = DeadOfWinterArtPalette.C_FF4C382B
+    val tooth = DeadOfWinterArtPalette.C_FFC8BA92
+    val lip = DeadOfWinterArtPalette.C_FF5C3230
 
     punchboardBase(
-        rimEdge = Color(0xFF332021),
-        rimFace = Color(0xFF4E2D2D),
-        rimHi = Color(0xFFD2B7A6),
+        rimEdge = DeadOfWinterArtPalette.C_FF332021,
+        rimFace = DeadOfWinterArtPalette.C_FF4E2D2D,
+        rimHi = DeadOfWinterArtPalette.C_FFD2B7A6,
     )
     clipFace {
         // Rust-maroon painted backdrop.
         circleBrush(
             0.45f, 0.40f, 0.74f,
             Brush.radialGradient(
-                colors = listOf(Color(0xFF63332F), Color(0xFF462222), Color(0xFF261214)),
+                colors = listOf(DeadOfWinterArtPalette.C_FF63332F, DeadOfWinterArtPalette.C_FF462222, DeadOfWinterArtPalette.C_FF261214),
                 center = pt(0.43f, 0.35f),
                 radius = len(0.72f),
             ),
         )
         // Broad dry-brush strokes.
-        line(0.10f, 0.20f, 0.86f, 0.12f, Color(0xFF7C4136), 0.080f, alpha = 0.30f)
-        line(0.10f, 0.68f, 0.90f, 0.54f, Color(0xFF1C0E10), 0.090f, alpha = 0.30f)
-        line(0.20f, 0.88f, 0.82f, 0.72f, Color(0xFF5C2C2A), 0.060f, alpha = 0.30f)
-        line(0.16f, 0.44f, 0.50f, 0.10f, Color(0xFF935346), 0.034f, alpha = 0.18f)
+        line(0.10f, 0.20f, 0.86f, 0.12f, DeadOfWinterArtPalette.C_FF7C4136, 0.080f, alpha = 0.30f)
+        line(0.10f, 0.68f, 0.90f, 0.54f, DeadOfWinterArtPalette.C_FF1C0E10, 0.090f, alpha = 0.30f)
+        line(0.20f, 0.88f, 0.82f, 0.72f, DeadOfWinterArtPalette.C_FF5C2C2A, 0.060f, alpha = 0.30f)
+        line(0.16f, 0.44f, 0.50f, 0.10f, DeadOfWinterArtPalette.C_FF935346, 0.034f, alpha = 0.18f)
 
         // Broad dark jacket shoulders.
-        fill(Color(0xFF272326)) {
+        fill(DeadOfWinterArtPalette.C_FF272326) {
             moveTo(0.04f, 0.98f)
             lineTo(0.11f, 0.83f)
             quadTo(0.20f, 0.715f, 0.38f, 0.695f)
@@ -688,7 +690,7 @@ private fun TokenCanvas.drawRavenousBiter() {
             lineTo(0.96f, 0.98f)
             close()
         }
-        fill(Color(0xFF3A3332)) {
+        fill(DeadOfWinterArtPalette.C_FF3A3332) {
             moveTo(0.12f, 0.98f)
             lineTo(0.18f, 0.83f)
             quadTo(0.25f, 0.75f, 0.36f, 0.73f)
@@ -697,7 +699,7 @@ private fun TokenCanvas.drawRavenousBiter() {
             lineTo(0.28f, 0.98f)
             close()
         }
-        fill(Color(0xFF302B2C)) {
+        fill(DeadOfWinterArtPalette.C_FF302B2C) {
             moveTo(0.56f, 0.79f)
             lineTo(0.65f, 0.73f)
             quadTo(0.77f, 0.755f, 0.85f, 0.85f)
@@ -706,7 +708,7 @@ private fun TokenCanvas.drawRavenousBiter() {
             close()
         }
         // Rust-red shirt collar peeking out.
-        fill(Color(0xFF6A3A2C)) {
+        fill(DeadOfWinterArtPalette.C_FF6A3A2C) {
             moveTo(0.42f, 0.74f)
             lineTo(0.50f, 0.83f)
             lineTo(0.58f, 0.74f)
@@ -715,19 +717,19 @@ private fun TokenCanvas.drawRavenousBiter() {
             close()
         }
         // Jacket collar folds.
-        outline(Color(0xFF514847), 0.020f, alpha = 0.85f) {
+        outline(DeadOfWinterArtPalette.C_FF514847, 0.020f, alpha = 0.85f) {
             moveTo(0.23f, 0.79f)
             quadTo(0.31f, 0.80f, 0.37f, 0.76f)
         }
-        outline(Color(0xFF514847), 0.018f, alpha = 0.75f) {
+        outline(DeadOfWinterArtPalette.C_FF514847, 0.018f, alpha = 0.75f) {
             moveTo(0.75f, 0.795f)
             quadTo(0.68f, 0.80f, 0.63f, 0.77f)
         }
-        line(0.15f, 0.89f, 0.26f, 0.89f, Color(0xFF776B66), 0.010f, alpha = 0.55f)
-        line(0.74f, 0.88f, 0.85f, 0.89f, Color(0xFF776B66), 0.010f, alpha = 0.5f)
+        line(0.15f, 0.89f, 0.26f, 0.89f, DeadOfWinterArtPalette.C_FF776B66, 0.010f, alpha = 0.55f)
+        line(0.74f, 0.88f, 0.85f, 0.89f, DeadOfWinterArtPalette.C_FF776B66, 0.010f, alpha = 0.5f)
 
         // Thick neck.
-        roundRect(0.405f, 0.64f, 0.19f, 0.17f, 0.05f, color = Color(0xFF6E4A3B))
+        roundRect(0.405f, 0.64f, 0.19f, 0.17f, 0.05f, color = DeadOfWinterArtPalette.C_FF6E4A3B)
         oval(0.50f, 0.75f, 0.085f, 0.038f, deep, alpha = 0.55f)
         oval(0.475f, 0.70f, 0.045f, 0.022f, skinShadow, alpha = 0.6f)
 
@@ -736,8 +738,8 @@ private fun TokenCanvas.drawRavenousBiter() {
         oval(0.715f, 0.505f, 0.050f, 0.078f, skinShadow)
         oval(0.288f, 0.505f, 0.030f, 0.050f, skin)
         oval(0.712f, 0.505f, 0.030f, 0.050f, skin)
-        oval(0.288f, 0.512f, 0.015f, 0.028f, Color(0xFF4E3028), alpha = 0.8f)
-        oval(0.712f, 0.512f, 0.015f, 0.028f, Color(0xFF4E3028), alpha = 0.8f)
+        oval(0.288f, 0.512f, 0.015f, 0.028f, DeadOfWinterArtPalette.C_FF4E3028, alpha = 0.8f)
+        oval(0.712f, 0.512f, 0.015f, 0.028f, DeadOfWinterArtPalette.C_FF4E3028, alpha = 0.8f)
 
         // Square-jawed head.
         fill(skin) {
@@ -762,16 +764,16 @@ private fun TokenCanvas.drawRavenousBiter() {
         }
         // Forehead and cheek highlights.
         oval(0.435f, 0.315f, 0.105f, 0.058f, skinLight, alpha = 0.6f)
-        oval(0.355f, 0.56f, 0.055f, 0.045f, Color(0xFFC7604A), alpha = 0.35f)
-        oval(0.645f, 0.56f, 0.055f, 0.045f, Color(0xFFC7604A), alpha = 0.30f)
+        oval(0.355f, 0.56f, 0.055f, 0.045f, DeadOfWinterArtPalette.C_FFC7604A, alpha = 0.35f)
+        oval(0.645f, 0.56f, 0.055f, 0.045f, DeadOfWinterArtPalette.C_FFC7604A, alpha = 0.30f)
         // Corpse mottling and bruising.
-        oval(0.36f, 0.615f, 0.050f, 0.040f, Color(0xFF7A4C3E), alpha = 0.45f)
-        oval(0.63f, 0.40f, 0.055f, 0.028f, Color(0xFF8A5A4A), alpha = 0.35f)
-        oval(0.46f, 0.565f, 0.040f, 0.022f, Color(0xFF9E5A48), alpha = 0.35f)
-        circle(0.66f, 0.59f, 0.018f, Color(0xFF5B3A2E), alpha = 0.45f)
-        oval(0.44f, 0.34f, 0.070f, 0.030f, Color(0xFF8A5A4A), alpha = 0.28f)
+        oval(0.36f, 0.615f, 0.050f, 0.040f, DeadOfWinterArtPalette.C_FF7A4C3E, alpha = 0.45f)
+        oval(0.63f, 0.40f, 0.055f, 0.028f, DeadOfWinterArtPalette.C_FF8A5A4A, alpha = 0.35f)
+        oval(0.46f, 0.565f, 0.040f, 0.022f, DeadOfWinterArtPalette.C_FF9E5A48, alpha = 0.35f)
+        circle(0.66f, 0.59f, 0.018f, DeadOfWinterArtPalette.C_FF5B3A2E, alpha = 0.45f)
+        oval(0.44f, 0.34f, 0.070f, 0.030f, DeadOfWinterArtPalette.C_FF8A5A4A, alpha = 0.28f)
         // Stubble shadow across jaw and chin.
-        fill(Color(0xFF4A3A34), alpha = 0.30f) {
+        fill(DeadOfWinterArtPalette.C_FF4A3A34, alpha = 0.30f) {
             moveTo(0.31f, 0.64f)
             quadTo(0.38f, 0.70f, 0.50f, 0.715f)
             quadTo(0.62f, 0.70f, 0.69f, 0.64f)
@@ -784,7 +786,7 @@ private fun TokenCanvas.drawRavenousBiter() {
             0.55f to 0.77f, 0.60f to 0.75f, 0.64f to 0.72f, 0.39f to 0.70f,
             0.47f to 0.73f, 0.53f to 0.74f, 0.59f to 0.71f, 0.67f to 0.68f,
         )
-        for ((sx, sy) in stubble) circle(sx, sy, 0.007f, Color(0xFF2E211C), alpha = 0.55f)
+        for ((sx, sy) in stubble) circle(sx, sy, 0.007f, DeadOfWinterArtPalette.C_FF2E211C, alpha = 0.55f)
 
         // Short cropped dark hair with an uneven, tufted choppy hairline.
         fill(hair) {
@@ -824,14 +826,14 @@ private fun TokenCanvas.drawRavenousBiter() {
         line(0.705f, 0.40f, 0.698f, 0.51f, hair, 0.026f)
 
         // Heavy raised brows.
-        fill(Color(0xFF2A1C16)) {
+        fill(DeadOfWinterArtPalette.C_FF2A1C16) {
             moveTo(0.31f, 0.405f)
             quadTo(0.38f, 0.335f, 0.485f, 0.375f)
             lineTo(0.48f, 0.405f)
             quadTo(0.39f, 0.375f, 0.32f, 0.435f)
             close()
         }
-        fill(Color(0xFF2A1C16)) {
+        fill(DeadOfWinterArtPalette.C_FF2A1C16) {
             moveTo(0.69f, 0.405f)
             quadTo(0.62f, 0.335f, 0.515f, 0.375f)
             lineTo(0.52f, 0.405f)
@@ -849,14 +851,14 @@ private fun TokenCanvas.drawRavenousBiter() {
         }
 
         // Wide staring eyes.
-        fill(Color(0xFF5A3128), alpha = 0.8f) {
+        fill(DeadOfWinterArtPalette.C_FF5A3128, alpha = 0.8f) {
             moveTo(0.315f, 0.465f)
             quadTo(0.39f, 0.375f, 0.49f, 0.415f)
             quadTo(0.52f, 0.475f, 0.48f, 0.535f)
             quadTo(0.39f, 0.565f, 0.33f, 0.52f)
             close()
         }
-        fill(Color(0xFF5A3128), alpha = 0.8f) {
+        fill(DeadOfWinterArtPalette.C_FF5A3128, alpha = 0.8f) {
             moveTo(0.685f, 0.462f)
             quadTo(0.61f, 0.375f, 0.515f, 0.412f)
             quadTo(0.485f, 0.472f, 0.52f, 0.532f)
@@ -864,7 +866,7 @@ private fun TokenCanvas.drawRavenousBiter() {
             close()
         }
         // Yellowed sclera: left eye squinted, right eye wide and bulging.
-        fill(Color(0xFFCEC096)) {
+        fill(DeadOfWinterArtPalette.C_FFCEC096) {
             moveTo(0.335f, 0.472f)
             quadTo(0.39f, 0.418f, 0.468f, 0.438f)
             quadTo(0.498f, 0.47f, 0.468f, 0.508f)
@@ -879,30 +881,30 @@ private fun TokenCanvas.drawRavenousBiter() {
             close()
         }
         // Bloodshot threads.
-        line(0.352f, 0.455f, 0.392f, 0.472f, Color(0xFFA8453A), 0.010f, alpha = 0.75f)
-        line(0.38f, 0.438f, 0.37f, 0.465f, Color(0xFFA8453A), 0.009f, alpha = 0.65f)
-        line(0.648f, 0.452f, 0.612f, 0.47f, Color(0xFFA8453A), 0.010f, alpha = 0.75f)
-        line(0.622f, 0.435f, 0.632f, 0.462f, Color(0xFFA8453A), 0.009f, alpha = 0.65f)
+        line(0.352f, 0.455f, 0.392f, 0.472f, DeadOfWinterArtPalette.C_FFA8453A, 0.010f, alpha = 0.75f)
+        line(0.38f, 0.438f, 0.37f, 0.465f, DeadOfWinterArtPalette.C_FFA8453A, 0.009f, alpha = 0.65f)
+        line(0.648f, 0.452f, 0.612f, 0.47f, DeadOfWinterArtPalette.C_FFA8453A, 0.010f, alpha = 0.75f)
+        line(0.622f, 0.435f, 0.632f, 0.462f, DeadOfWinterArtPalette.C_FFA8453A, 0.009f, alpha = 0.65f)
         // Small dark irises and pinpoint pupils; left iris tucked under the lid.
-        circle(0.42f, 0.478f, 0.028f, Color(0xFF5E4226))
-        circle(0.582f, 0.47f, 0.027f, Color(0xFF5E4226))
-        circle(0.422f, 0.48f, 0.015f, Color(0xFF120B08))
-        circle(0.58f, 0.472f, 0.014f, Color(0xFF120B08))
-        circle(0.409f, 0.467f, 0.006f, Color(0xFFEDE3C6), alpha = 0.8f)
-        circle(0.568f, 0.457f, 0.006f, Color(0xFFEDE3C6), alpha = 0.8f)
+        circle(0.42f, 0.478f, 0.028f, DeadOfWinterArtPalette.C_FF5E4226)
+        circle(0.582f, 0.47f, 0.027f, DeadOfWinterArtPalette.C_FF5E4226)
+        circle(0.422f, 0.48f, 0.015f, DeadOfWinterArtPalette.C_FF120B08)
+        circle(0.58f, 0.472f, 0.014f, DeadOfWinterArtPalette.C_FF120B08)
+        circle(0.409f, 0.467f, 0.006f, DeadOfWinterArtPalette.C_FFEDE3C6, alpha = 0.8f)
+        circle(0.568f, 0.457f, 0.006f, DeadOfWinterArtPalette.C_FFEDE3C6, alpha = 0.8f)
         // Heavy upper lids and sagging lower bags.
-        outline(Color(0xFF2E1D16), 0.024f) {
+        outline(DeadOfWinterArtPalette.C_FF2E1D16, 0.024f) {
             moveTo(0.328f, 0.468f)
             quadTo(0.39f, 0.408f, 0.474f, 0.434f)
             quadTo(0.496f, 0.45f, 0.50f, 0.47f)
         }
-        outline(Color(0xFF2E1D16), 0.020f) {
+        outline(DeadOfWinterArtPalette.C_FF2E1D16, 0.020f) {
             moveTo(0.668f, 0.46f)
             quadTo(0.605f, 0.398f, 0.522f, 0.43f)
             quadTo(0.5f, 0.446f, 0.498f, 0.466f)
         }
         // Heavy under-lid fold on the squinted eye.
-        outline(Color(0xFF3B231A), 0.012f, alpha = 0.8f) {
+        outline(DeadOfWinterArtPalette.C_FF3B231A, 0.012f, alpha = 0.8f) {
             moveTo(0.342f, 0.505f)
             quadTo(0.40f, 0.534f, 0.468f, 0.505f)
         }
@@ -925,9 +927,9 @@ private fun TokenCanvas.drawRavenousBiter() {
             close()
         }
         line(0.496f, 0.505f, 0.49f, 0.575f, skinLight, 0.015f, alpha = 0.75f)
-        oval(0.472f, 0.598f, 0.024f, 0.014f, Color(0xFF22120E))
-        oval(0.526f, 0.598f, 0.024f, 0.014f, Color(0xFF22120E))
-        oval(0.50f, 0.575f, 0.030f, 0.020f, Color(0xFFC25E48), alpha = 0.45f)
+        oval(0.472f, 0.598f, 0.024f, 0.014f, DeadOfWinterArtPalette.C_FF22120E)
+        oval(0.526f, 0.598f, 0.024f, 0.014f, DeadOfWinterArtPalette.C_FF22120E)
+        oval(0.50f, 0.575f, 0.030f, 0.020f, DeadOfWinterArtPalette.C_FFC25E48, alpha = 0.45f)
 
         // Nasolabial snarl creases.
         outline(skinShadow, 0.017f, alpha = 0.9f) {
@@ -948,7 +950,7 @@ private fun TokenCanvas.drawRavenousBiter() {
             quadTo(0.305f, 0.735f, 0.335f, 0.655f)
             close()
         }
-        fill(Color(0xFF1D0B0B)) {
+        fill(DeadOfWinterArtPalette.C_FF1D0B0B) {
             moveTo(0.365f, 0.675f)
             quadTo(0.50f, 0.638f, 0.635f, 0.675f)
             quadTo(0.655f, 0.735f, 0.59f, 0.762f)
@@ -957,7 +959,7 @@ private fun TokenCanvas.drawRavenousBiter() {
             close()
         }
         // Dark gums.
-        fill(Color(0xFF6B2B26)) {
+        fill(DeadOfWinterArtPalette.C_FF6B2B26) {
             moveTo(0.375f, 0.68f)
             quadTo(0.50f, 0.645f, 0.625f, 0.68f)
             quadTo(0.60f, 0.70f, 0.50f, 0.685f)
@@ -966,20 +968,20 @@ private fun TokenCanvas.drawRavenousBiter() {
         }
         // Upper blunt teeth, uneven and gapped.
         polygon(listOf(0.392f, 0.678f, 0.43f, 0.672f, 0.432f, 0.725f, 0.398f, 0.722f), tooth)
-        polygon(listOf(0.44f, 0.668f, 0.478f, 0.666f, 0.478f, 0.732f, 0.442f, 0.73f), Color(0xFFD3C59D))
+        polygon(listOf(0.44f, 0.668f, 0.478f, 0.666f, 0.478f, 0.732f, 0.442f, 0.73f), DeadOfWinterArtPalette.C_FFD3C59D)
         polygon(listOf(0.49f, 0.664f, 0.522f, 0.666f, 0.52f, 0.722f, 0.49f, 0.73f), tooth)
-        polygon(listOf(0.545f, 0.67f, 0.585f, 0.678f, 0.58f, 0.724f, 0.547f, 0.716f), Color(0xFFBDAF88))
+        polygon(listOf(0.545f, 0.67f, 0.585f, 0.678f, 0.58f, 0.724f, 0.547f, 0.716f), DeadOfWinterArtPalette.C_FFBDAF88)
         // Lower teeth, crooked and shorter.
-        polygon(listOf(0.416f, 0.765f, 0.45f, 0.745f, 0.454f, 0.778f, 0.422f, 0.785f), Color(0xFFBBAE87))
+        polygon(listOf(0.416f, 0.765f, 0.45f, 0.745f, 0.454f, 0.778f, 0.422f, 0.785f), DeadOfWinterArtPalette.C_FFBBAE87)
         polygon(listOf(0.475f, 0.748f, 0.512f, 0.746f, 0.512f, 0.782f, 0.478f, 0.786f), tooth)
-        polygon(listOf(0.55f, 0.752f, 0.588f, 0.758f, 0.58f, 0.782f, 0.544f, 0.778f), Color(0xFFB5A781))
+        polygon(listOf(0.55f, 0.752f, 0.588f, 0.758f, 0.58f, 0.782f, 0.544f, 0.778f), DeadOfWinterArtPalette.C_FFB5A781)
         // Tongue in the shadow.
-        oval(0.505f, 0.745f, 0.070f, 0.028f, Color(0xFF7D3C3A), alpha = 0.85f)
+        oval(0.505f, 0.745f, 0.070f, 0.028f, DeadOfWinterArtPalette.C_FF7D3C3A, alpha = 0.85f)
         // Spit/blood strand at the corner.
-        line(0.632f, 0.69f, 0.662f, 0.76f, Color(0xFF7E2424), 0.014f, alpha = 0.85f)
-        circle(0.664f, 0.772f, 0.012f, Color(0xFF7E2424), alpha = 0.9f)
+        line(0.632f, 0.69f, 0.662f, 0.76f, DeadOfWinterArtPalette.C_FF7E2424, 0.014f, alpha = 0.85f)
+        circle(0.664f, 0.772f, 0.012f, DeadOfWinterArtPalette.C_FF7E2424, alpha = 0.9f)
         // Lower-lip highlight and chin crease.
-        outline(Color(0xFF865D52), 0.012f, alpha = 0.7f) {
+        outline(DeadOfWinterArtPalette.C_FF865D52, 0.012f, alpha = 0.7f) {
             moveTo(0.42f, 0.782f)
             quadTo(0.50f, 0.802f, 0.58f, 0.78f)
         }
@@ -988,17 +990,17 @@ private fun TokenCanvas.drawRavenousBiter() {
             quadTo(0.50f, 0.826f, 0.56f, 0.812f)
         }
         // Blood running down the chin and collar.
-        line(0.47f, 0.80f, 0.475f, 0.86f, Color(0xFF6E2020), 0.014f, alpha = 0.8f)
-        line(0.55f, 0.79f, 0.545f, 0.845f, Color(0xFF6E2020), 0.011f, alpha = 0.75f)
-        circle(0.476f, 0.872f, 0.010f, Color(0xFF6E2020), alpha = 0.85f)
+        line(0.47f, 0.80f, 0.475f, 0.86f, DeadOfWinterArtPalette.C_FF6E2020, 0.014f, alpha = 0.8f)
+        line(0.55f, 0.79f, 0.545f, 0.845f, DeadOfWinterArtPalette.C_FF6E2020, 0.011f, alpha = 0.75f)
+        circle(0.476f, 0.872f, 0.010f, DeadOfWinterArtPalette.C_FF6E2020, alpha = 0.85f)
         // Dirt smudge and a scab on the cheek.
-        oval(0.63f, 0.60f, 0.030f, 0.022f, Color(0xFF5B3A2E), alpha = 0.45f)
-        line(0.35f, 0.545f, 0.38f, 0.56f, Color(0xFF7A2A26), 0.010f, alpha = 0.75f)
-        line(0.36f, 0.56f, 0.385f, 0.55f, Color(0xFF7A2A26), 0.010f, alpha = 0.75f)
+        oval(0.63f, 0.60f, 0.030f, 0.022f, DeadOfWinterArtPalette.C_FF5B3A2E, alpha = 0.45f)
+        line(0.35f, 0.545f, 0.38f, 0.56f, DeadOfWinterArtPalette.C_FF7A2A26, 0.010f, alpha = 0.75f)
+        line(0.36f, 0.56f, 0.385f, 0.55f, DeadOfWinterArtPalette.C_FF7A2A26, 0.010f, alpha = 0.75f)
 
-        printWear(seed = 57, dark = Color(0xFF170C0C), light = Color(0xFFE5CBB8), count = 26)
+        printWear(seed = 57, dark = DeadOfWinterArtPalette.C_FF170C0C, light = DeadOfWinterArtPalette.C_FFE5CBB8, count = 26)
     }
-    punchboardGlaze(Color(0xFFD2B7A6))
+    punchboardGlaze(DeadOfWinterArtPalette.C_FFD2B7A6)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1006,38 +1008,38 @@ private fun TokenCanvas.drawRavenousBiter() {
 // ---------------------------------------------------------------------------------------------
 
 private fun TokenCanvas.drawHollowRunner() {
-    val skin = Color(0xFFA5A186)
-    val skinLight = Color(0xFFCAC3A2)
-    val skinShadow = Color(0xFF4D4B3E)
-    val deep = Color(0xFF201E18)
-    val hairBase = Color(0xFF33261B)
-    val hairMid = Color(0xFF4E3824)
-    val hairHi = Color(0xFF7E6238)
-    val coat = Color(0xFF3C382C)
-    val coatDark = Color(0xFF23211A)
-    val tooth = Color(0xFFCFC4A2)
-    val lip = Color(0xFF5E4247)
+    val skin = DeadOfWinterArtPalette.C_FFA5A186
+    val skinLight = DeadOfWinterArtPalette.C_FFCAC3A2
+    val skinShadow = DeadOfWinterArtPalette.C_FF4D4B3E
+    val deep = DeadOfWinterArtPalette.C_FF201E18
+    val hairBase = DeadOfWinterArtPalette.C_FF33261B
+    val hairMid = DeadOfWinterArtPalette.C_FF4E3824
+    val hairHi = DeadOfWinterArtPalette.C_FF7E6238
+    val coat = DeadOfWinterArtPalette.C_FF3C382C
+    val coatDark = DeadOfWinterArtPalette.C_FF23211A
+    val tooth = DeadOfWinterArtPalette.C_FFCFC4A2
+    val lip = DeadOfWinterArtPalette.C_FF5E4247
 
     punchboardBase(
-        rimEdge = Color(0xFF2E2029),
-        rimFace = Color(0xFF493543),
-        rimHi = Color(0xFFCDB5BE),
+        rimEdge = DeadOfWinterArtPalette.C_FF2E2029,
+        rimFace = DeadOfWinterArtPalette.C_FF493543,
+        rimHi = DeadOfWinterArtPalette.C_FFCDB5BE,
     )
     clipFace {
         // Muted plum-maroon painted backdrop.
         circleBrush(
             0.45f, 0.40f, 0.74f,
             Brush.radialGradient(
-                colors = listOf(Color(0xFF56303E), Color(0xFF3B212C), Color(0xFF21121A)),
+                colors = listOf(DeadOfWinterArtPalette.C_FF56303E, DeadOfWinterArtPalette.C_FF3B212C, DeadOfWinterArtPalette.C_FF21121A),
                 center = pt(0.43f, 0.36f),
                 radius = len(0.72f),
             ),
         )
         // Broad dry-brush strokes.
-        line(0.10f, 0.22f, 0.86f, 0.12f, Color(0xFF6E3E4E), 0.075f, alpha = 0.28f)
-        line(0.10f, 0.66f, 0.88f, 0.52f, Color(0xFF180C13), 0.090f, alpha = 0.32f)
-        line(0.20f, 0.88f, 0.82f, 0.72f, Color(0xFF4C2A38), 0.060f, alpha = 0.28f)
-        line(0.16f, 0.44f, 0.54f, 0.10f, Color(0xFF815064), 0.030f, alpha = 0.18f)
+        line(0.10f, 0.22f, 0.86f, 0.12f, DeadOfWinterArtPalette.C_FF6E3E4E, 0.075f, alpha = 0.28f)
+        line(0.10f, 0.66f, 0.88f, 0.52f, DeadOfWinterArtPalette.C_FF180C13, 0.090f, alpha = 0.32f)
+        line(0.20f, 0.88f, 0.82f, 0.72f, DeadOfWinterArtPalette.C_FF4C2A38, 0.060f, alpha = 0.28f)
+        line(0.16f, 0.44f, 0.54f, 0.10f, DeadOfWinterArtPalette.C_FF815064, 0.030f, alpha = 0.18f)
 
         // Long stringy hair mass falling over the shoulders.
         fill(hairBase) {
@@ -1074,9 +1076,9 @@ private fun TokenCanvas.drawHollowRunner() {
             close()
         }
         line(0.27f, 0.36f, 0.24f, 0.78f, hairHi, 0.020f, alpha = 0.55f)
-        line(0.31f, 0.32f, 0.28f, 0.86f, Color(0xFF735530), 0.016f, alpha = 0.55f)
+        line(0.31f, 0.32f, 0.28f, 0.86f, DeadOfWinterArtPalette.C_FF735530, 0.016f, alpha = 0.55f)
         line(0.72f, 0.34f, 0.76f, 0.82f, hairHi, 0.018f, alpha = 0.5f)
-        line(0.68f, 0.32f, 0.71f, 0.88f, Color(0xFF735530), 0.015f, alpha = 0.5f)
+        line(0.68f, 0.32f, 0.71f, 0.88f, DeadOfWinterArtPalette.C_FF735530, 0.015f, alpha = 0.5f)
 
         // Worn coat shoulders.
         fill(coatDark) {
@@ -1096,7 +1098,7 @@ private fun TokenCanvas.drawHollowRunner() {
             lineTo(0.36f, 0.98f)
             close()
         }
-        fill(Color(0xFF302C22)) {
+        fill(DeadOfWinterArtPalette.C_FF302C22) {
             moveTo(0.60f, 0.98f)
             lineTo(0.62f, 0.79f)
             lineTo(0.72f, 0.80f)
@@ -1104,24 +1106,24 @@ private fun TokenCanvas.drawHollowRunner() {
             close()
         }
         // Worn lapels and collar.
-        outline(Color(0xFF5E5644), 0.020f, alpha = 0.75f) {
+        outline(DeadOfWinterArtPalette.C_FF5E5644, 0.020f, alpha = 0.75f) {
             moveTo(0.29f, 0.80f)
             lineTo(0.36f, 0.86f)
             lineTo(0.32f, 0.95f)
         }
-        outline(Color(0xFF5E5644), 0.018f, alpha = 0.65f) {
+        outline(DeadOfWinterArtPalette.C_FF5E5644, 0.018f, alpha = 0.65f) {
             moveTo(0.71f, 0.81f)
             lineTo(0.65f, 0.87f)
         }
         // Dirt smears on the coat.
-        oval(0.26f, 0.88f, 0.055f, 0.035f, Color(0xFF1A1813), alpha = 0.5f)
-        oval(0.74f, 0.90f, 0.060f, 0.040f, Color(0xFF1A1813), alpha = 0.5f)
+        oval(0.26f, 0.88f, 0.055f, 0.035f, DeadOfWinterArtPalette.C_FF1A1813, alpha = 0.5f)
+        oval(0.74f, 0.90f, 0.060f, 0.040f, DeadOfWinterArtPalette.C_FF1A1813, alpha = 0.5f)
 
         // Thin neck with straining tendons.
-        roundRect(0.43f, 0.63f, 0.15f, 0.17f, 0.045f, color = Color(0xFF686652))
+        roundRect(0.43f, 0.63f, 0.15f, 0.17f, 0.045f, color = DeadOfWinterArtPalette.C_FF686652)
         oval(0.50f, 0.74f, 0.07f, 0.035f, deep, alpha = 0.6f)
-        line(0.47f, 0.65f, 0.46f, 0.72f, Color(0xFF4D4B3E), 0.013f, alpha = 0.7f)
-        line(0.53f, 0.65f, 0.54f, 0.72f, Color(0xFF4D4B3E), 0.013f, alpha = 0.7f)
+        line(0.47f, 0.65f, 0.46f, 0.72f, DeadOfWinterArtPalette.C_FF4D4B3E, 0.013f, alpha = 0.7f)
+        line(0.53f, 0.65f, 0.54f, 0.72f, DeadOfWinterArtPalette.C_FF4D4B3E, 0.013f, alpha = 0.7f)
 
         // Gaunt, long face.
         fill(skin) {
@@ -1164,11 +1166,11 @@ private fun TokenCanvas.drawHollowRunner() {
         oval(0.67f, 0.40f, 0.028f, 0.05f, skinShadow, alpha = 0.45f)
 
         // Thin, sparse brows.
-        outline(Color(0xFF3E3226), 0.015f, alpha = 0.85f) {
+        outline(DeadOfWinterArtPalette.C_FF3E3226, 0.015f, alpha = 0.85f) {
             moveTo(0.335f, 0.415f)
             quadTo(0.40f, 0.385f, 0.478f, 0.41f)
         }
-        outline(Color(0xFF3E3226), 0.015f, alpha = 0.85f) {
+        outline(DeadOfWinterArtPalette.C_FF3E3226, 0.015f, alpha = 0.85f) {
             moveTo(0.665f, 0.415f)
             quadTo(0.60f, 0.385f, 0.522f, 0.41f)
         }
@@ -1196,12 +1198,12 @@ private fun TokenCanvas.drawHollowRunner() {
             close()
         }
         // Dim bleary eyeballs.
-        oval(0.408f, 0.468f, 0.036f, 0.027f, Color(0xFFB5AE8E))
-        oval(0.606f, 0.465f, 0.033f, 0.025f, Color(0xFFA8A282))
-        circle(0.417f, 0.474f, 0.015f, Color(0xFF2A261C))
-        circle(0.598f, 0.472f, 0.014f, Color(0xFF2A261C))
-        circle(0.408f, 0.461f, 0.006f, Color(0xFFE4DFC4), alpha = 0.8f)
-        circle(0.591f, 0.459f, 0.005f, Color(0xFFE4DFC4), alpha = 0.7f)
+        oval(0.408f, 0.468f, 0.036f, 0.027f, DeadOfWinterArtPalette.C_FFB5AE8E)
+        oval(0.606f, 0.465f, 0.033f, 0.025f, DeadOfWinterArtPalette.C_FFA8A282)
+        circle(0.417f, 0.474f, 0.015f, DeadOfWinterArtPalette.C_FF2A261C)
+        circle(0.598f, 0.472f, 0.014f, DeadOfWinterArtPalette.C_FF2A261C)
+        circle(0.408f, 0.461f, 0.006f, DeadOfWinterArtPalette.C_FFE4DFC4, alpha = 0.8f)
+        circle(0.591f, 0.459f, 0.005f, DeadOfWinterArtPalette.C_FFE4DFC4, alpha = 0.7f)
         // Dark sagging under-eyes.
         outline(skinShadow, 0.016f, alpha = 0.85f) {
             moveTo(0.35f, 0.535f)
@@ -1222,8 +1224,8 @@ private fun TokenCanvas.drawHollowRunner() {
             close()
         }
         line(0.497f, 0.49f, 0.50f, 0.595f, skinLight, 0.013f, alpha = 0.8f)
-        oval(0.479f, 0.615f, 0.020f, 0.013f, Color(0xFF1C1A13))
-        oval(0.521f, 0.615f, 0.020f, 0.013f, Color(0xFF1C1A13))
+        oval(0.479f, 0.615f, 0.020f, 0.013f, DeadOfWinterArtPalette.C_FF1C1A13)
+        oval(0.521f, 0.615f, 0.020f, 0.013f, DeadOfWinterArtPalette.C_FF1C1A13)
 
         // Slack open mouth with uneven teeth and drool.
         fill(lip) {
@@ -1234,7 +1236,7 @@ private fun TokenCanvas.drawHollowRunner() {
             quadTo(0.365f, 0.735f, 0.385f, 0.675f)
             close()
         }
-        fill(Color(0xFF190E0E)) {
+        fill(DeadOfWinterArtPalette.C_FF190E0E) {
             moveTo(0.402f, 0.692f)
             quadTo(0.50f, 0.665f, 0.598f, 0.692f)
             quadTo(0.618f, 0.736f, 0.56f, 0.754f)
@@ -1244,18 +1246,18 @@ private fun TokenCanvas.drawHollowRunner() {
         }
         // Upper uneven teeth, one missing gap.
         polygon(listOf(0.425f, 0.688f, 0.458f, 0.684f, 0.458f, 0.72f, 0.43f, 0.718f), tooth)
-        polygon(listOf(0.468f, 0.682f, 0.498f, 0.68f, 0.498f, 0.726f, 0.47f, 0.724f), Color(0xFFDED4B2))
-        polygon(listOf(0.538f, 0.682f, 0.57f, 0.686f, 0.566f, 0.72f, 0.536f, 0.722f), Color(0xFFC7BC9A))
+        polygon(listOf(0.468f, 0.682f, 0.498f, 0.68f, 0.498f, 0.726f, 0.47f, 0.724f), DeadOfWinterArtPalette.C_FFDED4B2)
+        polygon(listOf(0.538f, 0.682f, 0.57f, 0.686f, 0.566f, 0.72f, 0.536f, 0.722f), DeadOfWinterArtPalette.C_FFC7BC9A)
         // Lower small tooth.
-        polygon(listOf(0.47f, 0.749f, 0.502f, 0.738f, 0.504f, 0.764f, 0.474f, 0.766f), Color(0xFFBFB594))
+        polygon(listOf(0.47f, 0.749f, 0.502f, 0.738f, 0.504f, 0.764f, 0.474f, 0.766f), DeadOfWinterArtPalette.C_FFBFB594)
         // Drooping lower lip highlight.
-        outline(Color(0xFF7E5D55), 0.012f, alpha = 0.7f) {
+        outline(DeadOfWinterArtPalette.C_FF7E5D55, 0.012f, alpha = 0.7f) {
             moveTo(0.43f, 0.766f)
             quadTo(0.50f, 0.786f, 0.57f, 0.764f)
         }
         // Dark drool sliding off the lip.
-        line(0.585f, 0.72f, 0.598f, 0.80f, Color(0xFF2B1F22), 0.015f, alpha = 0.8f)
-        circle(0.60f, 0.815f, 0.012f, Color(0xFF2B1F22), alpha = 0.85f)
+        line(0.585f, 0.72f, 0.598f, 0.80f, DeadOfWinterArtPalette.C_FF2B1F22, 0.015f, alpha = 0.8f)
+        circle(0.60f, 0.815f, 0.012f, DeadOfWinterArtPalette.C_FF2B1F22, alpha = 0.85f)
         // Gaunt mouth creases.
         outline(skinShadow, 0.015f, alpha = 0.85f) {
             moveTo(0.40f, 0.61f)
@@ -1334,18 +1336,18 @@ private fun TokenCanvas.drawHollowRunner() {
         }
         // Stringy highlights.
         line(0.285f, 0.34f, 0.27f, 0.72f, hairHi, 0.014f, alpha = 0.75f)
-        line(0.315f, 0.44f, 0.31f, 0.80f, Color(0xFF735530), 0.012f, alpha = 0.7f)
+        line(0.315f, 0.44f, 0.31f, 0.80f, DeadOfWinterArtPalette.C_FF735530, 0.012f, alpha = 0.7f)
         line(0.355f, 0.30f, 0.335f, 0.54f, hairHi, 0.012f, alpha = 0.65f)
         line(0.72f, 0.34f, 0.735f, 0.72f, hairHi, 0.013f, alpha = 0.7f)
-        line(0.69f, 0.44f, 0.70f, 0.80f, Color(0xFF735530), 0.012f, alpha = 0.65f)
+        line(0.69f, 0.44f, 0.70f, 0.80f, DeadOfWinterArtPalette.C_FF735530, 0.012f, alpha = 0.65f)
         line(0.655f, 0.30f, 0.672f, 0.54f, hairHi, 0.011f, alpha = 0.6f)
-        line(0.42f, 0.225f, 0.385f, 0.34f, Color(0xFF735530), 0.011f, alpha = 0.7f)
+        line(0.42f, 0.225f, 0.385f, 0.34f, DeadOfWinterArtPalette.C_FF735530, 0.011f, alpha = 0.7f)
 
         // Grime on cheek and brow, and dried blood at the mouth corner.
-        oval(0.60f, 0.33f, 0.040f, 0.020f, Color(0xFF3B3A2E), alpha = 0.35f)
-        oval(0.385f, 0.635f, 0.028f, 0.035f, Color(0xFF3B3A2E), alpha = 0.35f)
-        oval(0.405f, 0.705f, 0.020f, 0.030f, Color(0xFF5A2226), alpha = 0.65f)
-        line(0.392f, 0.70f, 0.372f, 0.755f, Color(0xFF5A2226), 0.012f, alpha = 0.65f)
+        oval(0.60f, 0.33f, 0.040f, 0.020f, DeadOfWinterArtPalette.C_FF3B3A2E, alpha = 0.35f)
+        oval(0.385f, 0.635f, 0.028f, 0.035f, DeadOfWinterArtPalette.C_FF3B3A2E, alpha = 0.35f)
+        oval(0.405f, 0.705f, 0.020f, 0.030f, DeadOfWinterArtPalette.C_FF5A2226, alpha = 0.65f)
+        line(0.392f, 0.70f, 0.372f, 0.755f, DeadOfWinterArtPalette.C_FF5A2226, 0.012f, alpha = 0.65f)
         // Extra forehead furrows for the gaunt brow.
         outline(skinShadow, 0.011f, alpha = 0.55f) {
             moveTo(0.43f, 0.285f)
@@ -1355,9 +1357,9 @@ private fun TokenCanvas.drawHollowRunner() {
         oval(0.345f, 0.45f, 0.022f, 0.045f, skinShadow, alpha = 0.55f)
         oval(0.655f, 0.45f, 0.022f, 0.045f, skinShadow, alpha = 0.45f)
 
-        printWear(seed = 73, dark = Color(0xFF150B11), light = Color(0xFFE2D4C0), count = 26)
+        printWear(seed = 73, dark = DeadOfWinterArtPalette.C_FF150B11, light = DeadOfWinterArtPalette.C_FFE2D4C0, count = 26)
     }
-    punchboardGlaze(Color(0xFFCDB5BE))
+    punchboardGlaze(DeadOfWinterArtPalette.C_FFCDB5BE)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1365,32 +1367,32 @@ private fun TokenCanvas.drawHollowRunner() {
 // ---------------------------------------------------------------------------------------------
 
 private fun TokenCanvas.drawBarricade() {
-    val plank = Color(0xFFC8C2AF)
-    val plankLight = Color(0xFFD8D2BF)
-    val plankShade = Color(0xFF958E7C)
-    val bareWood = Color(0xFF8A7258)
-    val bareWoodDark = Color(0xFF665240)
-    val grain = Color(0xFF8E8672)
-    val crack = Color(0xFF3E362B)
-    val gap = Color(0xFF121922)
-    val strap = Color(0xFF182432)
-    val strapMid = Color(0xFF223448)
-    val strapHi = Color(0xFF57728A)
-    val strapDark = Color(0xFF0C131B)
-    val nail = Color(0xFF171D24)
-    val nailHi = Color(0xFF8495A2)
+    val plank = DeadOfWinterArtPalette.C_FFC8C2AF
+    val plankLight = DeadOfWinterArtPalette.C_FFD8D2BF
+    val plankShade = DeadOfWinterArtPalette.C_FF958E7C
+    val bareWood = DeadOfWinterArtPalette.C_FF8A7258
+    val bareWoodDark = DeadOfWinterArtPalette.C_FF665240
+    val grain = DeadOfWinterArtPalette.C_FF8E8672
+    val crack = DeadOfWinterArtPalette.C_FF3E362B
+    val gap = DeadOfWinterArtPalette.C_FF121922
+    val strap = DeadOfWinterArtPalette.C_FF182432
+    val strapMid = DeadOfWinterArtPalette.C_FF223448
+    val strapHi = DeadOfWinterArtPalette.C_FF57728A
+    val strapDark = DeadOfWinterArtPalette.C_FF0C131B
+    val nail = DeadOfWinterArtPalette.C_FF171D24
+    val nailHi = DeadOfWinterArtPalette.C_FF8495A2
 
     punchboardBase(
-        rimEdge = Color(0xFF24241F),
-        rimFace = Color(0xFF3F3B32),
-        rimHi = Color(0xFFBDB3A0),
+        rimEdge = DeadOfWinterArtPalette.C_FF24241F,
+        rimFace = DeadOfWinterArtPalette.C_FF3F3B32,
+        rimHi = DeadOfWinterArtPalette.C_FFBDB3A0,
     )
     clipFace {
         // Deep slate backdrop showing through the plank gaps.
         circleBrush(
             0.5f, 0.5f, 0.66f,
             Brush.radialGradient(
-                colors = listOf(Color(0xFF2A3644), Color(0xFF1D2632), Color(0xFF11161E)),
+                colors = listOf(DeadOfWinterArtPalette.C_FF2A3644, DeadOfWinterArtPalette.C_FF1D2632, DeadOfWinterArtPalette.C_FF11161E),
                 center = pt(0.45f, 0.40f),
                 radius = len(0.66f),
             ),
@@ -1401,7 +1403,7 @@ private fun TokenCanvas.drawBarricade() {
             val left = 0.04f
             val right = 0.96f
             // Dark contact shadow under the plank.
-            fill(Color(0xFF090C11), alpha = 0.75f) {
+            fill(DeadOfWinterArtPalette.C_FF090C11, alpha = 0.75f) {
                 moveTo(left, bottom + 0.024f)
                 lineTo(left, bottom + 0.004f)
                 lineTo(right, bottom + 0.004f)
@@ -1461,14 +1463,14 @@ private fun TokenCanvas.drawBarricade() {
                 quadTo(0.32f, top + 0.132f, 0.52f, top + 0.152f)
                 quadTo(0.74f, top + 0.168f, 0.93f, top + 0.148f)
             }
-            outline(Color(0xFF6F6756), 0.009f, alpha = 0.5f) {
+            outline(DeadOfWinterArtPalette.C_FF6F6756, 0.009f, alpha = 0.5f) {
                 moveTo(0.14f, top + 0.185f)
                 quadTo(0.40f, top + 0.172f, 0.66f, top + 0.19f)
             }
             // Grain knots.
-            oval(0.27f, top + 0.12f, 0.045f, 0.017f, Color(0xFFA59C86), alpha = 0.85f)
-            oval(0.27f, top + 0.12f, 0.021f, 0.008f, Color(0xFF6E6654), alpha = 0.75f)
-            oval(0.72f, top + 0.095f, 0.036f, 0.013f, Color(0xFFA59C86), alpha = 0.8f)
+            oval(0.27f, top + 0.12f, 0.045f, 0.017f, DeadOfWinterArtPalette.C_FFA59C86, alpha = 0.85f)
+            oval(0.27f, top + 0.12f, 0.021f, 0.008f, DeadOfWinterArtPalette.C_FF6E6654, alpha = 0.75f)
+            oval(0.72f, top + 0.095f, 0.036f, 0.013f, DeadOfWinterArtPalette.C_FFA59C86, alpha = 0.8f)
             // Chipped paint showing bare timber.
             val chips = listOf(
                 listOf(0.15f, top + 0.10f, 0.21f, top + 0.075f, 0.24f, top + 0.11f, 0.20f, top + 0.14f, 0.155f, top + 0.135f),
@@ -1480,26 +1482,26 @@ private fun TokenCanvas.drawBarricade() {
             chips.forEachIndexed { idx, pts ->
                 when ((idx + seedOffset) % 3) {
                     0 -> polygon(pts, bareWoodDark, alpha = 0.85f)
-                    1 -> polygon(pts, Color(0xFF9A8A70), alpha = 0.9f)
+                    1 -> polygon(pts, DeadOfWinterArtPalette.C_FF9A8A70, alpha = 0.9f)
                     else -> polygon(pts, bareWood, alpha = 0.92f)
                 }
             }
             // Paint edge highlights beside chips.
             polygon(
                 listOf(0.152f, top + 0.10f, 0.21f, top + 0.073f, 0.21f, top + 0.083f, 0.16f, top + 0.11f),
-                Color(0xFFE7E1CF), alpha = 0.8f,
+                DeadOfWinterArtPalette.C_FFE7E1CF, alpha = 0.8f,
             )
             polygon(
                 listOf(0.44f, top + 0.045f, 0.46f, top + 0.07f, 0.448f, top + 0.074f, 0.43f, top + 0.052f),
-                Color(0xFFE7E1CF), alpha = 0.75f,
+                DeadOfWinterArtPalette.C_FFE7E1CF, alpha = 0.75f,
             )
             // Cracks and scratches.
             line(0.55f, top + 0.02f, 0.52f, top + 0.095f, crack, 0.010f, alpha = 0.75f)
             line(0.52f, top + 0.095f, 0.545f, top + 0.135f, crack, 0.008f, alpha = 0.65f)
-            line(0.33f, top + 0.195f, 0.47f, top + 0.165f, Color(0xFF6A6151), 0.010f, alpha = 0.55f)
-            line(0.64f, top + 0.045f, 0.80f, top + 0.07f, Color(0xFFEAE4D2), 0.009f, alpha = 0.55f)
-            line(0.18f, top + 0.195f, 0.30f, top + 0.18f, Color(0xFFEAE4D2), 0.008f, alpha = 0.5f)
-            line(0.84f, top + 0.10f, 0.88f, top + 0.15f, Color(0xFF6A6151), 0.010f, alpha = 0.5f)
+            line(0.33f, top + 0.195f, 0.47f, top + 0.165f, DeadOfWinterArtPalette.C_FF6A6151, 0.010f, alpha = 0.55f)
+            line(0.64f, top + 0.045f, 0.80f, top + 0.07f, DeadOfWinterArtPalette.C_FFEAE4D2, 0.009f, alpha = 0.55f)
+            line(0.18f, top + 0.195f, 0.30f, top + 0.18f, DeadOfWinterArtPalette.C_FFEAE4D2, 0.008f, alpha = 0.5f)
+            line(0.84f, top + 0.10f, 0.88f, top + 0.15f, DeadOfWinterArtPalette.C_FF6A6151, 0.010f, alpha = 0.5f)
             // Chipped-out notches along the plank edges.
             polygon(
                 listOf(0.18f, top + 0.004f, 0.22f, top + 0.002f, 0.208f, top + 0.040f, 0.186f, top + 0.030f),
@@ -1513,14 +1515,14 @@ private fun TokenCanvas.drawBarricade() {
             line(0.70f, top + 0.15f, 0.77f, top + 0.115f, bareWoodDark, 0.014f, alpha = 0.7f)
             line(0.77f, top + 0.115f, 0.80f, top + 0.13f, bareWood, 0.009f, alpha = 0.75f)
             // Grime near the edges.
-            oval(0.12f, top + 0.13f, 0.05f, 0.025f, Color(0xFF5A5242), alpha = 0.30f)
-            oval(0.88f, top + 0.18f, 0.06f, 0.030f, Color(0xFF5A5242), alpha = 0.28f)
-            oval(0.50f, top + 0.08f, 0.09f, 0.022f, Color(0xFF6A6250), alpha = 0.22f)
+            oval(0.12f, top + 0.13f, 0.05f, 0.025f, DeadOfWinterArtPalette.C_FF5A5242, alpha = 0.30f)
+            oval(0.88f, top + 0.18f, 0.06f, 0.030f, DeadOfWinterArtPalette.C_FF5A5242, alpha = 0.28f)
+            oval(0.50f, top + 0.08f, 0.09f, 0.022f, DeadOfWinterArtPalette.C_FF6A6250, alpha = 0.22f)
         }
 
-        drawPlank(0.155f, 0.365f, Color(0xFFC3BCA8), plankLight, plankShade, 0)
-        drawPlank(0.395f, 0.605f, Color(0xFFBDB6A1), Color(0xFFD2CCB8), plankShade, 1)
-        drawPlank(0.635f, 0.845f, Color(0xFFC6BFAB), Color(0xFFDBD5C2), plankShade, 2)
+        drawPlank(0.155f, 0.365f, DeadOfWinterArtPalette.C_FFC3BCA8, plankLight, plankShade, 0)
+        drawPlank(0.395f, 0.605f, DeadOfWinterArtPalette.C_FFBDB6A1, DeadOfWinterArtPalette.C_FFD2CCB8, plankShade, 1)
+        drawPlank(0.635f, 0.845f, DeadOfWinterArtPalette.C_FFC6BFAB, DeadOfWinterArtPalette.C_FFDBD5C2, plankShade, 2)
 
         // Dark seam lines emphasizing plank separation.
         line(0.06f, 0.380f, 0.94f, 0.380f, gap, 0.016f, alpha = 0.85f)
@@ -1530,7 +1532,7 @@ private fun TokenCanvas.drawBarricade() {
         fun drawStrap(top: Float, height: Float) {
             val bottom = top + height
             // Drop shadow under the strap.
-            fill(Color(0xFF070B11), alpha = 0.75f) {
+            fill(DeadOfWinterArtPalette.C_FF070B11, alpha = 0.75f) {
                 moveTo(0.02f, top + 0.018f)
                 lineTo(0.98f, top + 0.018f)
                 lineTo(0.98f, bottom + 0.022f)
@@ -1562,15 +1564,15 @@ private fun TokenCanvas.drawBarricade() {
             val rivets = listOf(0.185f, 0.345f, 0.50f, 0.655f, 0.815f)
             for (rx in rivets) {
                 val ry = top + height * 0.52f
-                circle(rx, ry + 0.006f, 0.030f, Color(0xFF0A1017), alpha = 0.85f)
-                circle(rx, ry, 0.024f, Color(0xFF2C3C4D))
-                circle(rx, ry, 0.016f, Color(0xFF6C8396))
-                circle(rx - 0.006f, ry - 0.006f, 0.007f, Color(0xFFC6D5E0), alpha = 0.9f)
-                circle(rx + 0.008f, ry + 0.010f, 0.004f, Color(0xFF2A2118), alpha = 0.7f)
+                circle(rx, ry + 0.006f, 0.030f, DeadOfWinterArtPalette.C_FF0A1017, alpha = 0.85f)
+                circle(rx, ry, 0.024f, DeadOfWinterArtPalette.C_FF2C3C4D)
+                circle(rx, ry, 0.016f, DeadOfWinterArtPalette.C_FF6C8396)
+                circle(rx - 0.006f, ry - 0.006f, 0.007f, DeadOfWinterArtPalette.C_FFC6D5E0, alpha = 0.9f)
+                circle(rx + 0.008f, ry + 0.010f, 0.004f, DeadOfWinterArtPalette.C_FF2A2118, alpha = 0.7f)
             }
             // Rust bleed at a couple of rivets.
-            oval(0.345f, bottom + 0.004f, 0.025f, 0.010f, Color(0xFF7A4A2A), alpha = 0.55f)
-            oval(0.655f, bottom + 0.004f, 0.022f, 0.009f, Color(0xFF7A4A2A), alpha = 0.45f)
+            oval(0.345f, bottom + 0.004f, 0.025f, 0.010f, DeadOfWinterArtPalette.C_FF7A4A2A, alpha = 0.55f)
+            oval(0.655f, bottom + 0.004f, 0.022f, 0.009f, DeadOfWinterArtPalette.C_FF7A4A2A, alpha = 0.45f)
         }
 
         drawStrap(0.244f, 0.092f)
@@ -1578,12 +1580,12 @@ private fun TokenCanvas.drawBarricade() {
 
         // Iron nails driven into the plank ends.
         fun drawNail(px: Float, py: Float, r: Float = 0.030f) {
-            circle(px + 0.004f, py + 0.006f, r * 1.15f, Color(0xFF211B14), alpha = 0.55f)
-            circle(px, py, r, Color(0xFF3B342B))
+            circle(px + 0.004f, py + 0.006f, r * 1.15f, DeadOfWinterArtPalette.C_FF211B14, alpha = 0.55f)
+            circle(px, py, r, DeadOfWinterArtPalette.C_FF3B342B)
             circle(px, py, r * 0.72f, nail)
             arc(px, py, r * 0.68f, 205f, 100f, nailHi, r * 0.22f, alpha = 0.9f)
-            circle(px - r * 0.28f, py - r * 0.30f, r * 0.22f, Color(0xFFC9D3DB), alpha = 0.65f)
-            ring(px, py, r * 1.15f, r * 0.22f, Color(0xFF7A4B2C), alpha = 0.35f)
+            circle(px - r * 0.28f, py - r * 0.30f, r * 0.22f, DeadOfWinterArtPalette.C_FFC9D3DB, alpha = 0.65f)
+            ring(px, py, r * 1.15f, r * 0.22f, DeadOfWinterArtPalette.C_FF7A4B2C, alpha = 0.35f)
         }
         drawNail(0.215f, 0.200f)
         drawNail(0.790f, 0.202f)
@@ -1595,19 +1597,19 @@ private fun TokenCanvas.drawBarricade() {
         drawNail(0.740f, 0.798f)
 
         // Grime, wear and scratches across the whole face.
-        line(0.16f, 0.42f, 0.30f, 0.46f, Color(0xFFEDE7D6), 0.010f, alpha = 0.45f)
-        line(0.70f, 0.59f, 0.88f, 0.64f, Color(0xFFEDE7D6), 0.010f, alpha = 0.40f)
-        line(0.20f, 0.66f, 0.12f, 0.74f, Color(0xFF59513F), 0.012f, alpha = 0.45f)
-        line(0.82f, 0.40f, 0.90f, 0.48f, Color(0xFF59513F), 0.012f, alpha = 0.45f)
+        line(0.16f, 0.42f, 0.30f, 0.46f, DeadOfWinterArtPalette.C_FFEDE7D6, 0.010f, alpha = 0.45f)
+        line(0.70f, 0.59f, 0.88f, 0.64f, DeadOfWinterArtPalette.C_FFEDE7D6, 0.010f, alpha = 0.40f)
+        line(0.20f, 0.66f, 0.12f, 0.74f, DeadOfWinterArtPalette.C_FF59513F, 0.012f, alpha = 0.45f)
+        line(0.82f, 0.40f, 0.90f, 0.48f, DeadOfWinterArtPalette.C_FF59513F, 0.012f, alpha = 0.45f)
         // Chipped print / scuffs along the outer face edge.
-        arc(0.5f, 0.5f, 0.405f, 148f, 16f, Color(0xFFE3D9C2), 0.016f, alpha = 0.55f)
-        arc(0.5f, 0.5f, 0.405f, 34f, 13f, Color(0xFFE3D9C2), 0.014f, alpha = 0.45f)
-        arc(0.5f, 0.5f, 0.418f, 232f, 20f, Color(0xFF0B1118), 0.018f, alpha = 0.55f)
-        arc(0.5f, 0.5f, 0.414f, 14f, 24f, Color(0xFF0B1118), 0.016f, alpha = 0.45f)
-        circle(0.655f, 0.375f, 0.025f, Color(0xFF2A2B28), alpha = 0.45f)
-        circle(0.305f, 0.628f, 0.022f, Color(0xFF2A2B28), alpha = 0.42f)
+        arc(0.5f, 0.5f, 0.405f, 148f, 16f, DeadOfWinterArtPalette.C_FFE3D9C2, 0.016f, alpha = 0.55f)
+        arc(0.5f, 0.5f, 0.405f, 34f, 13f, DeadOfWinterArtPalette.C_FFE3D9C2, 0.014f, alpha = 0.45f)
+        arc(0.5f, 0.5f, 0.418f, 232f, 20f, DeadOfWinterArtPalette.C_FF0B1118, 0.018f, alpha = 0.55f)
+        arc(0.5f, 0.5f, 0.414f, 14f, 24f, DeadOfWinterArtPalette.C_FF0B1118, 0.016f, alpha = 0.45f)
+        circle(0.655f, 0.375f, 0.025f, DeadOfWinterArtPalette.C_FF2A2B28, alpha = 0.45f)
+        circle(0.305f, 0.628f, 0.022f, DeadOfWinterArtPalette.C_FF2A2B28, alpha = 0.42f)
         // Grime pooled at the lower edge of the printed face.
-        fill(Color(0xFF1A1A16), alpha = 0.32f) {
+        fill(DeadOfWinterArtPalette.C_FF1A1A16, alpha = 0.32f) {
             moveTo(0.26f, 0.88f)
             quadTo(0.42f, 0.83f, 0.56f, 0.855f)
             quadTo(0.72f, 0.88f, 0.88f, 0.80f)
@@ -1616,7 +1618,7 @@ private fun TokenCanvas.drawBarricade() {
             close()
         }
 
-        printWear(seed = 97, dark = Color(0xFF1B1A16), light = Color(0xFFF2ECDD), count = 34)
+        printWear(seed = 97, dark = DeadOfWinterArtPalette.C_FF1B1A16, light = DeadOfWinterArtPalette.C_FFF2ECDD, count = 34)
     }
-    punchboardGlaze(Color(0xFFBDB3A0))
+    punchboardGlaze(DeadOfWinterArtPalette.C_FFBDB3A0)
 }

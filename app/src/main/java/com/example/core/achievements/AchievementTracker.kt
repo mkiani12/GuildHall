@@ -60,6 +60,16 @@ enum class AchievementId {
     HAFT_KHABIS_TAK_KART_HUNTER,
     HAFT_KHABIS_SURVIVOR,
     HAFT_KHABIS_ROYAL_FINISHER,
+    MONOPOLY_FIRST_VICTORY,
+    MONOPOLY_AUCTIONEER,
+    MONOPOLY_HOTEL_MAGNATE,
+    MONOPOLY_DEBT_FREE_VICTOR,
+    MONOPOLY_RAILROAD_BARON,
+    CATAN_FIRST_VICTORY,
+    CATAN_LONGEST_ROAD,
+    CATAN_LARGEST_ARMY,
+    CATAN_METROPOLIS_BUILDER,
+    CATAN_HARBOR_MERCHANT,
 }
 
 data class AchievementSpec(
@@ -497,6 +507,96 @@ object AchievementCatalog {
             descEn = "Empty your hand cleanly using a special power card (7, 2, 8, 10, A, or J) to win.",
             descFa = "دست خود را با یک کارت ویژه (۷، ۲، ۸، ۱۰، آس یا سرباز) تمام کنید و ببرید.",
             gameId = GameCatalog.HAFT_KHABIS_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.MONOPOLY_FIRST_VICTORY,
+            tier = AchievementTier.BRONZE,
+            titleEn = "Boardwalk Tycoon",
+            titleFa = "سلطان بوردواک",
+            descEn = "Win your first Atlantic City match of Monopoly Classic.",
+            descFa = "نخستین مسابقه مونوپولی کلاسیک خود در آتلانتیک سیتی را ببرید.",
+            gameId = GameCatalog.MONOPOLY_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.MONOPOLY_AUCTIONEER,
+            tier = AchievementTier.SILVER,
+            titleEn = "Master Auctioneer",
+            titleFa = "استاد مزایده",
+            descEn = "Win 2 or more properties through live auctions in one match.",
+            descFa = "در یک مسابقه حداقل ۲ ملک را از طریق مزایده زنده به دست آورید.",
+            gameId = GameCatalog.MONOPOLY_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.MONOPOLY_HOTEL_MAGNATE,
+            tier = AchievementTier.GOLD,
+            titleEn = "Hotel Magnate",
+            titleFa = "امپراتور هتل‌ها",
+            descEn = "Own 3 or more crimson Hotels simultaneously on Atlantic City streets.",
+            descFa = "همزمان مالک ۳ هتل یا بیشتر در خیابان‌های آتلانتیک سیتی باشید.",
+            gameId = GameCatalog.MONOPOLY_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.MONOPOLY_DEBT_FREE_VICTOR,
+            tier = AchievementTier.IMPERIAL,
+            titleEn = "Debt-Free Mogul",
+            titleFa = "سرمایه‌دار بی‌بدهی",
+            descEn = "Win a Monopoly Classic match without ever mortgaging a single property.",
+            descFa = "مسابقه مونوپولی کلاسیک را بدون رهن گذاشتن حتی یک ملک پیروز شوید.",
+            gameId = GameCatalog.MONOPOLY_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.MONOPOLY_RAILROAD_BARON,
+            tier = AchievementTier.GOLD,
+            titleEn = "Railroad Baron",
+            titleFa = "بارون خطوط راه‌آهن",
+            descEn = "Control all 4 Atlantic City Railroads simultaneously at match end.",
+            descFa = "در پایان مسابقه مالک هر ۴ خط راه‌آهن آتلانتیک سیتی باشید.",
+            gameId = GameCatalog.MONOPOLY_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.CATAN_FIRST_VICTORY,
+            tier = AchievementTier.BRONZE,
+            titleEn = "Island Founder",
+            titleFa = "بنیان‌گذار جزیره",
+            descEn = "Reach the target Victory Points to win your first match of Catan Classic.",
+            descFa = "با رسیدن به امتیاز پیروزی هدف، نخستین مسابقه کاتان کلاسیک را ببرید.",
+            gameId = GameCatalog.CATAN_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.CATAN_LONGEST_ROAD,
+            tier = AchievementTier.SILVER,
+            titleEn = "Master Roadwright",
+            titleFa = "استاد جاده‌سازی",
+            descEn = "Finish a Catan Classic match holding the Longest Road trophy (+2 VP).",
+            descFa = "مسابقه کاتان را با در اختیار داشتن نشان بلندترین جاده (+۲ امتیاز) به پایان برسانید.",
+            gameId = GameCatalog.CATAN_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.CATAN_LARGEST_ARMY,
+            tier = AchievementTier.GOLD,
+            titleEn = "Marshal of Knights",
+            titleFa = "فرمانده شوالیه‌ها",
+            descEn = "Finish a Catan Classic match holding the Largest Army trophy (+2 VP).",
+            descFa = "مسابقه کاتان را با در اختیار داشتن نشان بزرگ‌ترین ارتش (+۲ امتیاز) به پایان برسانید.",
+            gameId = GameCatalog.CATAN_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.CATAN_METROPOLIS_BUILDER,
+            tier = AchievementTier.IMPERIAL,
+            titleEn = "Grand Architect",
+            titleFa = "معمار اعظم",
+            descEn = "Upgrade 3 or more Settlements into Cities on the Catan island in one match.",
+            descFa = "در یک مسابقه حداقل ۳ آبادی خود را به شهر ارتقا دهید.",
+            gameId = GameCatalog.CATAN_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.CATAN_HARBOR_MERCHANT,
+            tier = AchievementTier.GOLD,
+            titleEn = "Harbor Guildmaster",
+            titleFa = "استاد تجارت بندری",
+            descEn = "Complete 4 or more player or maritime harbor trades in a single match.",
+            descFa = "در یک مسابقه حداقل ۴ معامله بازیکنی یا بندری انجام دهید.",
+            gameId = GameCatalog.CATAN_ID,
         ),
     )
 
@@ -1010,6 +1110,118 @@ object AchievementEvaluator {
         val matchMilestones = mutableListOf<UnlockedBadgeAward>()
 
         for (spec in AchievementCatalog.byGame(GameCatalog.HAFT_KHABIS_ID)) {
+            if (spec.id !in earned) continue
+            val isFirst = spec.id.name !in existingState.unlockedIds
+            val award = UnlockedBadgeAward(
+                spec = spec,
+                earnedByPlayerName = playerName,
+                earnedByAvatarId = avatarId,
+                isFirstTimeUnlock = isFirst,
+            )
+            matchMilestones.add(award)
+            if (isFirst) {
+                newlyUnlocked.add(award)
+                updatedUnlockedIds.add(spec.id.name)
+                updatedTimestamps[spec.id.name] = nowEpochMs
+            }
+        }
+
+        val updatedState = existingState.copy(
+            unlockedIds = updatedUnlockedIds,
+            unlockedAtEpochMs = updatedTimestamps,
+            matchesCompleted = existingState.matchesCompleted + 1,
+            totalWins = existingState.totalWins + if (won) 1 else 0,
+        )
+        return MatchAchievementResult(
+            newlyUnlocked = newlyUnlocked,
+            matchMilestones = matchMilestones,
+            updatedState = updatedState,
+        )
+    }
+
+    /**
+     * Evaluates end-of-match Monopoly Classic achievements for the local tycoon summary.
+     */
+    fun evaluateMonopolyMatchEnd(
+        playerName: String,
+        avatarId: Int,
+        won: Boolean,
+        auctionsWon: Int,
+        highestHotelsOwned: Int,
+        everMortgaged: Boolean,
+        ownedRailroads: Int,
+        existingState: LocalAchievementState,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): MatchAchievementResult {
+        val earned = linkedSetOf<AchievementId>()
+        if (won) earned.add(AchievementId.MONOPOLY_FIRST_VICTORY)
+        if (auctionsWon >= 2) earned.add(AchievementId.MONOPOLY_AUCTIONEER)
+        if (highestHotelsOwned >= 3) earned.add(AchievementId.MONOPOLY_HOTEL_MAGNATE)
+        if (won && !everMortgaged) earned.add(AchievementId.MONOPOLY_DEBT_FREE_VICTOR)
+        if (ownedRailroads >= 4) earned.add(AchievementId.MONOPOLY_RAILROAD_BARON)
+
+        val updatedUnlockedIds = existingState.unlockedIds.toMutableSet()
+        val updatedTimestamps = existingState.unlockedAtEpochMs.toMutableMap()
+        val newlyUnlocked = mutableListOf<UnlockedBadgeAward>()
+        val matchMilestones = mutableListOf<UnlockedBadgeAward>()
+
+        for (spec in AchievementCatalog.byGame(GameCatalog.MONOPOLY_ID)) {
+            if (spec.id !in earned) continue
+            val isFirst = spec.id.name !in existingState.unlockedIds
+            val award = UnlockedBadgeAward(
+                spec = spec,
+                earnedByPlayerName = playerName,
+                earnedByAvatarId = avatarId,
+                isFirstTimeUnlock = isFirst,
+            )
+            matchMilestones.add(award)
+            if (isFirst) {
+                newlyUnlocked.add(award)
+                updatedUnlockedIds.add(spec.id.name)
+                updatedTimestamps[spec.id.name] = nowEpochMs
+            }
+        }
+
+        val updatedState = existingState.copy(
+            unlockedIds = updatedUnlockedIds,
+            unlockedAtEpochMs = updatedTimestamps,
+            matchesCompleted = existingState.matchesCompleted + 1,
+            totalWins = existingState.totalWins + if (won) 1 else 0,
+        )
+        return MatchAchievementResult(
+            newlyUnlocked = newlyUnlocked,
+            matchMilestones = matchMilestones,
+            updatedState = updatedState,
+        )
+    }
+
+    /**
+     * Evaluates end-of-match Catan Classic achievements for the local settler summary.
+     */
+    fun evaluateCatanMatchEnd(
+        playerName: String,
+        avatarId: Int,
+        won: Boolean,
+        hadLongestRoad: Boolean,
+        hadLargestArmy: Boolean,
+        citiesBuilt: Int,
+        tradesCompleted: Int,
+        existingState: LocalAchievementState,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): MatchAchievementResult {
+        val earned = linkedSetOf<AchievementId>()
+        if (won) earned.add(AchievementId.CATAN_FIRST_VICTORY)
+        if (hadLongestRoad) earned.add(AchievementId.CATAN_LONGEST_ROAD)
+        if (hadLargestArmy) earned.add(AchievementId.CATAN_LARGEST_ARMY)
+        if (citiesBuilt >= 3) earned.add(AchievementId.CATAN_METROPOLIS_BUILDER)
+        if (tradesCompleted >= 4) earned.add(AchievementId.CATAN_HARBOR_MERCHANT)
+
+        val updatedUnlockedIds = existingState.unlockedIds.toMutableSet()
+        val updatedTimestamps = existingState.unlockedAtEpochMs.toMutableMap()
+        val newlyUnlocked = mutableListOf<UnlockedBadgeAward>()
+        val matchMilestones = mutableListOf<UnlockedBadgeAward>()
+
+        for (spec in AchievementCatalog.byGame(GameCatalog.CATAN_ID)) {
             if (spec.id !in earned) continue
             val isFirst = spec.id.name !in existingState.unlockedIds
             val award = UnlockedBadgeAward(

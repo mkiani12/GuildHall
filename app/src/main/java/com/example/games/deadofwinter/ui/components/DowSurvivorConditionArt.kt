@@ -1,5 +1,7 @@
 package com.example.games.deadofwinter.ui.components
 
+import com.example.core.theme.DeadOfWinterArtPalette
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
@@ -101,10 +103,10 @@ private class PunchboardDisc {
 
     private val fieldBrush = Brush.radialGradient(
         colorStops = arrayOf(
-            0.00f to Color(0xFFFFFEF8),
-            0.30f to Color(0xFFF9F2E3),
-            0.68f to Color(0xFFEDE2CB),
-            1.00f to Color(0xFFD2C4A5),
+            0.00f to DeadOfWinterArtPalette.C_FFFFFEF8,
+            0.30f to DeadOfWinterArtPalette.C_FFF9F2E3,
+            0.68f to DeadOfWinterArtPalette.C_FFEDE2CB,
+            1.00f to DeadOfWinterArtPalette.C_FFD2C4A5,
         ),
         center = Offset(0.35f, 0.29f),
         radius = 0.80f,
@@ -112,11 +114,11 @@ private class PunchboardDisc {
 
     private val rimBrush = Brush.linearGradient(
         colorStops = arrayOf(
-            0.00f to Color(0xFFF0E2C0),
-            0.30f to Color(0xFFCBB891),
-            0.58f to Color(0xFF9A8763),
-            0.80f to Color(0xFFBEAA82),
-            1.00f to Color(0xFF776548),
+            0.00f to DeadOfWinterArtPalette.C_FFF0E2C0,
+            0.30f to DeadOfWinterArtPalette.C_FFCBB891,
+            0.58f to DeadOfWinterArtPalette.C_FF9A8763,
+            0.80f to DeadOfWinterArtPalette.C_FFBEAA82,
+            1.00f to DeadOfWinterArtPalette.C_FF776548,
         ),
         start = Offset(0.14f, 0.09f),
         end = Offset(0.86f, 0.93f),
@@ -128,16 +130,16 @@ private class PunchboardDisc {
 
     fun drawBase(scope: DrawScope) {
         // Soft cast shadow keeps the round token seated on both dark and parchment stock.
-        scope.drawCircle(Color(0x2B1A1209), radius = 0.456f, center = Offset(0.5f, 0.522f))
-        scope.drawCircle(Color(0x4D1A1209), radius = 0.442f, center = Offset(0.5f, 0.516f))
+        scope.drawCircle(DeadOfWinterArtPalette.C_2B1A1209, radius = 0.456f, center = Offset(0.5f, 0.522f))
+        scope.drawCircle(DeadOfWinterArtPalette.C_4D1A1209, radius = 0.442f, center = Offset(0.5f, 0.516f))
 
         // Dark pressed edge, then the warm beveled metallic rim.
-        scope.drawCircle(Color(0xFF3B3225), radius = 0.440f, center = Offset(0.5f, 0.5f))
+        scope.drawCircle(DeadOfWinterArtPalette.C_FF3B3225, radius = 0.440f, center = Offset(0.5f, 0.5f))
         scope.drawCircle(brush = rimBrush, radius = 0.429f, center = Offset(0.5f, 0.5f))
 
         // Rim bevel: bright upper-left arc, shaded lower-right arc.
         scope.drawArc(
-            color = Color(0xFFFFF8E4),
+            color = DeadOfWinterArtPalette.C_FFFFF8E4,
             startAngle = 200f,
             sweepAngle = 54f,
             useCenter = false,
@@ -147,7 +149,7 @@ private class PunchboardDisc {
             style = rimLightStroke,
         )
         scope.drawArc(
-            color = Color(0xFF463A27),
+            color = DeadOfWinterArtPalette.C_FF463A27,
             startAngle = 20f,
             sweepAngle = 52f,
             useCenter = false,
@@ -158,12 +160,12 @@ private class PunchboardDisc {
         )
 
         // Inner groove and ivory printed field.
-        scope.drawCircle(Color(0xFF6C5B40), radius = 0.408f, center = Offset(0.5f, 0.5f))
+        scope.drawCircle(DeadOfWinterArtPalette.C_FF6C5B40, radius = 0.408f, center = Offset(0.5f, 0.5f))
         scope.drawCircle(brush = fieldBrush, radius = 0.395f, center = Offset(0.5f, 0.5f))
 
         // Rim casts a gentle shade onto the field's lower-right.
         scope.drawArc(
-            color = Color(0xFF8C7A5C),
+            color = DeadOfWinterArtPalette.C_FF8C7A5C,
             startAngle = 8f,
             sweepAngle = 84f,
             useCenter = false,
@@ -209,34 +211,34 @@ private class BleedTokenGeometry : ConditionTokenGeometry {
 
     private val dropBrush = Brush.radialGradient(
         colorStops = arrayOf(
-            0.00f to Color(0xFFF9664E),
-            0.30f to Color(0xFFE43D31),
+            0.00f to DeadOfWinterArtPalette.C_FFF9664E,
+            0.30f to DeadOfWinterArtPalette.C_FFE43D31,
             0.58f to DeadOfWinterPalette.BiohazardCrimson,
-            0.82f to Color(0xFF9A1C1C),
-            1.00f to Color(0xFF641015),
+            0.82f to DeadOfWinterArtPalette.C_FF9A1C1C,
+            1.00f to DeadOfWinterArtPalette.C_FF641015,
         ),
         center = Offset(0.435f, 0.565f),
         radius = 0.39f,
     )
 
     private val glossBrush = Brush.linearGradient(
-        colors = listOf(Color(0xFFFFF4EF), Color(0xD9FFCFC2)),
+        colors = listOf(DeadOfWinterArtPalette.C_FFFFF4EF, DeadOfWinterArtPalette.C_D9FFCFC2),
         start = Offset(0.39f, 0.36f),
         end = Offset(0.44f, 0.56f),
     )
 
     private val boneBrush = Brush.linearGradient(
         colorStops = arrayOf(
-            0.00f to Color(0xFFFFFEF7),
-            0.48f to Color(0xFFF7EFDB),
-            1.00f to Color(0xFFE3D4B4),
+            0.00f to DeadOfWinterArtPalette.C_FFFFFEF7,
+            0.48f to DeadOfWinterArtPalette.C_FFF7EFDB,
+            1.00f to DeadOfWinterArtPalette.C_FFE3D4B4,
         ),
         start = Offset(0.42f, 0.44f),
         end = Offset(0.60f, 0.76f),
     )
 
     private val splatterBrush = Brush.linearGradient(
-        colors = listOf(Color(0xFFE54235), Color(0xFFB52523)),
+        colors = listOf(DeadOfWinterArtPalette.C_FFE54235, DeadOfWinterArtPalette.C_FFB52523),
         start = Offset(0.66f, 0.64f),
         end = Offset(0.75f, 0.77f),
     )
@@ -368,7 +370,7 @@ private class BleedTokenGeometry : ConditionTokenGeometry {
         while (i < splatterDots.size) {
             val tone = splatterDots[i + 4]
             scope.drawCircle(
-                color = if (tone >= 0.5f) Color(0xFFE04A3A) else DeadOfWinterPalette.BiohazardCrimson,
+                color = if (tone >= 0.5f) DeadOfWinterArtPalette.C_FFE04A3A else DeadOfWinterPalette.BiohazardCrimson,
                 radius = splatterDots[i + 2],
                 center = Offset(splatterDots[i], splatterDots[i + 1]),
                 alpha = splatterDots[i + 3],
@@ -377,24 +379,24 @@ private class BleedTokenGeometry : ConditionTokenGeometry {
         }
 
         // Satellite droplet printed to the lower-right of the drop.
-        scope.drawPath(satelliteDropPath, Color(0xFF5C0F13), style = satelliteOutlineStroke)
+        scope.drawPath(satelliteDropPath, DeadOfWinterArtPalette.C_FF5C0F13, style = satelliteOutlineStroke)
         scope.drawPath(satelliteDropPath, splatterBrush)
         scope.drawOval(
-            color = Color(0xFFFFE4DB),
+            color = DeadOfWinterArtPalette.C_FFFFE4DB,
             topLeft = Offset(0.679f, 0.706f),
             size = Size(0.020f, 0.030f),
             alpha = 0.72f,
         )
 
         // Main crimson drop.
-        scope.drawPath(dropPath, Color(0xFF4A0A0D), style = dropOutlineStroke)
+        scope.drawPath(dropPath, DeadOfWinterArtPalette.C_FF4A0A0D, style = dropOutlineStroke)
         scope.drawPath(dropPath, dropBrush)
-        scope.drawPath(dropShadowPath, Color(0xFF580D11), alpha = 0.45f)
+        scope.drawPath(dropShadowPath, DeadOfWinterArtPalette.C_FF580D11, alpha = 0.45f)
         scope.drawPath(dropGlossPath, glossBrush)
-        scope.drawCircle(Color(0xFFFFE9E2), radius = 0.022f, center = Offset(0.396f, 0.592f), alpha = 0.55f)
+        scope.drawCircle(DeadOfWinterArtPalette.C_FFFFE9E2, radius = 0.022f, center = Offset(0.396f, 0.592f), alpha = 0.55f)
         // Thin hot rim light inside the lower-left curve.
         scope.drawArc(
-            color = Color(0xFFFF8C6D),
+            color = DeadOfWinterArtPalette.C_FFFF8C6D,
             startAngle = 112f,
             sweepAngle = 42f,
             useCenter = false,
@@ -406,20 +408,20 @@ private class BleedTokenGeometry : ConditionTokenGeometry {
 
         // Negative-space skull face in warm ivory.
         scope.drawPath(skullPath, boneBrush)
-        scope.drawPath(skullShadePath, Color(0xFFC7B18A), alpha = 0.48f)
-        scope.drawPath(skullCracksPath, Color(0xFF8E1B1D), alpha = 0.82f, style = crackStroke)
+        scope.drawPath(skullShadePath, DeadOfWinterArtPalette.C_FFC7B18A, alpha = 0.48f)
+        scope.drawPath(skullCracksPath, DeadOfWinterArtPalette.C_FF8E1B1D, alpha = 0.82f, style = crackStroke)
 
         // Eye sockets with tiny crimson embers, nose cavity and grinning teeth.
-        scope.drawOval(Color(0xFF30070A), topLeft = Offset(0.430f, 0.503f), size = Size(0.058f, 0.076f))
-        scope.drawOval(Color(0xFF30070A), topLeft = Offset(0.512f, 0.503f), size = Size(0.058f, 0.076f))
-        scope.drawCircle(Color(0xFFD83A2E), radius = 0.010f, center = Offset(0.459f, 0.549f), alpha = 0.95f)
-        scope.drawCircle(Color(0xFFD83A2E), radius = 0.010f, center = Offset(0.541f, 0.549f), alpha = 0.95f)
-        scope.drawPath(nosePath, Color(0xFF30070A))
-        scope.drawPath(mouthPath, Color(0xFF30070A))
+        scope.drawOval(DeadOfWinterArtPalette.C_FF30070A, topLeft = Offset(0.430f, 0.503f), size = Size(0.058f, 0.076f))
+        scope.drawOval(DeadOfWinterArtPalette.C_FF30070A, topLeft = Offset(0.512f, 0.503f), size = Size(0.058f, 0.076f))
+        scope.drawCircle(DeadOfWinterArtPalette.C_FFD83A2E, radius = 0.010f, center = Offset(0.459f, 0.549f), alpha = 0.95f)
+        scope.drawCircle(DeadOfWinterArtPalette.C_FFD83A2E, radius = 0.010f, center = Offset(0.541f, 0.549f), alpha = 0.95f)
+        scope.drawPath(nosePath, DeadOfWinterArtPalette.C_FF30070A)
+        scope.drawPath(mouthPath, DeadOfWinterArtPalette.C_FF30070A)
         var t = 0
         while (t < teeth.size) {
             scope.drawRoundRect(
-                color = Color(0xFFFBF3E1),
+                color = DeadOfWinterArtPalette.C_FFFBF3E1,
                 topLeft = Offset(teeth[t], teeth[t + 1]),
                 size = Size(teeth[t + 2] - teeth[t], teeth[t + 3] - teeth[t + 1]),
                 cornerRadius = toothCorner,
@@ -428,9 +430,9 @@ private class BleedTokenGeometry : ConditionTokenGeometry {
         }
 
         // A little fresh blood bead welling at the skull's lower-left jaw.
-        scope.drawCircle(Color(0xFF3E080B), radius = 0.020f, center = Offset(0.424f, 0.700f))
+        scope.drawCircle(DeadOfWinterArtPalette.C_FF3E080B, radius = 0.020f, center = Offset(0.424f, 0.700f))
         scope.drawCircle(DeadOfWinterPalette.BiohazardCrimson, radius = 0.013f, center = Offset(0.424f, 0.700f))
-        scope.drawCircle(Color(0xFFFFD9CE), radius = 0.005f, center = Offset(0.420f, 0.696f), alpha = 0.9f)
+        scope.drawCircle(DeadOfWinterArtPalette.C_FFFFD9CE, radius = 0.005f, center = Offset(0.420f, 0.696f), alpha = 0.9f)
 
         disc.drawGloss(scope)
     }
@@ -448,10 +450,10 @@ private class FrostbiteTokenGeometry : ConditionTokenGeometry {
 
     private val frostAuraBrush = Brush.radialGradient(
         colorStops = arrayOf(
-            0.00f to Color(0x99C4EDFA),
-            0.52f to Color(0x66D4F2FB),
-            0.82f to Color(0x22DEF6FC),
-            1.00f to Color(0x00DEF6FC),
+            0.00f to DeadOfWinterArtPalette.C_99C4EDFA,
+            0.52f to DeadOfWinterArtPalette.C_66D4F2FB,
+            0.82f to DeadOfWinterArtPalette.C_22DEF6FC,
+            1.00f to DeadOfWinterArtPalette.C_00DEF6FC,
         ),
         center = Offset(0.5f, 0.5f),
         radius = 0.372f,
@@ -459,10 +461,10 @@ private class FrostbiteTokenGeometry : ConditionTokenGeometry {
 
     private val flakeBrush = Brush.linearGradient(
         colorStops = arrayOf(
-            0.00f to Color(0xFF364CA0),
-            0.34f to Color(0xFF23397F),
-            0.70f to Color(0xFF17275A),
-            1.00f to Color(0xFF0C1638),
+            0.00f to DeadOfWinterArtPalette.C_FF364CA0,
+            0.34f to DeadOfWinterArtPalette.C_FF23397F,
+            0.70f to DeadOfWinterArtPalette.C_FF17275A,
+            1.00f to DeadOfWinterArtPalette.C_FF0C1638,
         ),
         start = Offset(0.16f, 0.10f),
         end = Offset(0.88f, 0.92f),
@@ -470,10 +472,10 @@ private class FrostbiteTokenGeometry : ConditionTokenGeometry {
 
     private val veinBrush = Brush.linearGradient(
         colorStops = arrayOf(
-            0.00f to Color(0xFFE9FDFF),
-            0.42f to Color(0xFF9BEBFD),
-            0.78f to Color(0xFF57CBEA),
-            1.00f to Color(0xFF2B9EC8),
+            0.00f to DeadOfWinterArtPalette.C_FFE9FDFF,
+            0.42f to DeadOfWinterArtPalette.C_FF9BEBFD,
+            0.78f to DeadOfWinterArtPalette.C_FF57CBEA,
+            1.00f to DeadOfWinterArtPalette.C_FF2B9EC8,
         ),
         start = Offset(0.28f, 0.20f),
         end = Offset(0.76f, 0.84f),
@@ -489,12 +491,12 @@ private class FrostbiteTokenGeometry : ConditionTokenGeometry {
     private val gemOutlinePath = buildHexPath(0.5f, 0.5f, 0.104f, -90f)
     private val gemFacetPaths: Array<Path>
     private val gemFacetColors = arrayOf(
-        Color(0xFFA9EFFD), // upper-right
-        Color(0xFF6BD8F1), // right
-        Color(0xFF3197C2), // lower-right
-        Color(0xFF22618F), // lower-left
-        Color(0xFF51BDDD), // left
-        Color(0xFFDDFBFF), // upper-left (brightest)
+        DeadOfWinterArtPalette.C_FFA9EFFD, // upper-right
+        DeadOfWinterArtPalette.C_FF6BD8F1, // right
+        DeadOfWinterArtPalette.C_FF3197C2, // lower-right
+        DeadOfWinterArtPalette.C_FF22618F, // lower-left
+        DeadOfWinterArtPalette.C_FF51BDDD, // left
+        DeadOfWinterArtPalette.C_FFDDFBFF, // upper-left (brightest)
     )
     private val gemCoreStar = buildStarPath(0.5f, 0.5f, 0.046f, 0.011f, 0f)
 
@@ -653,7 +655,7 @@ private class FrostbiteTokenGeometry : ConditionTokenGeometry {
         var d = 0
         while (d < specks.size) {
             scope.drawCircle(
-                color = Color(0xFF2C86A8),
+                color = DeadOfWinterArtPalette.C_FF2C86A8,
                 radius = specks[d + 2],
                 center = Offset(specks[d], specks[d + 1]),
                 alpha = specks[d + 3],
@@ -662,35 +664,35 @@ private class FrostbiteTokenGeometry : ConditionTokenGeometry {
         }
 
         // Navy snowflake silhouette: ink edge, indigo gradient, bevel facets.
-        scope.drawPath(flakePath, Color(0xFF0A1330), style = outlineStroke)
-        scope.drawPath(flakePath, Color(0xFF0A1330))
+        scope.drawPath(flakePath, DeadOfWinterArtPalette.C_FF0A1330, style = outlineStroke)
+        scope.drawPath(flakePath, DeadOfWinterArtPalette.C_FF0A1330)
         scope.drawPath(flakePath, flakeBrush)
-        scope.drawPath(lightFacetsPath, Color(0xFF8CA8E8), alpha = 0.22f)
-        scope.drawPath(shadowFacetsPath, Color(0xFF050B20), alpha = 0.40f)
-        scope.drawPath(edgeGlintsPath, Color(0xFFA6EEFF), alpha = 0.82f, style = edgeStroke)
+        scope.drawPath(lightFacetsPath, DeadOfWinterArtPalette.C_FF8CA8E8, alpha = 0.22f)
+        scope.drawPath(shadowFacetsPath, DeadOfWinterArtPalette.C_FF050B20, alpha = 0.40f)
+        scope.drawPath(edgeGlintsPath, DeadOfWinterArtPalette.C_FFA6EEFF, alpha = 0.82f, style = edgeStroke)
 
         // Glowing ice veins down each arm and branch.
         scope.drawPath(veinPath, veinBrush)
-        scope.drawPath(veinLinesPath, Color(0xFFA9EEFF), alpha = 0.85f, style = veinLineStroke)
+        scope.drawPath(veinLinesPath, DeadOfWinterArtPalette.C_FFA9EEFF, alpha = 0.85f, style = veinLineStroke)
 
         // Central jewel on a navy bezel.
-        scope.drawPath(gemOutlinePath, Color(0xFF0A1330))
-        scope.drawPath(gemOutlinePath, Color(0xFF0A1330), style = gemBezelStroke)
+        scope.drawPath(gemOutlinePath, DeadOfWinterArtPalette.C_FF0A1330)
+        scope.drawPath(gemOutlinePath, DeadOfWinterArtPalette.C_FF0A1330, style = gemBezelStroke)
         var f = 0
         while (f < gemFacetPaths.size) {
             scope.drawPath(gemFacetPaths[f], gemFacetColors[f])
             scope.drawPath(gemFacetPaths[f], Color.White, alpha = 0.22f, style = gemFacetStroke)
             f++
         }
-        scope.drawCircle(Color(0xFFE9FCFF), radius = 0.032f, center = Offset(0.486f, 0.478f), alpha = 0.24f)
+        scope.drawCircle(DeadOfWinterArtPalette.C_FFE9FCFF, radius = 0.032f, center = Offset(0.486f, 0.478f), alpha = 0.24f)
         scope.drawPath(gemCoreStar, Color.White, alpha = 0.95f)
 
         // Cyan snow-glints in the gaps between arms, each with a pale center.
         var s = 0
         while (s < sparklePaths.size) {
-            scope.drawPath(sparklePaths[s], Color(0xFF0F4870), alpha = 0.55f, style = sparkleStroke)
-            scope.drawPath(sparklePaths[s], Color(0xFF2FAAD2))
-            scope.drawPath(sparkleCores[s], Color(0xFFCFF6FF), alpha = 0.92f)
+            scope.drawPath(sparklePaths[s], DeadOfWinterArtPalette.C_FF0F4870, alpha = 0.55f, style = sparkleStroke)
+            scope.drawPath(sparklePaths[s], DeadOfWinterArtPalette.C_FF2FAAD2)
+            scope.drawPath(sparkleCores[s], DeadOfWinterArtPalette.C_FFCFF6FF, alpha = 0.92f)
             s++
         }
 

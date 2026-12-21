@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -50,6 +51,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -60,6 +62,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -736,68 +739,72 @@ fun GuildTopHudIconButton(
 ) {
     val haptics = rememberBoardHaptics()
     val hasBadge = !badgeText.isNullOrBlank()
-    val buttonModifier = Modifier
-        .size(size)
+    val interactiveModifier = modifier
+        .minimumInteractiveComponentSize()
+        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
         .let { m -> if (testTag != null) m.testTag(testTag) else m }
-
-    val buttonSurface: @Composable () -> Unit = {
-        Surface(
-            onClick = {
-                haptics.cardTap()
-                onClick()
-            },
-            shape = RoundedCornerShape(9.dp),
-            color = containerColor,
-            border = BorderStroke(0.9.dp, borderColor),
-            modifier = if (hasBadge) buttonModifier else modifier.then(buttonModifier),
+        .clip(RoundedCornerShape(12.dp))
+        .clickable(
+            role = Role.Button,
+            onClickLabel = contentDescription,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = contentDescription,
-                    tint = iconTint,
-                    modifier = Modifier.size(iconSize),
-                )
-            }
+            haptics.cardTap()
+            onClick()
         }
-    }
 
-    if (hasBadge) {
+    Box(
+        modifier = interactiveModifier,
+        contentAlignment = Alignment.Center,
+    ) {
         Box(
-            modifier = modifier.size(size + 2.dp),
+            modifier = Modifier.size(if (hasBadge) size + 2.dp else size),
             contentAlignment = Alignment.Center,
         ) {
-            buttonSurface()
             Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = badgeColor,
-                border = BorderStroke(1.dp, badgeBorderColor),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .height(15.dp)
-                    .widthIn(min = 15.dp)
-                    .let { m -> if (badgeTestTag != null) m.testTag(badgeTestTag) else m },
+                shape = RoundedCornerShape(9.dp),
+                color = containerColor,
+                border = BorderStroke(0.9.dp, borderColor),
+                modifier = Modifier.size(size),
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 3.5.dp),
-                ) {
-                    Text(
-                        text = badgeText.orEmpty(),
-                        style = TextStyle(
-                            fontSize = 8.sp,
-                            lineHeight = 9.sp,
-                            fontWeight = FontWeight.Black,
-                            platformStyle = PlatformTextStyle(includeFontPadding = false),
-                        ),
-                        color = badgeTextColor,
-                        maxLines = 1,
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = contentDescription,
+                        tint = iconTint,
+                        modifier = Modifier.size(iconSize),
                     )
                 }
             }
+            if (hasBadge) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = badgeColor,
+                    border = BorderStroke(1.dp, badgeBorderColor),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .height(15.dp)
+                        .widthIn(min = 15.dp)
+                        .let { m -> if (badgeTestTag != null) m.testTag(badgeTestTag) else m },
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 3.5.dp),
+                    ) {
+                        Text(
+                            text = badgeText.orEmpty(),
+                            style = TextStyle(
+                                fontSize = 8.sp,
+                                lineHeight = 9.sp,
+                                fontWeight = FontWeight.Black,
+                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                            ),
+                            color = badgeTextColor,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
         }
-    } else {
-        buttonSurface()
     }
 }
 

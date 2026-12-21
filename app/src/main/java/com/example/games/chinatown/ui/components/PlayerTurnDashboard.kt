@@ -654,9 +654,7 @@ private fun PlayerQuickInspectStrip(
                 }
                 IconButton(
                     onClick = onViewProfile,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("chinatown_roster_profile_${player.id}"),
+                    modifier = Modifier.testTag("chinatown_roster_profile_${player.id}"),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Person,
@@ -697,7 +695,6 @@ private fun PlayerQuickInspectStrip(
             }
             IconButton(
                 onClick = onDismiss,
-                modifier = Modifier.size(36.dp),
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,

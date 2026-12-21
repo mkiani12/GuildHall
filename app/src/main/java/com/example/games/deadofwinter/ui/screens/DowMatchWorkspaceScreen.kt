@@ -1,9 +1,6 @@
 package com.example.games.deadofwinter.ui.screens
 
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
-import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -73,13 +70,13 @@ import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
 import com.example.core.theme.LocalIsDarkTheme
-import com.example.core.ui.GameImmersiveFullscreenEffect
+import com.example.core.ui.GameLandscapeImmersiveEffect
 import com.example.core.ui.GuildInGameMenuSheet
 import com.example.core.ui.GuildMenuActionItem
 import com.example.core.ui.HostLeaveOrTerminateDialog
 import com.example.core.ui.LeaveTableConfirmDialog
 import com.example.core.ui.TabletopAtmosphereBackground
-import com.example.games.chinatown.model.GameMode
+import com.example.core.multiplayer.model.GameMode
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.debug.DowDebugCategory
 import com.example.games.deadofwinter.debug.DowDebug
@@ -141,12 +138,6 @@ import com.example.games.deadofwinter.viewmodel.DowUiState
 import com.example.hub.RoomChatModalSheet
 import kotlinx.coroutines.delay
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}
-
 /**
  * Unified Fullscreen Landscape Dead of Winter Match Workspace (modeled on Risk's benchmark ergonomics):
  * - Auto-locks to immersive fullscreen horizontal landscape (`SCREEN_ORIENTATION_SENSOR_LANDSCAPE`)
@@ -174,16 +165,7 @@ fun DowMatchWorkspaceScreen(
     onTerminateMatchAsHost: () -> Unit,
 ) {
     // Engage immersive sticky fullscreen & lock horizontal landscape matching Risk's war-table UX
-    GameImmersiveFullscreenEffect()
-    val context = LocalContext.current
-    DisposableEffect(context) {
-        val activity = context.findActivity()
-        val previousOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        onDispose {
-            activity?.requestedOrientation = previousOrientation
-        }
-    }
+    GameLandscapeImmersiveEffect()
 
     val appStrings = LocalAppStrings.current
     val isDarkTheme = LocalIsDarkTheme.current
@@ -723,9 +705,7 @@ fun DowMatchWorkspaceScreen(
                                         )
                                         IconButton(
                                             onClick = viewModel::dismissBanner,
-                                            modifier = Modifier
-                                                .size(34.dp)
-                                                .testTag("dow_banner_dismiss_btn"),
+                                            modifier = Modifier.testTag("dow_banner_dismiss_btn"),
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Close,

@@ -765,9 +765,7 @@ fun DowSurvivorAbilityTooltipCard(
                 }
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("dow_survivor_tooltip_close"),
+                    modifier = Modifier.testTag("dow_survivor_tooltip_close"),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,

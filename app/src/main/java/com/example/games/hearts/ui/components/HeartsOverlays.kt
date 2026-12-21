@@ -79,10 +79,10 @@ import com.example.games.hearts.model.HeartsPlayer
 import com.example.games.hearts.model.HeartsRoundSummary
 import com.example.games.hearts.model.HeartsTrick
 import com.example.games.hearts.ui.HeartsStringBundle
-import com.example.games.shelem.ui.components.ShelemPlayingCard
-import com.example.games.shelem.ui.components.computeCompactEdgeTableGeometry
-import com.example.games.shelem.ui.theme.ShelemCosmetics
-import com.example.games.shelem.ui.theme.ShelemDeckSkin
+import com.example.core.cards.GuildCardCosmetics as ShelemCosmetics
+import com.example.core.cards.GuildDeckSkin as ShelemDeckSkin
+import com.example.core.cards.ShelemPlayingCard
+import com.example.core.cards.computeCompactEdgeTableGeometry
 import kotlin.math.roundToInt
 
 enum class HeartsScoreboardTab {
@@ -754,7 +754,11 @@ fun HeartsHandSummaryDialog(
 
     Dialog(
         onDismissRequest = {},
-        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+        ),
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -763,6 +767,8 @@ fun HeartsHandSummaryDialog(
             tonalElevation = 12.dp,
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .widthIn(max = 520.dp)
                 .heightIn(max = 640.dp)
                 .testTag("hearts_hand_summary_dialog"),
         ) {
@@ -877,7 +883,11 @@ fun HeartsMatchOverDialog(
 
     Dialog(
         onDismissRequest = {},
-        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+        ),
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -886,6 +896,8 @@ fun HeartsMatchOverDialog(
             tonalElevation = 14.dp,
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .widthIn(max = 520.dp)
                 .heightIn(max = 640.dp)
                 .testTag("hearts_match_over_dialog"),
         ) {
@@ -1472,13 +1484,18 @@ fun HeartsDeckStudioDialog(
     onSelectDeck: (ShelemDeckSkin) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.4.dp, BurnishedGold.copy(alpha = 0.6f)),
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .widthIn(max = 520.dp)
                 .testTag("hearts_deck_studio_dialog"),
         ) {
             Column(

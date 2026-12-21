@@ -76,12 +76,12 @@ import com.example.games.hearts.model.HeartsVariant
 import com.example.games.hearts.ui.HeartsStringBundle
 import com.example.games.hearts.ui.components.HeartsRulesCodexDialog
 import com.example.games.hearts.viewmodel.HeartsUiState
-import com.example.games.shelem.model.ShelemCard
-import com.example.games.shelem.model.ShelemCardKind
-import com.example.games.shelem.model.ShelemRank
-import com.example.games.shelem.model.ShelemSuit
-import com.example.games.shelem.ui.theme.ShelemCosmetics
-import com.example.games.shelem.ui.theme.ShelemDeckSkin
+import com.example.core.cards.GuildCardCosmetics as ShelemCosmetics
+import com.example.core.cards.GuildCardKind as ShelemCardKind
+import com.example.core.cards.GuildDeckSkin as ShelemDeckSkin
+import com.example.core.cards.GuildPlayingCard as ShelemCard
+import com.example.core.cards.GuildRank as ShelemRank
+import com.example.core.cards.GuildSuit as ShelemSuit
 
 /**
  * Unified GuildHall Pass-and-Play Lobby for 2–5 player Hearts Royal.

@@ -1,5 +1,7 @@
 package com.example.games.wingspan.ui.theme
 
+import com.example.core.theme.WingspanArtPalette
+
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -17,37 +19,37 @@ import com.example.games.wingspan.model.NestType
  */
 object WingspanTokens {
     // Core palette
-    val DawnCream = Color(0xFFF7F0DF)
-    val Parchment = Color(0xFFEFE3C8)
-    val ParchmentDeep = Color(0xFFE2D2B2)
-    val ParchmentCard = Color(0xFFFBF6EA)
-    val Ink = Color(0xFF2A2119)
-    val InkSoft = Color(0xFF5C4B3A)
-    val InkFaint = Color(0xFF8D7B64)
+    val DawnCream = WingspanArtPalette.C_FFF7F0DF
+    val Parchment = WingspanArtPalette.C_FFEFE3C8
+    val ParchmentDeep = WingspanArtPalette.C_FFE2D2B2
+    val ParchmentCard = WingspanArtPalette.C_FFFBF6EA
+    val Ink = WingspanArtPalette.C_FF2A2119
+    val InkSoft = WingspanArtPalette.C_FF5C4B3A
+    val InkFaint = WingspanArtPalette.C_FF8D7B64
 
-    val ForestDeep = Color(0xFF12332B)
-    val Forest = Color(0xFF245B47)
-    val ForestLight = Color(0xFF3F8267)
-    val Moss = Color(0xFF6E8B55)
-    val TealDeep = Color(0xFF13474E)
-    val Teal = Color(0xFF28787E)
-    val TealLight = Color(0xFF69B6B2)
-    val Gold = Color(0xFFC3953B)
-    val GoldBright = Color(0xFFEAC56A)
-    val GoldPale = Color(0xFFF6E6BA)
-    val Berry = Color(0xFF9C4A63)
-    val Rust = Color(0xFFB4562E)
-    val BlueEgg = Color(0xFF86BEC3)
+    val ForestDeep = WingspanArtPalette.C_FF12332B
+    val Forest = WingspanArtPalette.C_FF245B47
+    val ForestLight = WingspanArtPalette.C_FF3F8267
+    val Moss = WingspanArtPalette.C_FF6E8B55
+    val TealDeep = WingspanArtPalette.C_FF13474E
+    val Teal = WingspanArtPalette.C_FF28787E
+    val TealLight = WingspanArtPalette.C_FF69B6B2
+    val Gold = WingspanArtPalette.C_FFC3953B
+    val GoldBright = WingspanArtPalette.C_FFEAC56A
+    val GoldPale = WingspanArtPalette.C_FFF6E6BA
+    val Berry = WingspanArtPalette.C_FF9C4A63
+    val Rust = WingspanArtPalette.C_FFB4562E
+    val BlueEgg = WingspanArtPalette.C_FF86BEC3
 
-    val Night = Color(0xFF0E1B18)
-    val NightSurface = Color(0xFF172A25)
-    val NightElevated = Color(0xFF213A33)
-    val NightBorder = Color(0xFF49645A)
-    val NightText = Color(0xFFF3EADB)
-    val NightMuted = Color(0xFFC2B7A4)
+    val Night = WingspanArtPalette.C_FF0E1B18
+    val NightSurface = WingspanArtPalette.C_FF172A25
+    val NightElevated = WingspanArtPalette.C_FF213A33
+    val NightBorder = WingspanArtPalette.C_FF49645A
+    val NightText = WingspanArtPalette.C_FFF3EADB
+    val NightMuted = WingspanArtPalette.C_FFC2B7A4
 
-    val LightBackdropTop = Color(0xFFF4ECD9)
-    val LightBackdropBottom = Color(0xFFE4D8BE)
+    val LightBackdropTop = WingspanArtPalette.C_FFF4ECD9
+    val LightBackdropBottom = WingspanArtPalette.C_FFE4D8BE
 
     // Dynamic light / dark accessors
     val uiBackground: Color
@@ -65,14 +67,14 @@ object WingspanTokens {
     val uiGoldBorder: Color
         @Composable get() = if (LocalIsDarkTheme.current) GoldBright.copy(alpha = 0.72f) else Gold.copy(alpha = 0.78f)
     val uiScrim: Color
-        @Composable get() = if (LocalIsDarkTheme.current) Color(0xCC08110F) else Color(0x88261C12)
+        @Composable get() = if (LocalIsDarkTheme.current) WingspanArtPalette.C_CC08110F else WingspanArtPalette.C_88261C12
 
     fun displayFont() = PlayfairDisplayFontFamily
     fun bodyFont() = PlusJakartaSansFontFamily
 
     fun habitatColor(habitat: Habitat): Color = when (habitat) {
         Habitat.FOREST -> Forest
-        Habitat.GRASSLAND -> Color(0xFFA97C2B)
+        Habitat.GRASSLAND -> WingspanArtPalette.C_FFA97C2B
         Habitat.WETLAND -> Teal
     }
 
@@ -83,44 +85,44 @@ object WingspanTokens {
     }
 
     fun foodColor(type: FoodType): Color = when (type) {
-        FoodType.INVERTEBRATE -> Color(0xFFC77F52)
-        FoodType.SEED -> Color(0xFFC2A24A)
-        FoodType.FISH -> Color(0xFF4C89A8)
-        FoodType.FRUIT -> Color(0xFFA44A5E)
-        FoodType.RODENT -> Color(0xFF8A6A50)
-        FoodType.NECTAR -> Color(0xFFD9A441)
+        FoodType.INVERTEBRATE -> WingspanArtPalette.C_FFC77F52
+        FoodType.SEED -> WingspanArtPalette.C_FFC2A24A
+        FoodType.FISH -> WingspanArtPalette.C_FF4C89A8
+        FoodType.FRUIT -> WingspanArtPalette.C_FFA44A5E
+        FoodType.RODENT -> WingspanArtPalette.C_FF8A6A50
+        FoodType.NECTAR -> WingspanArtPalette.C_FFD9A441
     }
 
     fun foodLight(type: FoodType): Color = when (type) {
-        FoodType.INVERTEBRATE -> Color(0xFFEBC09D)
-        FoodType.SEED -> Color(0xFFEEDBA0)
-        FoodType.FISH -> Color(0xFFA8D3E6)
-        FoodType.FRUIT -> Color(0xFFE5B1BE)
-        FoodType.RODENT -> Color(0xFFD8BCA3)
-        FoodType.NECTAR -> Color(0xFFF6DF9C)
+        FoodType.INVERTEBRATE -> WingspanArtPalette.C_FFEBC09D
+        FoodType.SEED -> WingspanArtPalette.C_FFEEDBA0
+        FoodType.FISH -> WingspanArtPalette.C_FFA8D3E6
+        FoodType.FRUIT -> WingspanArtPalette.C_FFE5B1BE
+        FoodType.RODENT -> WingspanArtPalette.C_FFD8BCA3
+        FoodType.NECTAR -> WingspanArtPalette.C_FFF6DF9C
     }
 
     fun birdColor(color: BirdColor): Color = when (color) {
-        BirdColor.BROWN -> Color(0xFF8A5A36)
-        BirdColor.BLUE -> Color(0xFF3D6F9E)
-        BirdColor.GREEN -> Color(0xFF3F7D56)
-        BirdColor.RED -> Color(0xFFA84A3E)
-        BirdColor.YELLOW -> Color(0xFFC99A2E)
-        BirdColor.PURPLE -> Color(0xFF7A5A94)
-        BirdColor.WHITE -> Color(0xFFDDD3BF)
-        BirdColor.BLACK -> Color(0xFF36322E)
+        BirdColor.BROWN -> WingspanArtPalette.C_FF8A5A36
+        BirdColor.BLUE -> WingspanArtPalette.C_FF3D6F9E
+        BirdColor.GREEN -> WingspanArtPalette.C_FF3F7D56
+        BirdColor.RED -> WingspanArtPalette.C_FFA84A3E
+        BirdColor.YELLOW -> WingspanArtPalette.C_FFC99A2E
+        BirdColor.PURPLE -> WingspanArtPalette.C_FF7A5A94
+        BirdColor.WHITE -> WingspanArtPalette.C_FFDDD3BF
+        BirdColor.BLACK -> WingspanArtPalette.C_FF36322E
     }
 
     fun nestColor(nest: NestType): Color = when (nest) {
-        NestType.BOWL -> Color(0xFF8A6A50)
-        NestType.CAVITY -> Color(0xFF5F5648)
-        NestType.GROUND -> Color(0xFF96774D)
-        NestType.PLATFORM -> Color(0xFF6D7C5A)
-        NestType.STAR -> Color(0xFFC3953B)
+        NestType.BOWL -> WingspanArtPalette.C_FF8A6A50
+        NestType.CAVITY -> WingspanArtPalette.C_FF5F5648
+        NestType.GROUND -> WingspanArtPalette.C_FF96774D
+        NestType.PLATFORM -> WingspanArtPalette.C_FF6D7C5A
+        NestType.STAR -> WingspanArtPalette.C_FFC3953B
     }
 
     @Composable
-    fun cardBackground(): Color = if (LocalIsDarkTheme.current) Color(0xFF20332D) else ParchmentCard
+    fun cardBackground(): Color = if (LocalIsDarkTheme.current) WingspanArtPalette.C_FF20332D else ParchmentCard
     @Composable
     fun cardInk(): Color = if (LocalIsDarkTheme.current) NightText else Ink
     @Composable

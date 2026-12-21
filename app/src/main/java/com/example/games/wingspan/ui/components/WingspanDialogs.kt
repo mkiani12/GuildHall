@@ -1,5 +1,7 @@
 package com.example.games.wingspan.ui.components
 
+import com.example.core.theme.WingspanArtPalette
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -100,7 +102,7 @@ private fun WingspanDialogCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = title,
-                        color = Color(0xFFFFF7E6),
+                        color = WingspanArtPalette.C_FFFFF7E6,
                         fontFamily = WingspanTokens.displayFont(),
                         fontWeight = FontWeight.Bold,
                         fontSize = 19.sp,
@@ -537,14 +539,14 @@ private fun RoundStepperButton(
         modifier = Modifier
             .size(30.dp)
             .clip(CircleShape)
-            .background(if (enabled) WingspanTokens.Forest else Color(0x33807A70))
+            .background(if (enabled) WingspanTokens.Forest else WingspanArtPalette.C_33807A70)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (enabled) Color(0xFFFFF8E8) else Color(0x99FFFFFF),
+            tint = if (enabled) WingspanArtPalette.C_FFFFF8E8 else WingspanArtPalette.C_99FFFFFF,
             modifier = Modifier.size(17.dp),
         )
     }
@@ -769,14 +771,14 @@ fun WingspanRulesDialog(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Brush.verticalGradient(listOf(Color(0x22000000), Color(0xCC101B17))))
+                    .background(Brush.verticalGradient(listOf(WingspanArtPalette.C_22000000, WingspanArtPalette.C_CC101B17)))
             )
             Text(
                 text = strings.t(
                     "Four rounds · three habitats · a flock of real birds.",
                     "چهار دور · سه زیستگاه · گله‌ای از پرندگان واقعی."
                 ),
-                color = Color(0xFFFFF7E6),
+                color = WingspanArtPalette.C_FFFFF7E6,
                 fontFamily = WingspanTokens.displayFont(),
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,
@@ -982,7 +984,7 @@ fun WingspanEndGameDialog(
         onDismissRequest = onDismiss,
         dismissOnBackPress = false,
         dismissOnClickOutside = false,
-        scrimColor = Color(0xCC08110F),
+        scrimColor = WingspanArtPalette.C_CC08110F,
     ) {
         Surface(
             modifier = Modifier
@@ -1017,7 +1019,7 @@ fun WingspanEndGameDialog(
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color(0x55000000), Color(0x33000000), Color(0xEE101B17))
+                                    listOf(WingspanArtPalette.C_55000000, WingspanArtPalette.C_33000000, WingspanArtPalette.C_EE101B17)
                                 )
                             )
                     )
@@ -1035,7 +1037,7 @@ fun WingspanEndGameDialog(
                         )
                         Text(
                             text = winnerHeadline,
-                            color = Color(0xFFFFF8E8),
+                            color = WingspanArtPalette.C_FFFFF8E8,
                             fontFamily = WingspanTokens.displayFont(),
                             fontWeight = FontWeight.Bold,
                             fontSize = 22.sp,
@@ -1147,7 +1149,7 @@ private fun ScoreBreakdownRow(strings: WingspanStrings, items: List<Pair<String,
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0x16000000))
+                            .background(WingspanArtPalette.C_16000000)
                             .padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

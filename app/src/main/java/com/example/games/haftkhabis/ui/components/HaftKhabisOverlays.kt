@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,7 +62,7 @@ import com.example.games.haftkhabis.model.HaftKhabisMatchState
 import com.example.games.haftkhabis.model.HaftKhabisPlayer
 import com.example.games.haftkhabis.model.HaftKhabisRoundSummary
 import com.example.games.haftkhabis.ui.HaftKhabisStringBundle
-import com.example.games.shelem.ui.theme.ShelemDeckSkin
+import com.example.core.cards.GuildDeckSkin as ShelemDeckSkin
 
 enum class HaftKhabisScoreboardTab {
     STANDINGS,
@@ -354,7 +355,11 @@ fun HaftKhabisRoundSummaryDialog(
 ) {
     Dialog(
         onDismissRequest = {},
-        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+        ),
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -363,6 +368,8 @@ fun HaftKhabisRoundSummaryDialog(
             tonalElevation = 12.dp,
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .widthIn(max = 520.dp)
                 .testTag("haft_khabis_round_summary_dialog"),
         ) {
             Column(
@@ -414,7 +421,11 @@ fun HaftKhabisMatchOverDialog(
 
     Dialog(
         onDismissRequest = {},
-        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+        ),
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -423,6 +434,8 @@ fun HaftKhabisMatchOverDialog(
             tonalElevation = 14.dp,
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .widthIn(max = 520.dp)
                 .testTag("haft_khabis_match_over_dialog"),
         ) {
             Column(
@@ -515,13 +528,18 @@ fun HaftKhabisDeckStudioDialog(
     onSelectDeck: (ShelemDeckSkin) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.4.dp, BurnishedGold.copy(alpha = 0.6f)),
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .widthIn(max = 520.dp)
                 .testTag("haft_khabis_deck_studio_dialog"),
         ) {
             Column(

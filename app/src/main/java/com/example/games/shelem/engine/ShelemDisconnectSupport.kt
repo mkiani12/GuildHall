@@ -1,5 +1,6 @@
 package com.example.games.shelem.engine
 
+import com.example.core.multiplayer.DisconnectGraceCore
 import com.example.games.shelem.model.ShelemDifficulty
 import com.example.games.shelem.model.ShelemMatchState
 
@@ -9,7 +10,7 @@ import com.example.games.shelem.model.ShelemMatchState
  */
 object ShelemDisconnectSupport {
 
-    const val RECONNECT_GRACE_MS: Long = 90_000L
+    const val RECONNECT_GRACE_MS: Long = DisconnectGraceCore.RECONNECT_GRACE_MS
 
     fun markPlayerDisconnected(
         state: ShelemMatchState,
@@ -72,7 +73,7 @@ object ShelemDisconnectSupport {
         var changed = false
         val updated = state.players.map { player ->
             val disconnectedAt = player.disconnectedAtEpochMs
-            if (!player.isBot && disconnectedAt != null && nowMs - disconnectedAt >= RECONNECT_GRACE_MS) {
+            if (!player.isBot && DisconnectGraceCore.hasGraceExpired(disconnectedAt, nowMs, RECONNECT_GRACE_MS)) {
                 changed = true
                 player.copy(
                     isBot = true,

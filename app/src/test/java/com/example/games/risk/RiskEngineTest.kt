@@ -215,7 +215,7 @@ class RiskEngineTest {
             random = Random(15),
         )
 
-        val rawMap = RiskStateCodec.encodeStateToFirestoreMap(original)
+        val rawMap = RiskStateCodec.encodeStateToFirestoreMap(original, redactSecrets = false)
         val fromFirestore = RiskStateCodec.decodeStateFromFirestoreMap(
             sessionId = original.sessionId,
             turnNumber = original.turnNumber,

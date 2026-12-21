@@ -50,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,8 +91,12 @@ import com.example.games.shelem.model.ShelemPhase
 import com.example.games.shelem.model.ShelemPlayMode
 import com.example.games.shelem.model.ShelemPlayerCount
 import com.example.games.shelem.ui.ShelemStringBundle
+import com.example.core.cards.CardSwipePhysics
+import com.example.core.cards.CardThrowFlightOverlay
+import com.example.core.cards.LocalCardThrowCoordinator
+import com.example.core.cards.ShelemFannedHand
+import com.example.core.cards.rememberCardThrowFlightCoordinator
 import com.example.games.shelem.ui.components.ShelemContractRiskRibbon
-import com.example.games.shelem.ui.components.ShelemFannedHand
 import com.example.games.shelem.ui.components.ShelemFloatingActionDock
 import com.example.games.shelem.ui.components.ShelemHandSummaryDialog
 import com.example.games.shelem.ui.components.ShelemLastTrickDialog
@@ -494,6 +500,9 @@ fun ShelemMatchWorkspaceScreen(
             }
 
             // Main Full-Carpet Playfield: Static Fixed-Geometry Table Stage + Layered Top/Bottom HUD
+            val flightCoordinator = rememberCardThrowFlightCoordinator()
+            val playfieldDensity = LocalDensity.current.density
+            CompositionLocalProvider(LocalCardThrowCoordinator provides flightCoordinator) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -654,6 +663,10 @@ fun ShelemMatchWorkspaceScreen(
                         },
                         raisedCard = raisedCard,
                         onPlayRaisedCard = { cardId ->
+                            flightCoordinator.launchCardFromHand(
+                                cardId = cardId,
+                                velocityYPxPerSec = CardSwipePhysics.SYNTHETIC_BUTTON_VELOCITY_DP_PER_SEC * playfieldDensity,
+                            )
                             onDispatchAction(ShelemAction.PlayCard(seat = viewerSeat, cardId = cardId))
                             raisedCardId = null
                         },
@@ -793,6 +806,17 @@ fun ShelemMatchWorkspaceScreen(
                         )
                     }
                 }
+
+                // 5. Non-clipping top-Z GPU card flight overlay bridging hand/dock to felt
+                CardThrowFlightOverlay(
+                    coordinator = flightCoordinator,
+                    deckSkin = uiState.deckSkin,
+                    isPersian = strings.isPersian,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(38f),
+                )
+            }
             }
         }
     }

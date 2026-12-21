@@ -17,6 +17,43 @@ enum class OperationType(val value: String) {
     WRITE("write"),
 }
 
+private val PII_PARENT_COLLECTIONS = setOf(
+    "users",
+    "leaderboard",
+    "playerProfiles",
+    "privateSeats",
+    "blockedUsers",
+    "callExceptions",
+    "friendships",
+    "onlineRooms",
+    "directCalls",
+    "roomInvites",
+    "dailyMissions",
+    "missionRewards",
+    "coinTransactions",
+    "matchHistory",
+    "hokmMatches",
+    "onlineMatchReceipts",
+)
+
+internal fun redactFirestorePathPii(path: String?, currentUid: String? = null): String? {
+    if (path == null) return null
+    val normalizedUid = currentUid?.takeIf { it.isNotBlank() }
+    val segments = path.split("/")
+    val redacted = ArrayList<String>(segments.size)
+    var redactNext = false
+    for (segment in segments) {
+        val out = when {
+            redactNext && segment.isNotBlank() -> "<redacted>"
+            normalizedUid != null && segment == normalizedUid -> "<redacted>"
+            else -> segment
+        }
+        redacted.add(out)
+        redactNext = segment in PII_PARENT_COLLECTIONS
+    }
+    return redacted.joinToString("/")
+}
+
 fun handleFirestoreError(
     exception: Throwable,
     operationType: OperationType,
@@ -28,25 +65,26 @@ fun handleFirestoreError(
         ?: exception
 
     val currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
-    val providerInfoList = currentUser?.providerData?.map { provider ->
-        JSONObject().apply {
-            put("providerId", provider.providerId)
-            put("email", provider.email)
-        }
-    } ?: emptyList()
+    val currentUid = currentUser?.uid
+    val providerIds = currentUser?.providerData?.map { it.providerId } ?: emptyList()
 
     val authInfoJson = JSONObject().apply {
-        put("userId", currentUser?.uid)
-        put("email", currentUser?.email)
-        put("emailVerified", currentUser?.isEmailVerified)
-        put("tenantId", currentUser?.tenantId)
-        put("providerInfo", JSONArray(providerInfoList))
+        put("isSignedIn", currentUser != null)
+        put("emailVerified", currentUser?.isEmailVerified == true)
+        put("providerIds", JSONArray(providerIds))
+    }
+
+    val rawMessage = rootError.message ?: rootError.toString()
+    val sanitizedMessage = if (!currentUid.isNullOrBlank()) {
+        rawMessage.replace(currentUid, "<redacted>")
+    } else {
+        rawMessage
     }
 
     val errorInfoJson = JSONObject().apply {
-        put("error", rootError.message ?: rootError.toString())
+        put("error", sanitizedMessage)
         put("operationType", operationType.value)
-        put("path", path)
+        put("path", redactFirestorePathPii(path, currentUid))
         put("authInfo", authInfoJson)
     }
 

@@ -1,5 +1,7 @@
 package com.example.games.wingspan.ui.components
 
+import com.example.core.theme.WingspanArtPalette
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,7 +41,7 @@ import com.example.games.wingspan.ui.theme.WingspanTokens
 fun FoodGlyph(
     type: FoodType,
     modifier: Modifier = Modifier,
-    tint: Color = Color(0xFFFFF6E4),
+    tint: Color = WingspanArtPalette.C_FFFFF6E4,
 ) {
     Canvas(modifier = modifier) {
         val w = size.width
@@ -69,7 +71,7 @@ fun FoodGlyph(
                     close()
                 }
                 drawPath(tail, tint)
-                drawCircle(Color(0xFF2C4C55), radius = w * 0.045f, center = Offset(w * 0.3f, h * 0.46f))
+                drawCircle(WingspanArtPalette.C_FF2C4C55, radius = w * 0.045f, center = Offset(w * 0.3f, h * 0.46f))
             }
             FoodType.FRUIT -> {
                 drawCircle(tint, radius = w * 0.22f, center = Offset(w * 0.38f, h * 0.6f))
@@ -91,7 +93,7 @@ fun FoodGlyph(
                     cubicTo(w * 0.06f, h * 0.62f, w * 0.08f, h * 0.82f, w * 0.2f, h * 0.78f)
                 }
                 drawPath(tail, tint, style = stroke)
-                drawCircle(Color(0xFF3A2A20), radius = w * 0.03f, center = Offset(w * 0.7f, h * 0.4f))
+                drawCircle(WingspanArtPalette.C_FF3A2A20, radius = w * 0.03f, center = Offset(w * 0.7f, h * 0.4f))
             }
             FoodType.NECTAR -> {
                 val drop = Path().apply {
@@ -102,7 +104,7 @@ fun FoodGlyph(
                     close()
                 }
                 drawPath(drop, tint)
-                drawCircle(Color(0xFFFFE7A8), radius = w * 0.07f, center = Offset(w * 0.42f, h * 0.62f))
+                drawCircle(WingspanArtPalette.C_FFFFE7A8, radius = w * 0.07f, center = Offset(w * 0.42f, h * 0.62f))
             }
         }
     }
@@ -138,7 +140,7 @@ fun WingspanFoodToken(
                 alpha = if (dimmed) 0.45f else 1f,
             )
             drawCircle(
-                color = if (selected) WingspanTokens.GoldBright else Color(0xFFFFF2D2).copy(alpha = 0.72f),
+                color = if (selected) WingspanTokens.GoldBright else WingspanArtPalette.C_FFFFF2D2.copy(alpha = 0.72f),
                 radius = radius,
                 center = center,
                 style = Stroke(width = if (selected) radius * 0.16f else radius * 0.08f),
@@ -147,7 +149,7 @@ fun WingspanFoodToken(
         FoodGlyph(
             type = type,
             modifier = Modifier.fillMaxSize(0.56f),
-            tint = Color(0xFFFFF8EC).copy(alpha = if (dimmed) 0.6f else 1f),
+            tint = WingspanArtPalette.C_FFFFF8EC.copy(alpha = if (dimmed) 0.6f else 1f),
         )
         if (count != null) {
             Box(
@@ -207,7 +209,7 @@ fun WingspanEggToken(
             val topLeft = Offset((w - eggRect.width) / 2f, (h - eggRect.height) / 2f)
             drawOval(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFFD9F1EF), Color(0xFF8CC3C6), Color(0xFF4C858A)),
+                    colors = listOf(WingspanArtPalette.C_FFD9F1EF, WingspanArtPalette.C_FF8CC3C6, WingspanArtPalette.C_FF4C858A),
                     center = Offset(w * 0.4f, h * 0.35f),
                     radius = w * 0.75f,
                 ),
@@ -215,9 +217,9 @@ fun WingspanEggToken(
                 size = eggRect,
             )
             // Speckles
-            drawCircle(Color(0xFF5C6B53).copy(alpha = 0.55f), radius = w * 0.025f, center = Offset(w * 0.42f, h * 0.4f))
-            drawCircle(Color(0xFF5C6B53).copy(alpha = 0.45f), radius = w * 0.02f, center = Offset(w * 0.58f, h * 0.56f))
-            drawCircle(Color(0xFF5C6B53).copy(alpha = 0.5f), radius = w * 0.022f, center = Offset(w * 0.44f, h * 0.68f))
+            drawCircle(WingspanArtPalette.C_FF5C6B53.copy(alpha = 0.55f), radius = w * 0.025f, center = Offset(w * 0.42f, h * 0.4f))
+            drawCircle(WingspanArtPalette.C_FF5C6B53.copy(alpha = 0.45f), radius = w * 0.02f, center = Offset(w * 0.58f, h * 0.56f))
+            drawCircle(WingspanArtPalette.C_FF5C6B53.copy(alpha = 0.5f), radius = w * 0.022f, center = Offset(w * 0.44f, h * 0.68f))
             drawOval(
                 color = Color.White.copy(alpha = 0.5f),
                 topLeft = Offset(w * 0.34f, h * 0.2f),
@@ -251,14 +253,14 @@ fun WingspanNestGlyph(
     nest: NestType,
     modifier: Modifier = Modifier,
     tint: Color = WingspanTokens.nestColor(nest),
-    glyphColor: Color = Color(0xFFFFF6E4),
+    glyphColor: Color = WingspanArtPalette.C_FFFFF6E4,
 ) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
         drawCircle(color = tint, radius = w * 0.46f, center = Offset(w / 2f, h / 2f))
         drawCircle(
-            color = Color(0xFFFFF2D2).copy(alpha = 0.55f),
+            color = WingspanArtPalette.C_FFFFF2D2.copy(alpha = 0.55f),
             radius = w * 0.46f,
             center = Offset(w / 2f, h / 2f),
             style = Stroke(width = w * 0.06f),
@@ -332,7 +334,7 @@ fun WingspanHabitatBadge(
                 ),
                 radius = r,
             )
-            drawCircle(Color(0xFFFFF2D2).copy(alpha = 0.7f), radius = r, style = Stroke(width = r * 0.09f))
+            drawCircle(WingspanArtPalette.C_FFFFF2D2.copy(alpha = 0.7f), radius = r, style = Stroke(width = r * 0.09f))
         }
         when (habitat) {
             Habitat.FOREST -> TreeGlyph(modifier = Modifier.fillMaxSize(0.56f))
@@ -355,7 +357,7 @@ private fun TreeGlyph(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val c = Color(0xFFFFF4E0)
+        val c = WingspanArtPalette.C_FFFFF4E0
         val p = Path().apply {
             moveTo(w * 0.5f, h * 0.08f)
             lineTo(w * 0.82f, h * 0.58f)
@@ -376,7 +378,7 @@ private fun GrassGlyph(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val c = Color(0xFFFFF4E0)
+        val c = WingspanArtPalette.C_FFFFF4E0
         val stroke = Stroke(width = w * 0.09f, cap = StrokeCap.Round)
         listOf(0.3f, 0.5f, 0.7f).forEachIndexed { i, x ->
             val path = Path().apply {
@@ -393,7 +395,7 @@ private fun ReedGlyph(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val c = Color(0xFFFFF4E0)
+        val c = WingspanArtPalette.C_FFFFF4E0
         drawLine(c, Offset(w * 0.34f, h * 0.88f), Offset(w * 0.4f, h * 0.2f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
         drawLine(c, Offset(w * 0.68f, h * 0.88f), Offset(w * 0.62f, h * 0.34f), strokeWidth = w * 0.08f, cap = StrokeCap.Round)
         drawOval(c, Offset(w * 0.35f, h * 0.12f), Size(w * 0.13f, h * 0.26f))
@@ -420,17 +422,17 @@ fun WingspanPrimaryButton(
     val shape = RoundedCornerShape(16.dp)
     val start = if (enabled) {
         if (dark) WingspanTokens.ForestLight else WingspanTokens.Gold
-    } else Color(0xFF8C8578)
+    } else WingspanArtPalette.C_FF8C8578
     val end = if (enabled) {
-        if (dark) WingspanTokens.Forest else Color(0xFF9C6E24)
-    } else Color(0xFF6E685E)
+        if (dark) WingspanTokens.Forest else WingspanArtPalette.C_FF9C6E24
+    } else WingspanArtPalette.C_FF6E685E
     Box(
         modifier = modifier
             .clip(shape)
             .background(Brush.verticalGradient(listOf(start, end)))
             .border(
                 1.dp,
-                Brush.verticalGradient(listOf(Color(0xFFFFF0C4).copy(alpha = 0.8f), Color(0xFF4A3410).copy(alpha = 0.55f))),
+                Brush.verticalGradient(listOf(WingspanArtPalette.C_FFFFF0C4.copy(alpha = 0.8f), WingspanArtPalette.C_FF4A3410.copy(alpha = 0.55f))),
                 shape,
             )
             .clickable(enabled = enabled, onClick = onClick)
@@ -439,7 +441,7 @@ fun WingspanPrimaryButton(
     ) {
         Text(
             text = text,
-            color = if (enabled) Color(0xFFFFF8E8) else Color(0xFFEDE6D8),
+            color = if (enabled) WingspanArtPalette.C_FFFFF8E8 else WingspanArtPalette.C_FFEDE6D8,
             fontWeight = FontWeight.ExtraBold,
             fontSize = 14.sp,
             letterSpacing = 0.3.sp,

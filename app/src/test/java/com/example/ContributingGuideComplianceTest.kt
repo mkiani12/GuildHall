@@ -49,7 +49,7 @@ import kotlin.random.Random
 class ContributingGuideComplianceTest {
 
     @Test
-    fun `GameCatalog registers all games with EN and FA metadata and supported modes`() {
+    fun `GameCatalog registers all eleven games with EN and FA metadata and supported modes`() {
         val ids = GameCatalog.allGames.map { it.gameId }.toSet()
         assertEquals(
             setOf(
@@ -61,6 +61,8 @@ class ContributingGuideComplianceTest {
                 GameCatalog.HOKM_ID,
                 GameCatalog.HEARTS_ID,
                 GameCatalog.HAFT_KHABIS_ID,
+                GameCatalog.MONOPOLY_ID,
+                GameCatalog.CATAN_ID,
                 GameCatalog.WINGSPAN_ID,
             ),
             ids,
@@ -521,7 +523,7 @@ class ContributingGuideComplianceTest {
     }
 
     @Test
-    fun `CONTRIBUTING md codifies strict Unified Menu and HUD UI UX Standard and all 5 games adopt it`() {
+    fun `CONTRIBUTING md codifies strict Unified Menu and HUD UI UX Standard and all 10 games adopt it`() {
         val repoRoot = resolveRepoRoot()
 
         val contributing = File(repoRoot, "CONTRIBUTING.md")
@@ -535,6 +537,8 @@ class ContributingGuideComplianceTest {
             "GuildTopHudMenuButton",
             "GuildInGameMenuSheet",
             "Zero Option Removal",
+            "DisconnectGraceCore",
+            "AGENTS.md",
         ).forEach { token ->
             assertTrue("CONTRIBUTING.md must document $token", guideText.contains(token))
         }
@@ -545,8 +549,11 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/mars/ui/screens/MarsLobbiesAndTutorialScreens.kt",
             "app/src/main/java/com/example/games/deadofwinter/ui/screens/DowLobbyScreens.kt",
             "app/src/main/java/com/example/games/shelem/ui/screens/ShelemLobbyScreens.kt",
+            "app/src/main/java/com/example/games/hokm/ui/screens/HokmLobbyScreens.kt",
             "app/src/main/java/com/example/games/hearts/ui/screens/HeartsLobbyScreens.kt",
             "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisLobbyScreens.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/screens/MonopolyLobbyScreens.kt",
+            "app/src/main/java/com/example/games/catan/ui/screens/CatanLobbyScreens.kt",
         )
         lobbyFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
@@ -561,8 +568,11 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/mars/ui/screens/MarsMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/deadofwinter/ui/screens/DowMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/shelem/ui/screens/ShelemMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/hokm/ui/screens/HokmMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/hearts/ui/screens/HeartsMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/screens/MonopolyMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/catan/ui/screens/CatanMatchWorkspaceScreen.kt",
         )
         workspaceFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
@@ -575,42 +585,456 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/mars/ui/components/MarsTelemetryHud.kt",
             "app/src/main/java/com/example/games/deadofwinter/ui/components/DowHudAndCommandDeck.kt",
             "app/src/main/java/com/example/games/shelem/ui/screens/ShelemMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/hokm/ui/screens/HokmMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/hearts/ui/screens/HeartsMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyLandscapeTopHud.kt",
+            "app/src/main/java/com/example/games/catan/ui/components/CatanLandscapeTopHud.kt",
         )
         hudFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
             assertTrue("$relPath must mount GuildTopHudMenuButton", src.contains("GuildTopHudMenuButton"))
         }
+    }
 
-        // Enforce zero hardcoded hex colors in shared menu kit, Dead of Winter HUD/Scavenger, Shelem, Hearts, and ALL Haft Khabis UI files
+    @Test
+    fun `Whole codebase enforces zero hardcoded hex colors outside core theme, zero raw AlertDialog in games, zero cross-game imports, and shared orientation helpers`() {
+        val repoRoot = resolveRepoRoot()
+        val sourceRoot = File(repoRoot, "app/src/main/java/com/example")
+        val gamesRoot = File(sourceRoot, "games")
+
         val hexColorRegex = Regex("""Color\s*\(\s*0x[0-9A-Fa-f]+""")
-        listOf(
-            "app/src/main/java/com/example/core/ui/GuildMenuComponents.kt",
-            "app/src/main/java/com/example/games/deadofwinter/ui/components/DowTopMoraleMeter.kt",
-            "app/src/main/java/com/example/games/deadofwinter/ui/components/DowScavengerDeckComponents.kt",
-            "app/src/main/java/com/example/games/shelem/ui/theme/ShelemCosmetics.kt",
-            "app/src/main/java/com/example/games/shelem/ui/components/ShelemCardUi.kt",
-            "app/src/main/java/com/example/games/shelem/ui/components/ShelemTableUi.kt",
-            "app/src/main/java/com/example/games/shelem/ui/components/ShelemOverlays.kt",
-            "app/src/main/java/com/example/games/shelem/ui/screens/ShelemLobbyScreens.kt",
-            "app/src/main/java/com/example/games/shelem/ui/screens/ShelemMatchWorkspaceScreen.kt",
-            "app/src/main/java/com/example/games/shelem/ui/screens/ShelemTutorialScreen.kt",
-            "app/src/main/java/com/example/games/hearts/ui/components/HeartsTableUi.kt",
-            "app/src/main/java/com/example/games/hearts/ui/components/HeartsOverlays.kt",
-            "app/src/main/java/com/example/games/hearts/ui/screens/HeartsLobbyScreens.kt",
-            "app/src/main/java/com/example/games/hearts/ui/screens/HeartsMatchWorkspaceScreen.kt",
-            "app/src/main/java/com/example/games/haftkhabis/ui/components/HaftKhabisTableUi.kt",
-            "app/src/main/java/com/example/games/haftkhabis/ui/components/HaftKhabisOverlays.kt",
-            "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisLobbyScreens.kt",
-            "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisMatchWorkspaceScreen.kt",
-        ).forEach { relPath ->
-            val src = File(repoRoot, relPath).readText()
-            assertFalse(
-                "$relPath must not contain hardcoded Color(0x...) literals",
-                hexColorRegex.containsMatchIn(src),
-            )
+        val alertDialogRegex = Regex("""\bAlertDialog\s*\(""")
+        val crossGameImportRegex = Regex("""^import\s+com\.example\.games\.([a-z0-9_]+)\.""", RegexOption.MULTILINE)
+        val duplicateFindActivityRegex = Regex("""fun\s+Context\.find\w*Activity\s*\(""")
+        val rawOrientationRegex = Regex("""requestedOrientation\s*=""")
+        val rawDialogCallRegex = Regex("""(^|[^A-Za-z0-9_])Dialog\s*\(""")
+
+        val hexViolations = mutableListOf<String>()
+        val alertDialogViolations = mutableListOf<String>()
+        val dialogWidthViolations = mutableListOf<String>()
+        val crossGameImportViolations = mutableListOf<String>()
+        val findActivityViolations = mutableListOf<String>()
+        val orientationViolations = mutableListOf<String>()
+
+        sourceRoot.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .forEach { file ->
+                val rel = file.relativeTo(repoRoot).path.replace('\\', '/')
+                val src = file.readText()
+
+                // 1. Zero hardcoded hex colors anywhere outside core/theme/
+                if (!rel.startsWith("app/src/main/java/com/example/core/theme/") && hexColorRegex.containsMatchIn(src)) {
+                    hexViolations.add(rel)
+                }
+
+                // 2. Zero duplicate Context.find*Activity() helpers outside core/ui/ImmersiveFullscreenEffect.kt
+                if (rel != "app/src/main/java/com/example/core/ui/ImmersiveFullscreenEffect.kt" &&
+                    duplicateFindActivityRegex.containsMatchIn(src)
+                ) {
+                    findActivityViolations.add(rel)
+                }
+
+                // 3. Game-module rules
+                if (rel.startsWith("app/src/main/java/com/example/games/")) {
+                    val slug = rel.removePrefix("app/src/main/java/com/example/games/").substringBefore('/')
+
+                    if (alertDialogRegex.containsMatchIn(src)) {
+                        alertDialogViolations.add(rel)
+                    }
+
+                    crossGameImportRegex.findAll(src).forEach { match ->
+                        val importedSlug = match.groupValues[1]
+                        if (importedSlug != slug) {
+                            crossGameImportViolations.add("$rel -> com.example.games.$importedSlug.*")
+                        }
+                    }
+
+                    if (rawOrientationRegex.containsMatchIn(src)) {
+                        orientationViolations.add(rel)
+                    }
+
+                    val lines = src.lines()
+                    lines.forEachIndexed { idx, line ->
+                        val trimmed = line.trimStart()
+                        if (!trimmed.startsWith("//") &&
+                            !trimmed.startsWith("*") &&
+                            !trimmed.startsWith("/*") &&
+                            rawDialogCallRegex.containsMatchIn(line)
+                        ) {
+                            val window = lines.subList(idx, (idx + 8).coerceAtMost(lines.size)).joinToString("\n")
+                            if (!window.contains("usePlatformDefaultWidth = false")) {
+                                dialogWidthViolations.add("$rel:${idx + 1}")
+                            }
+                        }
+                    }
+                }
+            }
+
+        assertTrue(
+            "Hardcoded Color(0x...) found outside core/theme/: $hexViolations",
+            hexViolations.isEmpty(),
+        )
+        assertTrue(
+            "Raw AlertDialog( found inside games/ (use GuildEdgeToEdgeDialog): $alertDialogViolations",
+            alertDialogViolations.isEmpty(),
+        )
+        assertTrue(
+            "Raw Dialog( inside games/ missing DialogProperties(usePlatformDefaultWidth = false): $dialogWidthViolations",
+            dialogWidthViolations.isEmpty(),
+        )
+        assertTrue(
+            "Cross-game imports found (promote shared code to core/): $crossGameImportViolations",
+            crossGameImportViolations.isEmpty(),
+        )
+        assertTrue(
+            "Duplicate Context.find*Activity() helpers found (use core.ui.findActivity): $findActivityViolations",
+            findActivityViolations.isEmpty(),
+        )
+        assertTrue(
+            "Raw requestedOrientation mutations found inside games/ (use GameOrientationEffect / GameLandscapeImmersiveEffect): $orientationViolations",
+            orientationViolations.isEmpty(),
+        )
+
+        // Verify all 10 game folders are present under games/
+        val discoveredGames = gamesRoot.listFiles()?.filter { it.isDirectory }?.map { it.name }?.toSet().orEmpty()
+        assertEquals(
+            setOf("catan", "chinatown", "deadofwinter", "haftkhabis", "hearts", "hokm", "mars", "monopoly", "risk", "shelem", "wingspan"),
+            discoveredGames,
+        )
+    }
+
+    @Test
+    fun `DisconnectGraceCore and Hokm, Hearts, and Haft Khabis handle 90s grace window, bot takeover, and seamless human reclaim`() {
+        // 1. Shared DisconnectGraceCore contract
+        val initialRecs = com.example.core.multiplayer.DisconnectGraceCore.markDisconnected(
+            records = emptyMap(),
+            playerId = "u2",
+            nowMs = 1_000L,
+        )
+        val pre = com.example.core.multiplayer.DisconnectGraceCore.evaluateTimeouts(
+            records = initialRecs,
+            nowMs = 1_000L + com.example.core.multiplayer.DisconnectGraceCore.RECONNECT_GRACE_MS - 1L,
+        )
+        assertTrue(pre.newlyExpiredPlayerIds.isEmpty())
+        val expired = com.example.core.multiplayer.DisconnectGraceCore.evaluateTimeouts(
+            records = initialRecs,
+            nowMs = 1_000L + com.example.core.multiplayer.DisconnectGraceCore.RECONNECT_GRACE_MS,
+        )
+        assertEquals(setOf("u2"), expired.newlyExpiredPlayerIds)
+
+        // 2. Hokm Royal disconnect -> 90s grace -> bot takeover -> human reclaim
+        val hokmState = com.example.games.hokm.engine.HokmEngine.createMatch(
+            config = com.example.games.hokm.model.HokmLobbyConfig(
+                seats = listOf(
+                    com.example.games.hokm.model.HokmSeatDraft("h1", "Sina"),
+                    com.example.games.hokm.model.HokmSeatDraft("h2", "sina"),
+                    com.example.games.hokm.model.HokmSeatDraft("h3", "Tara"),
+                    com.example.games.hokm.model.HokmSeatDraft("h4", "Nima"),
+                ),
+                mode = com.example.games.hokm.model.HokmPlayMode.ONLINE,
+            ),
+            sessionId = "hokm_dc_compliance",
+            random = Random(51L),
+        )
+        assertEquals(listOf("Sina 1", "sina 2", "Tara", "Nima"), hokmState.players.map { it.name })
+        val hokmRecs = com.example.games.hokm.engine.HokmDisconnectSupport.markDisconnected(emptyMap(), "h2", nowMs = 5_000L)
+        val hokmPre = com.example.games.hokm.engine.HokmDisconnectSupport.evaluateTimeouts(
+            state = hokmState,
+            records = hokmRecs,
+            nowMs = 5_000L + com.example.games.hokm.engine.HokmDisconnectSupport.RECONNECT_GRACE_MS - 1L,
+        )
+        assertFalse(hokmPre.first.players.first { it.id == "h2" }.disconnectedBotTakeover)
+        val hokmPost = com.example.games.hokm.engine.HokmDisconnectSupport.evaluateTimeouts(
+            state = hokmState,
+            records = hokmRecs,
+            nowMs = 5_000L + com.example.games.hokm.engine.HokmDisconnectSupport.RECONNECT_GRACE_MS,
+        )
+        assertTrue(hokmPost.first.players.first { it.id == "h2" }.disconnectedBotTakeover)
+        val hokmReclaimed = com.example.games.hokm.engine.HokmDisconnectSupport.markReconnected(
+            state = hokmPost.first,
+            records = hokmPost.second,
+            playerId = "h2",
+            nowMs = 100_000L,
+        )
+        assertFalse(hokmReclaimed.first.players.first { it.id == "h2" }.disconnectedBotTakeover)
+        assertNull(hokmReclaimed.second["h2"])
+
+        // 3. Hearts disconnect -> 90s grace -> bot takeover -> human reclaim
+        val heartsState = com.example.games.hearts.engine.HeartsEngine.createMatch(
+            config = com.example.games.hearts.model.HeartsLobbyConfig(
+                seats = listOf(
+                    com.example.games.hearts.model.HeartsSeatDraft("he1", "Kian"),
+                    com.example.games.hearts.model.HeartsSeatDraft("he2", "kian"),
+                    com.example.games.hearts.model.HeartsSeatDraft("he3", "Roya"),
+                    com.example.games.hearts.model.HeartsSeatDraft("he4", "Puya"),
+                ),
+                mode = com.example.games.hearts.model.HeartsPlayMode.ONLINE,
+            ),
+            sessionId = "hearts_dc_compliance",
+            random = Random(62L),
+        )
+        assertEquals(listOf("Kian 1", "kian 2", "Roya", "Puya"), heartsState.players.map { it.name })
+        val heartsRecs = com.example.games.hearts.engine.HeartsDisconnectSupport.markDisconnected(emptyMap(), "he2", nowMs = 6_000L)
+        val heartsPre = com.example.games.hearts.engine.HeartsDisconnectSupport.evaluateTimeouts(
+            state = heartsState,
+            records = heartsRecs,
+            nowMs = 6_000L + com.example.games.hearts.engine.HeartsDisconnectSupport.RECONNECT_GRACE_MS - 1L,
+        )
+        assertFalse(heartsPre.first.players.first { it.id == "he2" }.disconnectedBotTakeover)
+        val heartsPost = com.example.games.hearts.engine.HeartsDisconnectSupport.evaluateTimeouts(
+            state = heartsState,
+            records = heartsRecs,
+            nowMs = 6_000L + com.example.games.hearts.engine.HeartsDisconnectSupport.RECONNECT_GRACE_MS,
+        )
+        assertTrue(heartsPost.first.players.first { it.id == "he2" }.disconnectedBotTakeover)
+        val heartsReclaimed = com.example.games.hearts.engine.HeartsDisconnectSupport.markReconnected(
+            state = heartsPost.first,
+            records = heartsPost.second,
+            playerId = "he2",
+            nowMs = 110_000L,
+        )
+        assertFalse(heartsReclaimed.first.players.first { it.id == "he2" }.disconnectedBotTakeover)
+        assertNull(heartsReclaimed.second["he2"])
+
+        // 4. Haft Khabis disconnect -> 90s grace -> bot takeover -> human reclaim
+        val hkState = com.example.games.haftkhabis.engine.HaftKhabisEngine.createMatch(
+            config = com.example.games.haftkhabis.model.HaftKhabisLobbyConfig(
+                mode = com.example.games.haftkhabis.model.HaftKhabisPlayMode.ONLINE,
+                rules = com.example.games.haftkhabis.model.HaftKhabisRules(),
+                seats = listOf(
+                    com.example.games.haftkhabis.model.HaftKhabisSeatDraft(0, "hk1", "Laleh"),
+                    com.example.games.haftkhabis.model.HaftKhabisSeatDraft(1, "hk2", "laleh"),
+                    com.example.games.haftkhabis.model.HaftKhabisSeatDraft(2, "hk3", "Arash"),
+                ),
+            ),
+            seed = 73L,
+            sessionId = "hk_dc_compliance",
+        )
+        assertEquals(listOf("Laleh 1", "laleh 2", "Arash"), hkState.players.map { it.name })
+        val hkRecs = com.example.games.haftkhabis.engine.HaftKhabisDisconnectSupport.markDisconnected(emptyMap(), "hk2", nowMs = 7_000L)
+        val hkPre = com.example.games.haftkhabis.engine.HaftKhabisDisconnectSupport.evaluateTimeouts(
+            state = hkState,
+            records = hkRecs,
+            nowMs = 7_000L + com.example.games.haftkhabis.engine.HaftKhabisDisconnectSupport.RECONNECT_GRACE_MS - 1L,
+        )
+        assertFalse(hkPre.first.players.first { it.playerId == "hk2" }.botTakeoverActive)
+        val hkPost = com.example.games.haftkhabis.engine.HaftKhabisDisconnectSupport.evaluateTimeouts(
+            state = hkState,
+            records = hkRecs,
+            nowMs = 7_000L + com.example.games.haftkhabis.engine.HaftKhabisDisconnectSupport.RECONNECT_GRACE_MS,
+        )
+        assertTrue(hkPost.first.players.first { it.playerId == "hk2" }.botTakeoverActive)
+        val hkReclaimed = com.example.games.haftkhabis.engine.HaftKhabisDisconnectSupport.markReconnected(
+            state = hkPost.first,
+            records = hkPost.second,
+            playerId = "hk2",
+        )
+        assertFalse(hkReclaimed.first.players.first { it.playerId == "hk2" }.botTakeoverActive)
+        assertTrue(hkReclaimed.first.players.first { it.playerId == "hk2" }.connected)
+        assertNull(hkReclaimed.second["hk2"])
+    }
+
+    @Test
+    fun `Repository maintains multi-agent governance files and skills referencing canonical AGENTS md`() {
+        val repoRoot = resolveRepoRoot()
+        val requiredFiles = listOf(
+            "AGENTS.md",
+            "GEMINI.md",
+            "CLAUDE.md",
+            ".agent/rules/guildhall-standards.md",
+            ".agent/skills/guildhall-new-game/SKILL.md",
+            ".agent/skills/guildhall-ui-theme-kit/SKILL.md",
+            ".agent/skills/guildhall-multiplayer-bots/SKILL.md",
+            ".agent/skills/guildhall-code-quality-gates/SKILL.md",
+            ".claude/skills/guildhall-new-game/SKILL.md",
+            ".claude/skills/guildhall-ui-theme-kit/SKILL.md",
+            ".claude/skills/guildhall-multiplayer-bots/SKILL.md",
+            ".claude/skills/guildhall-code-quality-gates/SKILL.md",
+        )
+        requiredFiles.forEach { relPath ->
+            val file = File(repoRoot, relPath)
+            assertTrue("Missing governance file: $relPath", file.exists() && file.length() > 100L)
         }
+        assertTrue("GEMINI.md must reference AGENTS.md", File(repoRoot, "GEMINI.md").readText().contains("AGENTS.md"))
+        assertTrue("CLAUDE.md must reference AGENTS.md", File(repoRoot, "CLAUDE.md").readText().contains("AGENTS.md"))
+        assertTrue(
+            ".agent/rules/guildhall-standards.md must reference AGENTS.md",
+            File(repoRoot, ".agent/rules/guildhall-standards.md").readText().contains("AGENTS.md"),
+        )
+    }
+
+    @Test
+    fun `Monopoly Classic unlocks all 5 Trophy Hall badges and handles 90s disconnect reclaim`() {
+        val state = com.example.games.monopoly.engine.MonopolyEngine.createMatch(
+            seats = listOf(
+                com.example.games.monopoly.engine.MonopolySeatSpec("m1", "Aria"),
+                com.example.games.monopoly.engine.MonopolySeatSpec("m2", "Bram"),
+                com.example.games.monopoly.engine.MonopolySeatSpec("m3", "Cyrus"),
+            ),
+            matchId = "monopoly_compliance",
+            seed = 77L,
+        )
+        val records = com.example.games.monopoly.engine.MonopolyDisconnectSupport.markDisconnected(
+            emptyMap(),
+            "m2",
+            nowMs = 10_000L,
+        )
+        val beforeExpiry = com.example.games.monopoly.engine.MonopolyDisconnectSupport.evaluateTimeouts(
+            state = state,
+            records = records,
+            nowMs = 10_000L + com.example.games.monopoly.engine.MonopolyDisconnectSupport.RECONNECT_GRACE_MS - 1L,
+        )
+        assertFalse(beforeExpiry.first.playerById("m2")!!.disconnectedBotTakeover)
+
+        val afterExpiry = com.example.games.monopoly.engine.MonopolyDisconnectSupport.evaluateTimeouts(
+            state = state,
+            records = records,
+            nowMs = 10_000L + com.example.games.monopoly.engine.MonopolyDisconnectSupport.RECONNECT_GRACE_MS,
+        )
+        assertTrue(afterExpiry.first.playerById("m2")!!.disconnectedBotTakeover)
+
+        val reconnected = com.example.games.monopoly.engine.MonopolyDisconnectSupport.markReconnected(
+            state = afterExpiry.first,
+            records = afterExpiry.second,
+            playerId = "m2",
+        )
+        assertFalse(reconnected.first.playerById("m2")!!.disconnectedBotTakeover)
+        assertNull(reconnected.second["m2"])
+
+        val ach = AchievementEvaluator.evaluateMonopolyMatchEnd(
+            playerName = "Aria",
+            avatarId = 0,
+            won = true,
+            auctionsWon = 3,
+            highestHotelsOwned = 3,
+            ownedRailroads = 4,
+            everMortgaged = false,
+            existingState = LocalAchievementState(),
+        )
+        assertEquals(
+            setOf(
+                AchievementId.MONOPOLY_FIRST_VICTORY,
+                AchievementId.MONOPOLY_AUCTIONEER,
+                AchievementId.MONOPOLY_HOTEL_MAGNATE,
+                AchievementId.MONOPOLY_DEBT_FREE_VICTOR,
+                AchievementId.MONOPOLY_RAILROAD_BARON,
+            ),
+            ach.newlyUnlocked.map { it.spec.id }.toSet(),
+        )
+    }
+
+    @Test
+    fun `Catan Classic unlocks all 5 Trophy Hall badges and handles 90s disconnect reclaim`() {
+        val state = com.example.games.catan.engine.CatanEngine.createMatch(
+            seats = listOf(
+                com.example.games.catan.engine.CatanSeatSpec("c1", "Dara", 0, 0, false),
+                com.example.games.catan.engine.CatanSeatSpec("c2", "dara", 1, 1, false),
+                com.example.games.catan.engine.CatanSeatSpec("c3", "Laleh", 2, 2, false),
+            ),
+            matchId = "catan_compliance",
+            seed = 99L,
+        )
+        assertEquals(listOf("Dara 1", "dara 2", "Laleh"), state.players.map { it.name })
+
+        val records = com.example.games.catan.engine.CatanDisconnectSupport.markDisconnected(
+            emptyMap(),
+            "c2",
+            nowMs = 20_000L,
+        )
+        val beforeExpiry = com.example.games.catan.engine.CatanDisconnectSupport.evaluateTimeouts(
+            state = state,
+            records = records,
+            nowMs = 20_000L + com.example.games.catan.engine.CatanDisconnectSupport.RECONNECT_GRACE_MS - 1L,
+        )
+        assertFalse(beforeExpiry.first.playerById("c2")!!.disconnectedBotTakeover)
+
+        val afterExpiry = com.example.games.catan.engine.CatanDisconnectSupport.evaluateTimeouts(
+            state = state,
+            records = records,
+            nowMs = 20_000L + com.example.games.catan.engine.CatanDisconnectSupport.RECONNECT_GRACE_MS,
+        )
+        assertTrue(afterExpiry.first.playerById("c2")!!.disconnectedBotTakeover)
+
+        val reconnected = com.example.games.catan.engine.CatanDisconnectSupport.markReconnected(
+            state = afterExpiry.first,
+            records = afterExpiry.second,
+            playerId = "c2",
+        )
+        assertFalse(reconnected.first.playerById("c2")!!.disconnectedBotTakeover)
+        assertNull(reconnected.second["c2"])
+
+        val ach = AchievementEvaluator.evaluateCatanMatchEnd(
+            playerName = "Dara 1",
+            avatarId = 0,
+            won = true,
+            hadLongestRoad = true,
+            hadLargestArmy = true,
+            citiesBuilt = 3,
+            tradesCompleted = 4,
+            existingState = LocalAchievementState(),
+        )
+        assertEquals(
+            setOf(
+                AchievementId.CATAN_FIRST_VICTORY,
+                AchievementId.CATAN_LONGEST_ROAD,
+                AchievementId.CATAN_LARGEST_ARMY,
+                AchievementId.CATAN_METROPOLIS_BUILDER,
+                AchievementId.CATAN_HARBOR_MERCHANT,
+            ),
+            ach.newlyUnlocked.map { it.spec.id }.toSet(),
+        )
+    }
+
+    @Test
+    fun `Monopoly and Catan adopt canonical GuildHall fullscreen, haptics, HUD menu, edge-to-edge dialogs, and exit flows`() {
+        val repoRoot = resolveRepoRoot()
+
+        val workspaces = listOf(
+            "app/src/main/java/com/example/games/monopoly/ui/screens/MonopolyMatchWorkspaceScreen.kt",
+            "app/src/main/java/com/example/games/catan/ui/screens/CatanMatchWorkspaceScreen.kt",
+        )
+        workspaces.forEach { relPath ->
+            val src = File(repoRoot, relPath).readText()
+            assertTrue(
+                "$relPath must invoke GameImmersiveFullscreenEffect or GameLandscapeImmersiveEffect",
+                src.contains("GameImmersiveFullscreenEffect") || src.contains("GameLandscapeImmersiveEffect"),
+            )
+            assertTrue("$relPath must invoke rememberBoardHaptics", src.contains("rememberBoardHaptics"))
+            assertTrue("$relPath must support HostLeaveOrTerminateDialog", src.contains("HostLeaveOrTerminateDialog"))
+            assertTrue("$relPath must support LeaveTableConfirmDialog", src.contains("LeaveTableConfirmDialog"))
+            assertFalse("$relPath must not use raw AlertDialog for leave confirmations", src.contains("AlertDialog("))
+        }
+
+        val huds = listOf(
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyLandscapeTopHud.kt",
+            "app/src/main/java/com/example/games/catan/ui/components/CatanLandscapeTopHud.kt",
+        )
+        huds.forEach { relPath ->
+            val src = File(repoRoot, relPath).readText()
+            assertTrue("$relPath must mount GuildTopHudMenuButton", src.contains("GuildTopHudMenuButton"))
+            assertFalse("$relPath must not override canonical guild_match_menu_btn testTag", src.contains("monopoly_hud_menu_btn") || src.contains("catan_hud_menu_btn"))
+            assertTrue("$relPath must use LiveBeaconDot", src.contains("LiveBeaconDot"))
+            assertTrue("$relPath must use rememberBoardHaptics", src.contains("rememberBoardHaptics"))
+        }
+
+        val overlays = listOf(
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyOverlays.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyDeedCardDialog.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyCardRevealDialog.kt",
+            "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyWealthChartDialog.kt",
+            "app/src/main/java/com/example/games/catan/ui/components/CatanOverlays.kt",
+            "app/src/main/java/com/example/games/catan/ui/components/CatanVictoryParchmentDialog.kt",
+        )
+        overlays.forEach { relPath ->
+            val src = File(repoRoot, relPath).readText()
+            assertTrue("$relPath must use GuildEdgeToEdgeDialog", src.contains("GuildEdgeToEdgeDialog"))
+            assertTrue("$relPath must use BeveledLacquerCtaButton", src.contains("BeveledLacquerCtaButton"))
+        }
+
+        val catanLobby = File(repoRoot, "app/src/main/java/com/example/games/catan/ui/screens/CatanLobbyScreens.kt").readText()
+        assertTrue("CatanLobbyScreens must support saved local match resume banner", catanLobby.contains("catan_resume_saved_banner"))
+        assertTrue("CatanLobbyScreens must invoke rememberBoardHaptics", catanLobby.contains("rememberBoardHaptics"))
     }
 
     private fun resolveRepoRoot(): File {

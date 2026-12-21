@@ -2,6 +2,8 @@ package com.example.core.storage
 
 import android.content.Context
 import com.example.core.registry.GameCatalog
+import com.example.games.catan.model.CatanGameState
+import com.example.games.catan.model.CatanPhase
 import com.example.games.chinatown.model.GamePhase
 import com.example.games.chinatown.model.GameState
 import com.example.games.deadofwinter.model.DowGameState
@@ -9,6 +11,8 @@ import com.example.games.deadofwinter.model.DowPhase
 import com.example.games.mars.model.MarsMatchState
 import com.example.games.mars.model.MarsPhase
 import com.example.games.mars.model.MarsPlayMode
+import com.example.games.monopoly.model.MonopolyGameState
+import com.example.games.monopoly.model.MonopolyPhase
 import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskPhase
 import com.example.games.shelem.model.ShelemMatchState
@@ -170,6 +174,8 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
         GameCatalog.HOKM_ID -> File(storageDir, "hokm_local.json")
         GameCatalog.HEARTS_ID -> File(storageDir, "hearts_local.json")
         GameCatalog.HAFT_KHABIS_ID -> File(storageDir, "haft_khabis_local.json")
+        GameCatalog.MONOPOLY_ID -> File(storageDir, "monopoly_local.json")
+        GameCatalog.CATAN_ID -> File(storageDir, "catan_local.json")
         else -> null
     }
 
@@ -217,6 +223,8 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
             GameCatalog.HOKM_ID,
             GameCatalog.HEARTS_ID,
             GameCatalog.HAFT_KHABIS_ID,
+            GameCatalog.MONOPOLY_ID,
+            GameCatalog.CATAN_ID,
             GameCatalog.CHINATOWN_ID,
         )
 
@@ -376,6 +384,64 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
                 playerCount = state.players.size,
                 progressEn = "Hand ${state.roundNumber} · $phaseEn · $scoreEn",
                 progressFa = "دست ${toPersianDigits(state.roundNumber)} · $phaseFa · $scoreFa",
+                savedAtEpochMs = savedAtEpochMs,
+            )
+        }
+
+        fun buildMonopolySummary(
+            state: MonopolyGameState,
+            viewingPlayerId: String?,
+            savedAtEpochMs: Long = System.currentTimeMillis(),
+        ): SavedLocalMatchSummary {
+            val (phaseEn, phaseFa) = when (state.phaseEnum()) {
+                MonopolyPhase.ROLL_DICE -> "Roll Dice" to "نوبت تاس"
+                MonopolyPhase.RESOLVE_SPACE -> "Deed Offer" to "خرید ملک"
+                MonopolyPhase.AUCTION -> "Live Auction" to "مزایده زنده"
+                MonopolyPhase.MANAGE_TURN -> "Manage" to "مدیریت املاک"
+                MonopolyPhase.DEBT_RECOVERY -> "Raise Funds" to "تأمین نقدینگی"
+                MonopolyPhase.GAME_OVER -> "Finished" to "پایان بازی"
+            }
+            return SavedLocalMatchSummary(
+                gameId = GameCatalog.MONOPOLY_ID,
+                sessionId = state.matchId,
+                playMode = "PASS_AND_PLAY",
+                viewingPlayerId = viewingPlayerId,
+                playerNames = state.players.map { it.name },
+                playerCount = state.players.size,
+                progressEn = "Round ${state.roundNumber} · $phaseEn · ${state.activeNonBankruptPlayers.size}/${state.players.size} Solvent",
+                progressFa = "دور ${toPersianDigits(state.roundNumber)} · $phaseFa · ${toPersianDigits(state.activeNonBankruptPlayers.size)} فعال",
+                savedAtEpochMs = savedAtEpochMs,
+            )
+        }
+
+        fun buildCatanSummary(
+            state: CatanGameState,
+            viewingPlayerId: String?,
+            savedAtEpochMs: Long = System.currentTimeMillis(),
+        ): SavedLocalMatchSummary {
+            val (phaseEn, phaseFa) = when (state.phase) {
+                CatanPhase.SETUP_SETTLEMENT_1,
+                CatanPhase.SETUP_ROAD_1,
+                CatanPhase.SETUP_SETTLEMENT_2,
+                CatanPhase.SETUP_ROAD_2 -> "Island Setup" to "چیدمان آغازین"
+                CatanPhase.PRE_ROLL -> "Roll Harvest" to "نوبت تاس"
+                CatanPhase.DISCARD_SEVEN -> "Robber Discard" to "واگذاری کارت"
+                CatanPhase.MOVE_ROBBER, CatanPhase.STEAL_CARD -> "Robber Raid" to "حرکت راهزن"
+                CatanPhase.MAIN_TURN -> "Build & Trade" to "ساخت‌وساز و تجارت"
+                CatanPhase.ROAD_BUILDING_FREE -> "Free Roads" to "ساخت جاده رایگان"
+                CatanPhase.GOLD_HARVEST_CHOICE -> "Gold River Harvest" to "برداشت رود طلا"
+                CatanPhase.GAME_OVER -> "Finished" to "پایان بازی"
+            }
+            val topVp = state.players.maxOfOrNull { state.visibleVictoryPoints(it.id) } ?: 0
+            return SavedLocalMatchSummary(
+                gameId = GameCatalog.CATAN_ID,
+                sessionId = state.matchId,
+                playMode = "PASS_AND_PLAY",
+                viewingPlayerId = viewingPlayerId,
+                playerNames = state.players.map { it.name },
+                playerCount = state.players.size,
+                progressEn = "Turn ${state.turnNumber} · $phaseEn · Lead $topVp/${state.rules.targetVictoryPoints} VP",
+                progressFa = "نوبت ${toPersianDigits(state.turnNumber)} · $phaseFa · صدر ${toPersianDigits(topVp)}/${toPersianDigits(state.rules.targetVictoryPoints)}",
                 savedAtEpochMs = savedAtEpochMs,
             )
         }

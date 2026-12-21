@@ -115,6 +115,8 @@ object GameCatalog {
     const val HOKM_ID = "hokm_classic"
     const val HEARTS_ID = "hearts_classic"
     const val HAFT_KHABIS_ID = "haft_khabis"
+    const val MONOPOLY_ID = "monopoly_classic"
+    const val CATAN_ID = "catan_classic"
     const val WINGSPAN_ID = "wingspan"
 
     val allGames: List<GameDescriptor> = listOf(
@@ -310,6 +312,50 @@ object GameCatalog {
             estimatedMinutes = 45,
             supportedModes = listOf(
                 GuildPlayMode.PASS_AND_PLAY,
+            ),
+            hasInteractiveTutorial = true,
+            hasRulesAid = true,
+        ),
+        GameDescriptor(
+            gameId = MONOPOLY_ID,
+            category = GameCategory.BOARD_GAMES,
+            titleEn = "Monopoly Classic",
+            titleFa = "مونوپولی کلاسیک",
+            subtitleEn = "Atlantic City real estate in a gilded parlor: live auctions, tap-on-board trades, houses & hotels.",
+            subtitleFa = "معاملات املاک آتلانتیک سیتی در سالن طلایی: مزایده زنده، معامله روی نقشه، خانه و هتل.",
+            badgeEn = "2–6P · ATLANTIC CITY",
+            badgeFa = "۲ تا ۶ نفر · آتلانتیک سیتی",
+            iconRes = R.drawable.img_monopoly_icon,
+            bannerRes = R.drawable.img_monopoly_banner,
+            minPlayers = 2,
+            maxPlayers = 6,
+            estimatedMinutes = 40,
+            supportedModes = listOf(
+                GuildPlayMode.NEARBY_LOCAL,
+                GuildPlayMode.PASS_AND_PLAY,
+                GuildPlayMode.ONLINE,
+            ),
+            hasInteractiveTutorial = true,
+            hasRulesAid = true,
+        ),
+        GameDescriptor(
+            gameId = CATAN_ID,
+            category = GameCategory.BOARD_GAMES,
+            titleEn = "Catan Classic",
+            titleFa = "کاتان کلاسیک",
+            subtitleEn = "Chart the 19–30 hex gilded island (3–6P): harvest resources, trade at harbors, claim Longest Road & Largest Army.",
+            subtitleFa = "جزیره ۱۹ تا ۳۰ خانه‌ای کاتان (۳ تا ۶ نفر): برداشت منابع، تجارت بندری، بلندترین جاده و بزرگ‌ترین ارتش.",
+            badgeEn = "3–6P · CATAN ISLAND",
+            badgeFa = "۳ تا ۶ نفر · جزیره کاتان",
+            iconRes = R.drawable.img_catan_icon,
+            bannerRes = R.drawable.img_catan_banner,
+            minPlayers = 3,
+            maxPlayers = 6,
+            estimatedMinutes = 40,
+            supportedModes = listOf(
+                GuildPlayMode.NEARBY_LOCAL,
+                GuildPlayMode.PASS_AND_PLAY,
+                GuildPlayMode.ONLINE,
             ),
             hasInteractiveTutorial = true,
             hasRulesAid = true,

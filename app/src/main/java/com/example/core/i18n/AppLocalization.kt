@@ -544,6 +544,8 @@ interface AppStrings {
         GameCatalog.HOKM_ID -> if (isPersian) "میز حکم" else "Hokm Table"
         GameCatalog.HEARTS_ID -> if (isPersian) "میز هارتس" else "Hearts Table"
         GameCatalog.HAFT_KHABIS_ID -> if (isPersian) "میز هفت خبیث" else "Haft Khabis"
+        GameCatalog.MONOPOLY_ID -> if (isPersian) "تخته آتلانتیک سیتی" else "Atlantic City Board"
+        GameCatalog.CATAN_ID -> if (isPersian) "جزیره کاتان · ${digits(completedBusinesses)} شهر" else "Catan Island · ${digits(completedBusinesses)} cities"
         else -> "${digits(completedBusinesses)} $completedShopsUnit"
     }
 
@@ -559,6 +561,8 @@ interface AppStrings {
         } else {
             "${digits(finalCash)} pts"
         }
+        GameCatalog.CATAN_ID -> "${digits(finalCash)} $matchMetricVpSuffix"
+        GameCatalog.MONOPOLY_ID -> formatUsd(finalCash)
         else -> formatUsd(finalCash)
     }
 
@@ -726,6 +730,32 @@ interface AppStrings {
                 "FIELD GUIDE · 4 ROUNDS",
                 "How to Play Wingspan",
                 "Learn the forest, grassland, and wetland actions, 72 real birds, round goals, and the European, Oceania, Asia & Americas expansions.",
+            )
+        }
+        com.example.core.registry.GameCatalog.MONOPOLY_ID -> if (isPersian) {
+            Triple(
+                "آکادمی مونوپولی · ۲ تا ۶ نفر",
+                "آموزش مونوپولی کلاسیک آتلانتیک سیتی",
+                "مزایده زنده املاک، ساخت خانه و هتل یکنواخت، معامله مستقیم روی نقشه، رهن و قوانین زندان را بیاموزید.",
+            )
+        } else {
+            Triple(
+                "MONOPOLY ACADEMY · 2–6P",
+                "Interactive Monopoly Classic Guide",
+                "Master live property auctions, even house & hotel building, tap-on-board trading, mortgages, and Jail rules.",
+            )
+        }
+        com.example.core.registry.GameCatalog.CATAN_ID -> if (isPersian) {
+            Triple(
+                "آکادمی کاتان · ۳ تا ۴ نفر",
+                "آموزش کاتان کلاسیک جزیره ۱۹خانه‌ای",
+                "چیدمان مارپیچی آبادی‌ها، برداشت منابع، بنادر ۲:۱ و ۳:۱، کارت‌های توسعه، راهزن، بلندترین جاده و بزرگ‌ترین ارتش را بیاموزید.",
+            )
+        } else {
+            Triple(
+                "CATAN ACADEMY · 3–4P",
+                "Interactive Catan Classic Guide",
+                "Master snake setup, resource harvests, 2:1 & 3:1 harbors, Development Cards, the Robber, Longest Road & Largest Army.",
             )
         }
         else -> Triple(tutorialCardBadge, tutorialCardTitle, tutorialCardSubtitle)

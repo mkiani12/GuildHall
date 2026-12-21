@@ -27,13 +27,21 @@ import kotlin.math.roundToInt
 
 enum class LeaderboardGameFilter(
     val orderField: String,
+    val gameId: String?,
     val labelEn: String,
     val labelFa: String,
 ) {
-    ALL("ratingPoints", "All Games", "همه بازی‌ها"),
-    RISK("riskPoints", "Risk", "ریسک"),
-    CHINATOWN("chinatownPoints", "Chinatown", "محله چینی‌ها"),
-    MARS("marsPoints", "Mars", "مریخ");
+    ALL("ratingPoints", null, "All Games", "همه بازی‌ها"),
+    RISK("riskPoints", GameCatalog.RISK_ID, "Risk", "ریسک"),
+    CHINATOWN("chinatownPoints", GameCatalog.CHINATOWN_ID, "Chinatown", "محله چینی‌ها"),
+    MARS("marsPoints", GameCatalog.MARS_ID, "Mars", "مریخ"),
+    DEAD_OF_WINTER("gamePoints.${GameCatalog.DEAD_OF_WINTER_ID}", GameCatalog.DEAD_OF_WINTER_ID, "Dead of Winter", "مردگان زمستان"),
+    SHELEM("gamePoints.${GameCatalog.SHELEM_ID}", GameCatalog.SHELEM_ID, "Shelem", "شلم"),
+    HOKM("gamePoints.${GameCatalog.HOKM_ID}", GameCatalog.HOKM_ID, "Hokm", "حکم"),
+    HEARTS("gamePoints.${GameCatalog.HEARTS_ID}", GameCatalog.HEARTS_ID, "Hearts", "دل"),
+    HAFT_KHABIS("gamePoints.${GameCatalog.HAFT_KHABIS_ID}", GameCatalog.HAFT_KHABIS_ID, "Haft Khabis", "هفت خبیث"),
+    MONOPOLY("gamePoints.${GameCatalog.MONOPOLY_ID}", GameCatalog.MONOPOLY_ID, "Monopoly", "مونوپولی"),
+    CATAN("gamePoints.${GameCatalog.CATAN_ID}", GameCatalog.CATAN_ID, "Catan", "کاتان");
 
     fun label(isPersian: Boolean): String = if (isPersian) labelFa else labelEn
 }
@@ -57,6 +65,9 @@ data class LeaderboardEntry(
     val marsWins: Int = 0,
     val marsMatches: Int = 0,
     val marsPoints: Int = 0,
+    val gameWins: Map<String, Int> = emptyMap(),
+    val gameMatches: Map<String, Int> = emptyMap(),
+    val gamePoints: Map<String, Int> = emptyMap(),
     val lastMatchRoomId: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
@@ -65,6 +76,7 @@ data class LeaderboardEntry(
         LeaderboardGameFilter.RISK -> riskWins
         LeaderboardGameFilter.CHINATOWN -> chinatownWins
         LeaderboardGameFilter.MARS -> marsWins
+        else -> filter.gameId?.let { gameWins[it] } ?: 0
     }
 
     fun matchesFor(filter: LeaderboardGameFilter): Int = when (filter) {
@@ -72,6 +84,7 @@ data class LeaderboardEntry(
         LeaderboardGameFilter.RISK -> riskMatches
         LeaderboardGameFilter.CHINATOWN -> chinatownMatches
         LeaderboardGameFilter.MARS -> marsMatches
+        else -> filter.gameId?.let { gameMatches[it] } ?: 0
     }
 
     fun pointsFor(filter: LeaderboardGameFilter): Int = when (filter) {
@@ -79,6 +92,7 @@ data class LeaderboardEntry(
         LeaderboardGameFilter.RISK -> riskPoints
         LeaderboardGameFilter.CHINATOWN -> chinatownPoints
         LeaderboardGameFilter.MARS -> marsPoints
+        else -> filter.gameId?.let { gamePoints[it] } ?: 0
     }
 
     fun winRatePercent(filter: LeaderboardGameFilter = LeaderboardGameFilter.ALL): Int {
@@ -96,7 +110,7 @@ data class LeaderboardEntry(
 
 /**
  * Firestore repository for GuildHall's Global Online Leaderboard (`/leaderboard/{uid}`).
- * Enforces bounded per-match increments matching `firestore.rules`.
+ * Enforces bounded per-match increments across all 10 GuildHall games matching `firestore.rules`.
  */
 class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
 
@@ -227,6 +241,9 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
                         "marsWins" to 0,
                         "marsMatches" to 0,
                         "marsPoints" to 0,
+                        "gameWins" to emptyMap<String, Int>(),
+                        "gameMatches" to emptyMap<String, Int>(),
+                        "gamePoints" to emptyMap<String, Int>(),
                         "lastMatchRoomId" to "",
                         "updatedAt" to FieldValue.serverTimestamp(),
                     )
@@ -244,7 +261,7 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
     /**
      * Records a completed online match result atomically paired with an immutable finished-room receipt
      * at `/users/{uid}/onlineMatchReceipts/{roomCode}` so Firestore rules verify the match actually
-     * finished and prevent replay or fabricated stat farming.
+     * finished and prevent replay or fabricated stat farming across all 10 GuildHall games.
      */
     suspend fun recordOnlineMatchResult(
         roomCode: String,
@@ -262,6 +279,10 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
             if (!ROOM_CODE_REGEX.matches(normalizedRoomCode)) {
                 return Result.failure(IllegalArgumentException("Valid online room code required for leaderboard updates."))
             }
+            val normalizedGameId = gameId.trim()
+            if (normalizedGameId !in SUPPORTED_ONLINE_GAME_IDS) {
+                return Result.failure(IllegalArgumentException("Unsupported online leaderboard gameId: $normalizedGameId"))
+            }
             path = "leaderboard/$uid"
             val docRef = db.collection("leaderboard").document(uid)
             val receiptRef = db.collection("users")
@@ -270,11 +291,6 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
                 .document(normalizedRoomCode)
             val cleanName = displayName.trim().ifBlank { "Guild Player" }.take(40)
             val safeAvatar = avatarId.coerceIn(0, 29)
-            val normalizedGameId = when (gameId) {
-                GameCatalog.RISK_ID -> GameCatalog.RISK_ID
-                GameCatalog.MARS_ID -> GameCatalog.MARS_ID
-                else -> GameCatalog.CHINATOWN_ID
-            }
             val pointsDelta = calculateOnlineRatingPoints(
                 won = won,
                 playerCount = playerCount,
@@ -283,6 +299,8 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
             val isRisk = normalizedGameId == GameCatalog.RISK_ID
             val isMars = normalizedGameId == GameCatalog.MARS_ID
             val isChinatown = normalizedGameId == GameCatalog.CHINATOWN_ID
+            val isExtendedGame = !isRisk && !isMars && !isChinatown
+
             val existingSnap = docRef.get().await()
             val cur = if (existingSnap.exists()) parseEntry(existingSnap) else null
 
@@ -298,9 +316,18 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
             val nextMarsWins = (cur?.marsWins ?: 0) + if (isMars && won) 1 else 0
             val nextMarsPoints = (cur?.marsPoints ?: 0) + if (isMars) pointsDelta else 0
 
-            val nextTotalMatches = nextRiskMatches + nextCtMatches + nextMarsMatches
-            val nextTotalWins = nextRiskWins + nextCtWins + nextMarsWins
-            val nextTotalPoints = nextRiskPoints + nextCtPoints + nextMarsPoints
+            val nextGameMatches = (cur?.gameMatches ?: emptyMap()).toMutableMap()
+            val nextGameWins = (cur?.gameWins ?: emptyMap()).toMutableMap()
+            val nextGamePoints = (cur?.gamePoints ?: emptyMap()).toMutableMap()
+            if (isExtendedGame) {
+                nextGameMatches[normalizedGameId] = (nextGameMatches[normalizedGameId] ?: 0) + 1
+                nextGameWins[normalizedGameId] = (nextGameWins[normalizedGameId] ?: 0) + if (won) 1 else 0
+                nextGamePoints[normalizedGameId] = (nextGamePoints[normalizedGameId] ?: 0) + pointsDelta
+            }
+
+            val nextTotalMatches = (cur?.totalOnlineMatches ?: 0) + 1
+            val nextTotalWins = (cur?.totalOnlineWins ?: 0) + if (won) 1 else 0
+            val nextTotalPoints = (cur?.ratingPoints ?: 0) + pointsDelta
 
             val receiptPayload = mapOf(
                 "userId" to uid,
@@ -327,6 +354,9 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
                 "marsWins" to nextMarsWins,
                 "marsMatches" to nextMarsMatches,
                 "marsPoints" to nextMarsPoints,
+                "gameWins" to nextGameWins,
+                "gameMatches" to nextGameMatches,
+                "gamePoints" to nextGamePoints,
                 "lastMatchRoomId" to normalizedRoomCode,
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
@@ -356,6 +386,9 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
                     marsWins = nextMarsWins,
                     marsMatches = nextMarsMatches,
                     marsPoints = nextMarsPoints,
+                    gameWins = nextGameWins,
+                    gameMatches = nextGameMatches,
+                    gamePoints = nextGamePoints,
                     lastMatchRoomId = normalizedRoomCode,
                 )
             )
@@ -364,6 +397,17 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
+        }
+    }
+
+    private fun parseIntMap(raw: Any?): Map<String, Int> {
+        val map = raw as? Map<*, *> ?: return emptyMap()
+        return buildMap {
+            for ((k, v) in map) {
+                val key = k as? String ?: continue
+                val value = (v as? Number)?.toInt()?.coerceAtLeast(0) ?: continue
+                put(key, value)
+            }
         }
     }
 
@@ -387,6 +431,9 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
             marsWins = (data["marsWins"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
             marsMatches = (data["marsMatches"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
             marsPoints = (data["marsPoints"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
+            gameWins = parseIntMap(data["gameWins"]),
+            gameMatches = parseIntMap(data["gameMatches"]),
+            gamePoints = parseIntMap(data["gamePoints"]),
             lastMatchRoomId = (data["lastMatchRoomId"] as? String).orEmpty(),
             updatedAt = data["updatedAt"] as? Timestamp,
         )
@@ -395,6 +442,18 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
     companion object {
         const val MAX_POINTS_PER_MATCH = 150
         private val ROOM_CODE_REGEX = Regex("^[A-Z0-9]{6}$")
+        val SUPPORTED_ONLINE_GAME_IDS: Set<String> = setOf(
+            GameCatalog.CHINATOWN_ID,
+            GameCatalog.RISK_ID,
+            GameCatalog.MARS_ID,
+            GameCatalog.DEAD_OF_WINTER_ID,
+            GameCatalog.SHELEM_ID,
+            GameCatalog.HOKM_ID,
+            GameCatalog.HEARTS_ID,
+            GameCatalog.HAFT_KHABIS_ID,
+            GameCatalog.MONOPOLY_ID,
+            GameCatalog.CATAN_ID,
+        )
 
         fun calculateOnlineRatingPoints(
             won: Boolean,

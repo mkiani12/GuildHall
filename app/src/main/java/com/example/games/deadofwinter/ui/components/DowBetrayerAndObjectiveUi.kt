@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -59,6 +60,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -347,72 +349,72 @@ fun DowHiddenObjectiveFlipCard(
                                 val ratio = if (evaluation.target > 0) {
                                     (evaluation.progress.toFloat() / evaluation.target.toFloat()).coerceIn(0f, 1f)
                                 } else 0f
-                                    LinearProgressIndicator(
-                                        progress = { ratio },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(7.dp)
-                                            .clip(RoundedCornerShape(999.dp)),
-                                        color = if (evaluation.complete) ImperialJade else headerBg,
-                                        trackColor = DeadOfWinterPalette.SnowdriftPaper,
+                                LinearProgressIndicator(
+                                    progress = { ratio },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(7.dp)
+                                        .clip(RoundedCornerShape(999.dp)),
+                                    color = if (evaluation.complete) ImperialJade else headerBg,
+                                    trackColor = DeadOfWinterPalette.SnowdriftPaper,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = "${strings.progress}: ${strings.ratio(evaluation.progress, evaluation.target)}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = headerBg,
                                     )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text(
-                                            text = "${strings.progress}: ${strings.ratio(evaluation.progress, evaluation.target)}",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = headerBg,
-                                        )
-                                        Text(
-                                            text = if (evaluation.complete) {
-                                                strings.t("CONDITION MET", "شرط محقق شد")
-                                            } else {
-                                                strings.t("IN PROGRESS", "در جریان")
-                                            },
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                                            color = if (evaluation.complete) ImperialJade else DeadOfWinterPalette.WeatheredInkMuted,
-                                        )
-                                    }
+                                    Text(
+                                        text = if (evaluation.complete) {
+                                            strings.t("CONDITION MET", "شرط محقق شد")
+                                        } else {
+                                            strings.t("IN PROGRESS", "در جریان")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = if (evaluation.complete) ImperialJade else DeadOfWinterPalette.WeatheredInkMuted,
+                                    )
+                                }
 
-                                    // Dual-condition checklist matching physical board game rules
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        if (objective.isBetrayal) {
-                                            ObjectiveCheckBadge(
-                                                label = strings.t("Morale = 0", "روحیه = ۰"),
-                                                met = state.colony.morale <= 0,
-                                                accent = DeadOfWinterPalette.BetrayerCrimson,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            ObjectiveCheckBadge(
-                                                label = strings.t("Sabotage Goal", "هدف خرابکاری"),
-                                                met = evaluation.progress >= evaluation.target &&
-                                                    (objective.id != "betray_colony_fails" || viewer.livingSurvivors().size >= 2),
-                                                accent = DeadOfWinterPalette.BetrayerCrimson,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                        } else if (objective.requiresMainObjective) {
-                                            ObjectiveCheckBadge(
-                                                label = strings.t("Main Objective", "هدف اصلی"),
-                                                met = evaluation.mainObjectiveComplete,
-                                                accent = ImperialJade,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            ObjectiveCheckBadge(
-                                                label = strings.t("Personal Goal", "هدف شخصی"),
-                                                met = evaluation.complete || (evaluation.progress >= evaluation.target),
-                                                accent = DeadOfWinterPalette.SurvivorHeaderSlate,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                        }
+                                // Dual-condition checklist matching physical board game rules
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (objective.isBetrayal) {
+                                        ObjectiveCheckBadge(
+                                            label = strings.t("Morale = 0", "روحیه = ۰"),
+                                            met = state.colony.morale <= 0,
+                                            accent = DeadOfWinterPalette.BetrayerCrimson,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        ObjectiveCheckBadge(
+                                            label = strings.t("Sabotage Goal", "هدف خرابکاری"),
+                                            met = evaluation.progress >= evaluation.target &&
+                                                (objective.id != "betray_colony_fails" || viewer.livingSurvivors().size >= 2),
+                                            accent = DeadOfWinterPalette.BetrayerCrimson,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    } else if (objective.requiresMainObjective) {
+                                        ObjectiveCheckBadge(
+                                            label = strings.t("Main Objective", "هدف اصلی"),
+                                            met = evaluation.mainObjectiveComplete,
+                                            accent = ImperialJade,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        ObjectiveCheckBadge(
+                                            label = strings.t("Personal Goal", "هدف شخصی"),
+                                            met = evaluation.complete || (evaluation.progress >= evaluation.target),
+                                            accent = DeadOfWinterPalette.SurvivorHeaderSlate,
+                                            modifier = Modifier.weight(1f),
+                                        )
                                     }
                                 }
                             }
                         }
+                    }
 
                     // EXCLUSIVE TO BETRAYER: Direct entry into Secret Sabotage Panel
                     if (canAccessBetrayer) {
@@ -476,53 +478,58 @@ fun DowBetrayerDockChip(
         label = "dow_betrayer_border_alpha",
     )
 
-    // A compact icon, not a labelled chip: the sabotage entry shares the mode switcher row with
-    // the Colony / Outskirts / Crossroads chips, and a text label stole enough width to ellipsize
-    // their names. 40dp matches the neighbouring rivals launcher and never borrows board width.
-    Box(modifier = modifier) {
-        Surface(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .clickable {
-                    haptics.cardTap()
-                    onClick()
-                }
-                .testTag("dow_betrayer_secret_panel_btn"),
-            shape = RoundedCornerShape(10.dp),
-            color = DeadOfWinterPalette.BetrayerCrimson,
-            border = BorderStroke(1.5.dp, BurnishedGoldBright.copy(alpha = borderAlpha)),
-            shadowElevation = 4.dp,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Default.Dangerous,
-                    contentDescription = strings.t("Secret sabotage dossier", "پرونده محرمانه خرابکاری"),
-                    tint = BurnishedGoldBright,
-                    modifier = Modifier.size(19.dp),
-                )
+    // A compact 40dp visual icon centered inside a 48dp minimum interactive touch container:
+    // shares the mode switcher row cleanly without borrowing board width while meeting M3 a11y.
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                haptics.cardTap()
+                onClick()
             }
-        }
-        if (poisonReadyCount > 0) {
+            .testTag("dow_betrayer_secret_panel_btn"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(modifier = Modifier.size(40.dp)) {
             Surface(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(16.dp),
-                shape = CircleShape,
-                color = BurnishedGoldBright,
-                border = BorderStroke(1.dp, DeadOfWinterPalette.WeatheredInk),
+                modifier = Modifier.fillMaxSize(),
+                shape = RoundedCornerShape(10.dp),
+                color = DeadOfWinterPalette.BetrayerCrimson,
+                border = BorderStroke(1.5.dp, BurnishedGoldBright.copy(alpha = borderAlpha)),
+                shadowElevation = 4.dp,
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        text = strings.digit(poisonReadyCount.coerceAtMost(9)),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 9.sp,
-                            lineHeight = 9.sp,
-                            fontWeight = FontWeight.Black,
-                        ),
-                        color = DeadOfWinterPalette.WeatheredInk,
-                        maxLines = 1,
+                    Icon(
+                        imageVector = Icons.Default.Dangerous,
+                        contentDescription = strings.t("Secret sabotage dossier", "پرونده محرمانه خرابکاری"),
+                        tint = BurnishedGoldBright,
+                        modifier = Modifier.size(19.dp),
                     )
+                }
+            }
+            if (poisonReadyCount > 0) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(16.dp),
+                    shape = CircleShape,
+                    color = BurnishedGoldBright,
+                    border = BorderStroke(1.dp, DeadOfWinterPalette.WeatheredInk),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = strings.digit(poisonReadyCount.coerceAtMost(9)),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.sp,
+                                lineHeight = 9.sp,
+                                fontWeight = FontWeight.Black,
+                            ),
+                            color = DeadOfWinterPalette.WeatheredInk,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }

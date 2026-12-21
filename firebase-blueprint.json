@@ -7,7 +7,7 @@
       "properties": {
         "gameId": {
           "type": "string",
-          "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis"],
+          "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis", "monopoly_classic", "catan_classic"],
           "description": "Registered GuildHall GameCatalog identifier for the game played in this room."
         },
         "roomCode": {
@@ -57,7 +57,10 @@
             "SOLO_TRUMP", "PLAYING", "HAND_SCORING", "MATCH_OVER",
             "HAKEM_SELECTION", "TRUMP_SELECTION", "BAAM_DECISION", "HAND_SUMMARY",
             "PASSING", "MOON_DECISION",
-            "CHOOSE_SUIT", "CHOOSE_TARGET", "ROUND_SUMMARY"
+            "CHOOSE_SUIT", "CHOOSE_TARGET", "ROUND_SUMMARY",
+            "ROLL_DICE", "RESOLVE_SPACE", "AUCTION", "MANAGE_TURN", "DEBT_RECOVERY",
+            "SETUP_SETTLEMENT_1", "SETUP_ROAD_1", "SETUP_SETTLEMENT_2", "SETUP_ROAD_2",
+            "PRE_ROLL", "GOLD_HARVEST_CHOICE", "DISCARD_SEVEN", "MOVE_ROBBER", "STEAL_CARD", "MAIN_TURN", "ROAD_BUILDING_FREE"
           ],
           "description": "Current turn phase of the active game."
         },
@@ -67,7 +70,15 @@
         },
         "boardState": {
           "type": "object",
-          "description": "Native Firestore map storing authoritative board state."
+          "description": "Native Firestore map storing public redacted board state."
+        },
+        "winnerUids": {
+          "type": "array",
+          "description": "Optional list of winning human player UIDs written authoritatively by the host when finishing a room."
+        },
+        "finishedPlayerCount": {
+          "type": "integer",
+          "description": "Optional count of players seated when the match finished."
         },
         "createdAt": {
           "type": "string",
@@ -145,12 +156,26 @@
       },
       "required": ["roomId", "senderUid", "packetType", "isPrivate", "targetUid", "seq", "payload", "createdAt"]
     },
+    "PrivateSeatState": {
+      "title": "PrivateSeatState",
+      "description": "Per-seat private online state written exclusively by the room host and readable exclusively by the seat owner.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "seatUid": { "type": "string" },
+        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis", "monopoly_classic", "catan_classic"] },
+        "revision": { "type": "integer" },
+        "payload": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "seatUid", "gameId", "revision", "payload", "updatedAt"]
+    },
     "MatchRecord": {
       "title": "MatchRecord",
       "description": "Completed GuildHall match summary archived in a user's personal career ledger.",
       "type": "object",
       "properties": {
-        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis"] },
+        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis", "monopoly_classic", "catan_classic"] },
         "mode": { "type": "string", "enum": ["PASS_AND_PLAY", "NEARBY_LOCAL", "ONLINE"] },
         "playerName": { "type": "string" },
         "winnerName": { "type": "string" },
@@ -205,6 +230,9 @@
         "marsWins": { "type": "integer" },
         "marsMatches": { "type": "integer" },
         "marsPoints": { "type": "integer" },
+        "gameWins": { "type": "object", "description": "Per-game win counters keyed by GameCatalog ID for all GuildHall games." },
+        "gameMatches": { "type": "object", "description": "Per-game match counters keyed by GameCatalog ID for all GuildHall games." },
+        "gamePoints": { "type": "object", "description": "Per-game rating point counters keyed by GameCatalog ID for all GuildHall games." },
         "lastMatchRoomId": { "type": "string" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -261,7 +289,7 @@
         "recipientUid": { "type": "string" },
         "participantUids": { "type": "array" },
         "roomCode": { "type": "string" },
-        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis"] },
+        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis", "monopoly_classic", "catan_classic"] },
         "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "DECLINED"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -347,7 +375,7 @@
       "properties": {
         "userId": { "type": "string" },
         "roomId": { "type": "string" },
-        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis"] },
+        "gameId": { "type": "string", "enum": ["chinatown_1965", "risk_world", "terraforming_mars", "dead_of_winter", "shelem_classic", "hokm_classic", "hearts_classic", "haft_khabis", "monopoly_classic", "catan_classic"] },
         "won": { "type": "boolean" },
         "pointsAwarded": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -464,6 +492,10 @@
     "/onlineRooms/{roomId}/voicePackets/{packetId}": {
       "schema": { "$ref": "#/entities/RoomVoicePacket" },
       "description": "Short-lived Walkie-Talkie voice chunks and private-call signals between room members."
+    },
+    "/onlineRooms/{roomId}/privateSeats/{seatUid}": {
+      "schema": { "$ref": "#/entities/PrivateSeatState" },
+      "description": "Per-seat private online state readable strictly by seatUid and writable strictly by room hostUid."
     },
     "/users/{userId}/matchHistory/{matchId}": {
       "schema": { "$ref": "#/entities/MatchRecord" },

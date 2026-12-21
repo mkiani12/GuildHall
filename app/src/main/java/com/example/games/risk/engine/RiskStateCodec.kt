@@ -38,6 +38,34 @@ object RiskStateCodec {
     private val optionsAdapter = moshi.adapter(RiskMatchOptions::class.java)
 
     fun stateToJson(state: RiskGameState): String = stateAdapter.toJson(state)
+    fun stateToRedactedJson(state: RiskGameState, viewerPlayerId: String?): String {
+        val isGameOver = state.phase == RiskPhase.GAME_OVER.name
+        val redactedPlayers = state.players.map { p ->
+            val canSeePrivate = isGameOver || (viewerPlayerId != null && p.id == viewerPlayerId)
+            if (canSeePrivate) {
+                p
+            } else {
+                p.copy(
+                    cards = p.cards.mapIndexed { idx, _ ->
+                        RiskCard(
+                            id = "HIDDEN_${p.id}_$idx",
+                            territoryId = null,
+                            type = "INFANTRY",
+                            stars = 0,
+                        )
+                    },
+                    secretMissionId = null,
+                )
+            }
+        }
+        return stateToJson(
+            state.copy(
+                players = redactedPlayers,
+                cardDeck = emptyList(),
+                botMinds = emptyMap(),
+            )
+        )
+    }
     fun stateFromJson(json: String): RiskGameState? = runCatching { stateAdapter.fromJson(json) }.getOrNull()
 
     fun actionToJson(action: RiskAction): String = actionAdapter.toJson(action)
@@ -86,8 +114,37 @@ object RiskStateCodec {
         )
     }
 
-    fun encodeStateToFirestoreMap(state: RiskGameState): Map<String, Any> {
+    fun sanitizeNetworkAction(
+        action: RiskAction,
+        boundSenderId: String = action.senderId,
+    ): RiskAction = action.copy(
+        senderId = boundSenderId,
+        manualAttackerDice = emptyList(),
+        manualDefenderDice = emptyList(),
+    )
+
+    fun encodeStateToFirestoreMap(
+        state: RiskGameState,
+        viewerPlayerId: String? = null,
+        redactSecrets: Boolean = true,
+    ): Map<String, Any> {
+        val isGameOver = state.phase == RiskPhase.GAME_OVER.name
         val playersList = state.players.map { p ->
+            val canSeePrivate = !redactSecrets || isGameOver || (viewerPlayerId != null && p.id == viewerPlayerId)
+            val encodedCards = if (canSeePrivate) {
+                p.cards.map { encodeCard(it) }
+            } else {
+                p.cards.mapIndexed { idx, _ ->
+                    encodeCard(
+                        RiskCard(
+                            id = "HIDDEN_${p.id}_$idx",
+                            territoryId = null,
+                            type = "INFANTRY",
+                            stars = 0,
+                        )
+                    )
+                }
+            }
             mutableMapOf<String, Any?>(
                 "id" to p.id,
                 "name" to p.name,
@@ -100,8 +157,8 @@ object RiskStateCodec {
                 "replacedByBotReason" to p.replacedByBotReason,
                 "isEliminated" to p.isEliminated,
                 "reinforcementsRemaining" to p.reinforcementsRemaining,
-                "cards" to p.cards.map { encodeCard(it) },
-                "secretMissionId" to p.secretMissionId,
+                "cards" to encodedCards,
+                "secretMissionId" to if (canSeePrivate) p.secretMissionId else null,
                 "eliminatedByPlayerId" to p.eliminatedByPlayerId,
                 "territoriesConquered" to p.territoriesConquered,
                 "battlesWon" to p.battlesWon,
@@ -131,7 +188,7 @@ object RiskStateCodec {
             "activePlayerIndex" to state.activePlayerIndex,
             "players" to playersList,
             "territories" to territoriesMap,
-            "cardDeck" to state.cardDeck.map { encodeCard(it) },
+            "cardDeck" to if (redactSecrets) emptyList<Map<String, Any>>() else state.cardDeck.map { encodeCard(it) },
             "discardPile" to state.discardPile.map { encodeCard(it) },
             "setsTradedCount" to state.setsTradedCount,
             "conqueredTerritoryThisTurn" to state.conqueredTerritoryThisTurn,
@@ -220,7 +277,7 @@ object RiskStateCodec {
             "troopLimitPerPlayer" to state.troopLimitPerPlayer,
             "activeAttackOriginId" to state.activeAttackOriginId,
             "activeAttackTargetId" to state.activeAttackTargetId,
-            "botMinds" to state.botMinds.mapValues { (_, mind) ->
+            "botMinds" to if (redactSecrets) emptyMap<String, Any>() else state.botMinds.mapValues { (_, mind) ->
                 mutableMapOf<String, Any?>(
                     "botId" to mind.botId,
                     "strategicPlan" to mind.strategicPlan,
@@ -246,9 +303,25 @@ object RiskStateCodec {
                     "hitCapitalOrCity" to agg.hitCapitalOrCity,
                 )
             },
+            "publicRedacted" to if (redactSecrets && viewerPlayerId == null) true else null,
         )
         return raw.filterValues { it != null }.mapValues { it.value!! }
     }
+
+    fun encodePrivateSeatPayloads(
+        state: RiskGameState,
+        memberUids: List<String>,
+        hostUid: String,
+    ): Map<String, Map<String, Any>> = memberUids
+        .filter { it.isNotBlank() && !it.startsWith("bot_") }
+        .distinct()
+        .associateWith { uid ->
+            if (uid == hostUid) {
+                encodeStateToFirestoreMap(state, viewerPlayerId = null, redactSecrets = false)
+            } else {
+                encodeStateToFirestoreMap(state, viewerPlayerId = uid, redactSecrets = true)
+            }
+        }
 
     @Suppress("UNCHECKED_CAST")
     fun decodeStateFromFirestoreMap(

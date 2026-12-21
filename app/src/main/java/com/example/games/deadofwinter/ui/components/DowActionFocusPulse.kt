@@ -1,6 +1,5 @@
 package com.example.games.deadofwinter.ui.components
 
-import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
@@ -85,7 +84,7 @@ fun DowActionFocusPulse(
 ) {
     val isDark = LocalIsDarkTheme.current
     val pulseScale = remember { Animatable(0.96f) }
-    val animationsEnabled = remember { ValueAnimator.areAnimatorsEnabled() }
+    val animationsEnabled = remember { areDowAnimatorsEnabled() }
     val ringPulse = if (animationsEnabled) {
         val ringTransition = rememberInfiniteTransition(label = "dow_action_focus_ring")
         ringTransition.animateFloat(
@@ -121,10 +120,10 @@ fun DowActionFocusPulse(
     val surfaceBg = if (isDark) {
         DeadOfWinterPalette.FrostTableSlate.copy(alpha = 0.95f)
     } else {
-        Color(0xF6F4F9FD)
+        DeadOfWinterPalette.FrostedPulseSurfaceLight
     }
-    val titleColor = if (isDark) DeadOfWinterPalette.SnowdriftPaper else Color(0xFF102231)
-    val subtitleColor = if (isDark) DeadOfWinterPalette.GlacierIce else Color(0xFF2D5976)
+    val titleColor = if (isDark) DeadOfWinterPalette.SnowdriftPaper else DeadOfWinterPalette.FrostedHeadlineInkLight
+    val subtitleColor = if (isDark) DeadOfWinterPalette.GlacierIce else DeadOfWinterPalette.FrostedSubtitleInkLight
     val labelAccent = if (isDark) BurnishedGoldBright else BurnishedGold
 
     Surface(

@@ -32,8 +32,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -617,32 +620,39 @@ private fun HudPillChip(
     testTag: String,
     iconContentDescription: String? = null,
 ) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(9.dp),
-        color = if (highlighted) LacquerRed else ChinatownPalette.Mahogany_FF2A1D19,
-        border = BorderStroke(1.dp, if (highlighted) BurnishedGoldBright else accent.copy(alpha = 0.65f)),
+    Box(
         modifier = Modifier
-            .height(30.dp)
+            .minimumInteractiveComponentSize()
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .clickable(role = Role.Button, onClick = onClick)
             .testTag(testTag),
+        contentAlignment = Alignment.Center,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Surface(
+            shape = RoundedCornerShape(9.dp),
+            color = if (highlighted) LacquerRed else ChinatownPalette.Mahogany_FF2A1D19,
+            border = BorderStroke(1.dp, if (highlighted) BurnishedGoldBright else accent.copy(alpha = 0.65f)),
+            modifier = Modifier.height(30.dp),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = iconContentDescription,
-                tint = if (highlighted) IvoryCardSurface else accent,
-                modifier = Modifier.size(14.dp),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = if (highlighted) IvoryCardSurface else IvoryCardSurface.copy(alpha = 0.85f),
-                maxLines = 1,
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = iconContentDescription,
+                    tint = if (highlighted) IvoryCardSurface else accent,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = if (highlighted) IvoryCardSurface else IvoryCardSurface.copy(alpha = 0.85f),
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -1113,7 +1123,7 @@ private fun RiskCommandPhaseBody(
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .heightIn(min = 48.dp)
                 .testTag("risk_dock_claim_objective_cta"),
         ) {
             Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = BurnishedGoldBright, modifier = Modifier.size(17.dp))
@@ -1339,7 +1349,7 @@ private fun RiskCommandPhaseBody(
                     shape = RoundedCornerShape(11.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("risk_trade_cards_dock_btn"),
                 ) {
                     Icon(Icons.Default.Style, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1374,7 +1384,7 @@ private fun RiskCommandPhaseBody(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(46.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("risk_undo_reinforce_btn"),
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = strings.undoReinforceBtn, modifier = Modifier.size(16.dp))
@@ -1396,7 +1406,7 @@ private fun RiskCommandPhaseBody(
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                             modifier = Modifier
-                                .height(46.dp)
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                 .testTag("risk_undo_all_reinforce_btn"),
                         ) {
                             Icon(Icons.Default.RestartAlt, contentDescription = strings.resetReinforceBtn, modifier = Modifier.size(18.dp))
@@ -1649,7 +1659,7 @@ private fun RiskCommandPhaseBody(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("risk_skip_starting_maneuver_btn"),
                 ) {
                     Text(strings.skipStartingManeuverBtn, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1748,7 +1758,7 @@ private fun RiskCommandPhaseBody(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("risk_skip_fortify_btn"),
                 ) {
                     Text(strings.skipFortifyBtn, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -2701,7 +2711,7 @@ private fun RiskPresetChipButton(
         ),
         shadowElevation = if (isActive) 4.dp else 0.dp,
         modifier = modifier
-            .height(44.dp)
+            .heightIn(min = 48.dp)
             .semantics { selected = isActive }
             .testTag(testTag),
     ) {
@@ -3084,7 +3094,7 @@ fun RiskCommandersRosterSheet(
                                         shape = RoundedCornerShape(10.dp),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                         modifier = Modifier
-                                            .height(42.dp)
+                                            .heightIn(min = 48.dp)
                                             .testTag("risk_roster_add_friend_${player.id}"),
                                     ) {
                                         Icon(
@@ -3128,7 +3138,7 @@ fun RiskCommandersRosterSheet(
                                     shape = RoundedCornerShape(10.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                     modifier = Modifier
-                                        .height(42.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("risk_roster_reclaim_btn"),
                                 ) {
                                     Text(
@@ -3147,7 +3157,7 @@ fun RiskCommandersRosterSheet(
                                     shape = RoundedCornerShape(10.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                     modifier = Modifier
-                                        .height(42.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("risk_kick_player_${player.id}"),
                                 ) {
                                     Icon(

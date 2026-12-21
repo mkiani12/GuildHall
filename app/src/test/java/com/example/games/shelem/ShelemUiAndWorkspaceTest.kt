@@ -522,7 +522,7 @@ class ShelemUiAndWorkspaceTest {
 
         composeTestRule.setContent {
             GuildHallTheme {
-                com.example.games.shelem.ui.components.ShelemFannedHand(
+                com.example.core.cards.ShelemFannedHand(
                     cards = handState.value,
                     legalCardIds = handState.value.take(3).map { it.id }.toSet(),
                     selectedBuryIds = emptySet(),
@@ -566,7 +566,7 @@ class ShelemUiAndWorkspaceTest {
 
         composeTestRule.setContent {
             GuildHallTheme {
-                com.example.games.shelem.ui.components.ShelemFannedHand(
+                com.example.core.cards.ShelemFannedHand(
                     cards = cards,
                     legalCardIds = emptySet(),
                     selectedBuryIds = emptySet(),

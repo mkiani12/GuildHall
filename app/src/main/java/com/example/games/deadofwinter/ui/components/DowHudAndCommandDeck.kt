@@ -277,7 +277,7 @@ fun DowTopTelemetryHud(
                     ) {
                         Icon(
                             imageVector = Icons.Default.ChatBubbleOutline,
-                            contentDescription = "Chat",
+                            contentDescription = if (com.example.core.i18n.LocalAppStrings.current.isPersian) "گفت‌وگو" else "Chat",
                             tint = if (unreadChatCount > 0) BurnishedGold else MaterialTheme.colorScheme.onSurface,
                         )
                     }

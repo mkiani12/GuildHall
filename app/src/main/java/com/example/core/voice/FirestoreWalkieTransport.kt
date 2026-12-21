@@ -169,7 +169,7 @@ class FirestoreWalkieTransport(
         if (closed || listenerRegistration != null) return
         val currentUid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
         if (currentUid != localUid) {
-            Log.w(TAG, "Skipping voice listener start on $transportKey: signed-in uid=$currentUid != localUid=$localUid")
+            Log.w(TAG, "Skipping voice listener start ($parentCollection): signed-in user mismatch")
             return
         }
 
@@ -179,7 +179,7 @@ class FirestoreWalkieTransport(
             .addSnapshotListener { snapshot, error ->
                 if (closed) return@addSnapshotListener
                 if (error != null) {
-                    Log.w(TAG, "Voice listener error on $transportKey: ${error.message}")
+                    Log.w(TAG, "Voice listener error ($parentCollection): ${error.code}")
                     listenerRegistration?.remove()
                     listenerRegistration = null
                     scheduleListenerReconnect()
@@ -216,12 +216,15 @@ class FirestoreWalkieTransport(
                                 ?: continue
                             val frames = decodeFrameBatch(rawBytes)
                             for (frame in frames) {
+                                // Enforce sender identity matches Firestore-authenticated senderUid
+                                if (frame.senderPlayerId != senderUid) continue
                                 onIncomingFrame(frame)
                             }
                         }
                         "SIGNAL" -> {
                             val signal = decodeSignalJson(payload) ?: continue
-                            if (signal.fromPlayerId !in blocked) {
+                            // Enforce signal identity matches Firestore-authenticated senderUid
+                            if (signal.fromPlayerId == senderUid && signal.fromPlayerId !in blocked) {
                                 onIncomingSignal(signal)
                             }
                         }
@@ -343,8 +346,8 @@ class FirestoreWalkieTransport(
                 }
             }
             .addOnFailureListener { err ->
-                Log.w(TAG, "Voice packet write failed on $transportKey/$packetId (retry=$isRetry): ${err.message}")
                 val fsCode = (err as? FirebaseFirestoreException)?.code
+                Log.w(TAG, "Voice packet write failed ($parentCollection, retry=$isRetry, code=$fsCode)")
                 val withinWarmup = parentCollection == "directCalls" &&
                     (System.currentTimeMillis() - createdAtMs) <= DIRECT_CALL_ACTIVE_RETRY_WINDOW_MS
                 if (!closed &&

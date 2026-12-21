@@ -713,7 +713,7 @@ class RiskBotIntelligenceAndDiplomacyTest {
             turnNumber = enriched.turnNumber,
             phase = enriched.phase,
             revision = enriched.revision,
-            map = RiskStateCodec.encodeStateToFirestoreMap(enriched),
+            map = RiskStateCodec.encodeStateToFirestoreMap(enriched, redactSecrets = false),
         )!!
         assertEquals(enriched.botMinds, fromFirestore.botMinds)
         assertEquals(enriched.recentAggression, fromFirestore.recentAggression)

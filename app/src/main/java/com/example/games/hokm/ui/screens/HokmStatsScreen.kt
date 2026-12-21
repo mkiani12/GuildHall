@@ -28,7 +28,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,6 +63,8 @@ import com.example.core.theme.BurnishedGold
 import com.example.core.theme.HokmPalette
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
+import com.example.core.theme.MahoganyInk
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import com.example.games.hokm.model.HokmPlayMode
 import com.example.games.hokm.stats.HokmCareerStats
 import com.example.games.hokm.stats.HokmMatchRecord
@@ -337,43 +338,69 @@ fun HokmStatsScreen(
     }
 
     if (showClearDialog) {
-        AlertDialog(
+        GuildEdgeToEdgeDialog(
             onDismissRequest = { showClearDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = {
-                Text(
-                    text = if (isFa) "پاکسازی تاریخچه محلی حُکم؟" else "Clear Local Hokm History?",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                )
-            },
-            text = {
-                Text(
-                    text = if (isFa) {
-                        "مسابقات محلی همگام‌سازی‌نشده از این دستگاه حذف می‌شوند. سوابق ذخیره شده در فضای ابری حفظ خواهند شد."
-                    } else {
-                        "Unsynced local Hokm matches on this device will be removed. Cloud-synced records remain preserved."
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showClearDialog = false
-                        onClearLocalHistory()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
-                    modifier = Modifier.testTag("hokm_stats_confirm_clear_btn"),
+            scrimColor = MahoganyInk.copy(alpha = 0.62f),
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 420.dp)
+                    .padding(horizontal = 20.dp)
+                    .testTag("hokm_stats_clear_dialog"),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.4.dp, BurnishedGold.copy(alpha = 0.72f)),
+                shadowElevation = 10.dp,
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(if (isFa) "پاکسازی" else "Clear")
+                    Text(
+                        text = if (isFa) "پاکسازی تاریخچه محلی حُکم؟" else "Clear Local Hokm History?",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (isFa) {
+                            "مسابقات محلی همگام‌سازی‌نشده از این دستگاه حذف می‌شوند. سوابق ذخیره شده در فضای ابری حفظ خواهند شد."
+                        } else {
+                            "Unsynced local Hokm matches on this device will be removed. Cloud-synced records remain preserved."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            onClick = { showClearDialog = false },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("hokm_stats_cancel_clear_btn"),
+                        ) {
+                            Text(strings.cancelLabel)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                showClearDialog = false
+                                onClearLocalHistory()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("hokm_stats_confirm_clear_btn"),
+                        ) {
+                            Text(if (isFa) "پاکسازی" else "Clear")
+                        }
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) {
-                    Text(strings.cancelLabel)
-                }
-            },
-        )
+            }
+        }
     }
 }
 

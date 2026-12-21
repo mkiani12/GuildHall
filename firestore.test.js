@@ -463,6 +463,8 @@ test("Global Leaderboard: receipt-verified finished-room increments succeed, unv
         status: "FINISHED",
         phase: "GAME_OVER",
         revision: 12,
+        winnerUids: [ALICE_UID],
+        finishedPlayerCount: 2,
       })
     );
     await db.collection("onlineRooms").doc(CT_ROOM).set(
@@ -474,6 +476,8 @@ test("Global Leaderboard: receipt-verified finished-room increments succeed, unv
         status: "FINISHED",
         phase: "GAME_OVER",
         revision: 9,
+        winnerUids: [ALICE_UID],
+        finishedPlayerCount: 2,
       })
     );
   });
@@ -768,6 +772,42 @@ test("Daily Free Coins (7-day UTC streak) & Server-Safe Coin Wallet Anti-Cheat",
       streakDay: 1,
       coinsAwarded: 25,
       createdAt: nowPast(300),
+    })
+  );
+
+  // Complete all 3 mission slots before claiming rewards (SEC-02 enforces progress >= target!)
+  await assertSucceeds(
+    walletRef.update({
+      missions: [
+        {
+          templateId: "gh_play_any_game",
+          gameId: "all_games",
+          objectiveType: "PLAY_MATCH",
+          target: 1,
+          coinReward: 75,
+          progress: 1,
+          claimed: false,
+        },
+        {
+          templateId: "ct_build_4_shops",
+          gameId: "chinatown_1965",
+          objectiveType: "BUILD_SHOPS",
+          target: 4,
+          coinReward: 70,
+          progress: 4,
+          claimed: false,
+        },
+        {
+          templateId: "ct_win_1_match",
+          gameId: "chinatown_1965",
+          objectiveType: "WIN_MATCH",
+          target: 1,
+          coinReward: 160,
+          progress: 1,
+          claimed: false,
+        },
+      ],
+      updatedAt: nowPast(450),
     })
   );
 
@@ -1576,13 +1616,15 @@ test("Terraforming Mars online room, actions, solo matchHistory, mission rewards
       })
   );
 
-  // 4. Host finishes Mars match -> MARS_GAME_OVER + FINISHED
+  // 4. Host finishes Mars match -> MARS_GAME_OVER + FINISHED with authoritative winnerUids
   await assertSucceeds(
     aliceDb.collection("onlineRooms").doc(marsRoom).update({
       status: "FINISHED",
       year: 11,
       phase: "MARS_GAME_OVER",
       revision: 3,
+      winnerUids: [ALICE_UID],
+      finishedPlayerCount: 2,
       boardState: { marsStateJson: "{\"generation\":11,\"phase\":\"MARS_GAME_OVER\"}" },
       updatedAt: nowPast(1200),
     })
@@ -1670,7 +1712,41 @@ test("Terraforming Mars online room, actions, solo matchHistory, mission rewards
 
   // 7. Alice claims a Mars daily mission reward (mars_play_5_projects = 65 coins)
   const walletRef = aliceDb.collection("users").doc(ALICE_UID).collection("dailyMissions").doc("current");
-  await assertSucceeds(walletRef.set(makeInitialMissionsPayload(ALICE_UID)));
+  await assertSucceeds(
+    walletRef.set(
+      makeInitialMissionsPayload(ALICE_UID, {
+        missions: [
+          {
+            templateId: "mars_play_5_projects",
+            gameId: "terraforming_mars",
+            objectiveType: "MARS_PLAY_PROJECTS",
+            target: 5,
+            coinReward: 65,
+            progress: 5,
+            claimed: false,
+          },
+          {
+            templateId: "ct_build_4_shops",
+            gameId: "chinatown_1965",
+            objectiveType: "BUILD_SHOPS",
+            target: 4,
+            coinReward: 70,
+            progress: 0,
+            claimed: false,
+          },
+          {
+            templateId: "ct_win_1_match",
+            gameId: "chinatown_1965",
+            objectiveType: "WIN_MATCH",
+            target: 1,
+            coinReward: 160,
+            progress: 0,
+            claimed: false,
+          },
+        ],
+      })
+    )
+  );
   const marsSlotId = `${today}_slot0`;
   const missionBatch = aliceDb.batch();
   missionBatch.set(
@@ -1807,9 +1883,43 @@ test("Risk online room lifecycle, SETUP_CAPITALS / PLACE_AIRFIELD phases, RISK_S
     carolDb.collection("onlineRooms").doc(riskRoom).get()
   );
 
-  // Risk daily mission claim (risk_win_1_match = 170 coins)
+  // Risk daily mission claim (risk_win_1_match = 170 coins) — assigned & completed in slot 0
   const walletRef = aliceDb.collection("users").doc(ALICE_UID).collection("dailyMissions").doc("current");
-  await assertSucceeds(walletRef.set(makeInitialMissionsPayload(ALICE_UID)));
+  await assertSucceeds(
+    walletRef.set(
+      makeInitialMissionsPayload(ALICE_UID, {
+        missions: [
+          {
+            templateId: "risk_win_1_match",
+            gameId: "risk_world",
+            objectiveType: "WIN_MATCH",
+            target: 1,
+            coinReward: 170,
+            progress: 1,
+            claimed: false,
+          },
+          {
+            templateId: "ct_build_4_shops",
+            gameId: "chinatown_1965",
+            objectiveType: "BUILD_SHOPS",
+            target: 4,
+            coinReward: 70,
+            progress: 0,
+            claimed: false,
+          },
+          {
+            templateId: "ct_win_1_match",
+            gameId: "chinatown_1965",
+            objectiveType: "WIN_MATCH",
+            target: 1,
+            coinReward: 160,
+            progress: 0,
+            claimed: false,
+          },
+        ],
+      })
+    )
+  );
   const riskSlotId = `${today}_slot0`;
   const batch = aliceDb.batch();
   batch.set(
@@ -2647,6 +2757,131 @@ test("Haft Khabis Royal (haft_khabis): online room lifecycle, HAFT_KHABIS_ACTION
   );
 });
 
+test("Monopoly Classic (monopoly_classic): online room lifecycle, MONOPOLY_ACTION queue, phases, and match archive", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  const monoRoom = "MN4021";
+
+  // 1. Create Monopoly Classic online room in ROLL_DICE phase
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(monoRoom).set(
+      makeRoomPayload({
+        gameId: "monopoly_classic",
+        roomCode: monoRoom,
+        phase: "ROLL_DICE",
+      })
+    )
+  );
+
+  // 2. Bob joins lobby, Alice starts IN_PROGRESS match
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(monoRoom).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(1700),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(monoRoom).update({
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "ROLL_DICE",
+      revision: 1,
+      boardState: { stateJson: "{\"turnNumber\":1,\"phase\":\"ROLL_DICE\"}" },
+      updatedAt: nowPast(1600),
+    })
+  );
+
+  // 3. Seated member Bob submits MONOPOLY_ACTION; unregistered action and outsider denied
+  await assertSucceeds(
+    bobDb
+      .collection("onlineRooms")
+      .doc(monoRoom)
+      .collection("actions")
+      .doc("mono_act_1")
+      .set({
+        roomId: monoRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "MONOPOLY_ACTION",
+        payload: { type: "ROLL_DICE", playerId: BOB_UID },
+        processed: false,
+        createdAt: nowPast(1500),
+        updatedAt: nowPast(1500),
+      })
+  );
+
+  await assertFails(
+    bobDb
+      .collection("onlineRooms")
+      .doc(monoRoom)
+      .collection("actions")
+      .doc("mono_bad_act")
+      .set({
+        roomId: monoRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "MONOPOLY_PRINT_MONEY",
+        payload: {},
+        processed: false,
+        createdAt: nowPast(1450),
+        updatedAt: nowPast(1450),
+      })
+  );
+  await assertFails(carolDb.collection("onlineRooms").doc(monoRoom).get());
+
+  // 4. Advance across all Monopoly phases (RESOLVE_SPACE, AUCTION, MANAGE_TURN, DEBT_RECOVERY) -> GAME_OVER
+  const phases = ["RESOLVE_SPACE", "AUCTION", "MANAGE_TURN", "DEBT_RECOVERY"];
+  for (let i = 0; i < phases.length; i++) {
+    await assertSucceeds(
+      aliceDb.collection("onlineRooms").doc(monoRoom).update({
+        phase: phases[i],
+        revision: i + 2,
+        boardState: { stateJson: JSON.stringify({ phase: phases[i] }) },
+        updatedAt: nowPast(1300 - i * 50),
+      })
+    );
+  }
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(monoRoom).update({
+      status: "FINISHED",
+      year: 24,
+      phase: "GAME_OVER",
+      revision: phases.length + 2,
+      boardState: { stateJson: "{\"phase\":\"GAME_OVER\"}" },
+      updatedAt: nowPast(600),
+    })
+  );
+
+  // 5. Archiving a Monopoly Classic match record succeeds
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("matchHistory")
+      .doc("mono_match_1")
+      .set({
+        gameId: "monopoly_classic",
+        mode: "ONLINE",
+        playerName: "Alice",
+        winnerName: "Alice",
+        finalCash: 3450,
+        rank: 1,
+        playerCount: 4,
+        completedBusinesses: 2,
+        createdAt: nowPast(400),
+      })
+  );
+});
+
 test("Dead of Winter extended online actions (repeat search, card request, panic, rest, scavenger gear) succeed for room members and reject outsiders/unknown types", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
@@ -2755,5 +2990,1010 @@ test("Dead of Winter extended online actions (repeat search, card request, panic
       })
   );
 });
+
+test("Catan Classic (catan_classic): online room lifecycle, CATAN_ACTION queue, phases, and match archive", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  const catanRoom = "CT1954";
+
+  // 1. Create Catan Classic online room in SETUP_SETTLEMENT_1 phase
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(catanRoom).set(
+      makeRoomPayload({
+        gameId: "catan_classic",
+        roomCode: catanRoom,
+        phase: "SETUP_SETTLEMENT_1",
+      })
+    )
+  );
+
+  // 2. Bob joins lobby, Alice starts IN_PROGRESS match
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(catanRoom).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(1700),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(catanRoom).update({
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "SETUP_SETTLEMENT_1",
+      revision: 1,
+      boardState: { stateJson: "{\"turnNumber\":1,\"phase\":\"SETUP_SETTLEMENT_1\"}" },
+      updatedAt: nowPast(1600),
+    })
+  );
+
+  // 3. Seated member Bob submits CATAN_ACTION; unregistered action and outsider denied
+  await assertSucceeds(
+    bobDb
+      .collection("onlineRooms")
+      .doc(catanRoom)
+      .collection("actions")
+      .doc("catan_act_1")
+      .set({
+        roomId: catanRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "CATAN_ACTION",
+        payload: { actionJson: "{\"type\":\"ROLL_DICE\",\"playerId\":\"bob\"}" },
+        processed: false,
+        createdAt: nowPast(1500),
+        updatedAt: nowPast(1500),
+      })
+  );
+
+  await assertFails(
+    bobDb
+      .collection("onlineRooms")
+      .doc(catanRoom)
+      .collection("actions")
+      .doc("catan_bad_act")
+      .set({
+        roomId: catanRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "CATAN_GIVE_FREE_VP",
+        payload: {},
+        processed: false,
+        createdAt: nowPast(1450),
+        updatedAt: nowPast(1450),
+      })
+  );
+  await assertFails(carolDb.collection("onlineRooms").doc(catanRoom).get());
+
+  // 4. Advance across all Catan turn phases -> GAME_OVER
+  const phases = [
+    "SETUP_ROAD_1",
+    "SETUP_SETTLEMENT_2",
+    "SETUP_ROAD_2",
+    "PRE_ROLL",
+    "GOLD_HARVEST_CHOICE",
+    "DISCARD_SEVEN",
+    "MOVE_ROBBER",
+    "STEAL_CARD",
+    "MAIN_TURN",
+    "ROAD_BUILDING_FREE",
+  ];
+  for (let i = 0; i < phases.length; i++) {
+    await assertSucceeds(
+      aliceDb.collection("onlineRooms").doc(catanRoom).update({
+        phase: phases[i],
+        revision: i + 2,
+        boardState: { stateJson: JSON.stringify({ phase: phases[i] }) },
+        updatedAt: nowPast(1300 - i * 40),
+      })
+    );
+  }
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(catanRoom).update({
+      status: "FINISHED",
+      year: 18,
+      phase: "GAME_OVER",
+      revision: phases.length + 2,
+      winnerUids: [ALICE_UID],
+      finishedPlayerCount: 2,
+      boardState: { stateJson: "{\"phase\":\"GAME_OVER\"}" },
+      updatedAt: nowPast(600),
+    })
+  );
+
+  // 5. Archiving a Catan Classic match record succeeds
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("matchHistory")
+      .doc("catan_match_1")
+      .set({
+        gameId: "catan_classic",
+        mode: "ONLINE",
+        playerName: "Alice",
+        winnerName: "Alice",
+        finalCash: 10,
+        rank: 1,
+        playerCount: 5,
+        completedBusinesses: 3,
+        createdAt: nowPast(400),
+      })
+  );
+});
+
+test("SEC-01: Forged friendship doc ID rejected and cannot bypass direct-call friend gate", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+
+  // Attacker (Bob) + accomplice (Carol) try to forge a friendship doc at sorted(Alice, Bob) ID
+  const forgedId = `${ALICE_UID}_${BOB_UID}`;
+  await assertFails(
+    bobDb.collection("friendships").doc(forgedId).set({
+      memberUids: [BOB_UID, CAROL_UID],
+      requesterUid: BOB_UID,
+      recipientUid: CAROL_UID,
+      requesterName: "Bob",
+      requesterAvatarId: 1,
+      recipientName: "Carol",
+      recipientAvatarId: 2,
+      status: "PENDING",
+      createdAt: nowPast(1000),
+      updatedAt: nowPast(1000),
+    })
+  );
+
+  // Even if a corrupt ACCEPTED friendship doc existed at Alice_Bob with Bob+Carol members,
+  // isAcceptedFriend MUST reject direct call initiation from Bob to Alice!
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("friendships").doc(forgedId).set({
+      memberUids: [BOB_UID, CAROL_UID],
+      requesterUid: BOB_UID,
+      recipientUid: CAROL_UID,
+      requesterName: "Bob",
+      requesterAvatarId: 1,
+      recipientName: "Carol",
+      recipientAvatarId: 2,
+      status: "ACCEPTED",
+      createdAt: nowPast(2000),
+      updatedAt: nowPast(1500),
+    });
+  });
+
+  await assertFails(
+    bobDb.collection("directCalls").doc("call_spoof_1").set({
+      callId: "call_spoof_1",
+      callerUid: BOB_UID,
+      callerName: "Bob",
+      callerAvatarId: 1,
+      calleeUid: ALICE_UID,
+      calleeName: "Alice",
+      calleeAvatarId: 0,
+      participantUids: [BOB_UID, ALICE_UID],
+      status: "RINGING",
+      endedByUid: "",
+      createdAt: nowPast(500),
+      updatedAt: nowPast(500),
+    })
+  );
+});
+
+test("SEC-02: Mission reward claims require assigned templateId and completed progress on dailyMissions/current", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const today = utcDayKey(0);
+  const walletRef = aliceDb.collection("users").doc(ALICE_UID).collection("dailyMissions").doc("current");
+
+  // Seed initial missions where slot 0 (gh_play_any_game) has progress 0 < target 1
+  await assertSucceeds(walletRef.set(makeInitialMissionsPayload(ALICE_UID)));
+
+  // Attempting to claim uncompleted slot 0 -> REJECTED!
+  const uncompletedBatch = aliceDb.batch();
+  uncompletedBatch.set(
+    aliceDb.collection("users").doc(ALICE_UID).collection("missionRewards").doc(`${today}_slot0`),
+    {
+      userId: ALICE_UID,
+      dayKey: today,
+      rewardType: "MISSION_CLAIM",
+      slotIndex: 0,
+      templateId: "gh_play_any_game",
+      gameId: "all_games",
+      missionTitle: "GuildHall Warm-Up",
+      coinsAwarded: 75,
+      createdAt: nowPast(400),
+    }
+  );
+  uncompletedBatch.update(walletRef, {
+    guildCoins: 75,
+    totalMissionsCompleted: 1,
+    lastRewardId: `${today}_slot0`,
+    updatedAt: nowPast(400),
+  });
+  await assertFails(uncompletedBatch.commit());
+
+  // Complete slot 0, then try to substitute a higher-paying templateId (gh_win_any_game = 175) -> REJECTED!
+  await assertSucceeds(
+    walletRef.update({
+      missions: [
+        {
+          templateId: "gh_play_any_game",
+          gameId: "all_games",
+          objectiveType: "PLAY_MATCH",
+          target: 1,
+          coinReward: 75,
+          progress: 1,
+          claimed: false,
+        },
+        {
+          templateId: "ct_build_4_shops",
+          gameId: "chinatown_1965",
+          objectiveType: "BUILD_SHOPS",
+          target: 4,
+          coinReward: 70,
+          progress: 2,
+          claimed: false,
+        },
+        {
+          templateId: "ct_win_1_match",
+          gameId: "chinatown_1965",
+          objectiveType: "WIN_MATCH",
+          target: 1,
+          coinReward: 160,
+          progress: 0,
+          claimed: false,
+        },
+      ],
+      updatedAt: nowPast(350),
+    })
+  );
+
+  const swappedTemplateBatch = aliceDb.batch();
+  swappedTemplateBatch.set(
+    aliceDb.collection("users").doc(ALICE_UID).collection("missionRewards").doc(`${today}_slot0`),
+    {
+      userId: ALICE_UID,
+      dayKey: today,
+      rewardType: "MISSION_CLAIM",
+      slotIndex: 0,
+      templateId: "gh_win_any_game",
+      gameId: "all_games",
+      missionTitle: "Swapped Reward",
+      coinsAwarded: 175,
+      createdAt: nowPast(300),
+    }
+  );
+  swappedTemplateBatch.update(walletRef, {
+    guildCoins: 175,
+    totalMissionsCompleted: 1,
+    lastRewardId: `${today}_slot0`,
+    updatedAt: nowPast(300),
+  });
+  await assertFails(swappedTemplateBatch.commit());
+});
+
+test("SEC-03 & GAME-03: Anti-self-finish leaderboard receipts + all 10 games supported", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  // 1. Host CANNOT jump a room directly from LOBBY -> FINISHED
+  const lobbyRoom = "LOBB01";
+  await assertSucceeds(aliceDb.collection("onlineRooms").doc(lobbyRoom).set(makeRoomPayload({ roomCode: lobbyRoom })));
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(lobbyRoom).update({
+      status: "FINISHED",
+      phase: "GAME_OVER",
+      revision: 1,
+      winnerUids: [ALICE_UID],
+      updatedAt: nowPast(800),
+    })
+  );
+
+  // 2. Solo 1-player room CANNOT mint competitive leaderboard receipt
+  const soloRoom = "SOLO01";
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("onlineRooms").doc(soloRoom).set(
+      makeRoomPayload({
+        gameId: "catan_classic",
+        roomCode: soloRoom,
+        memberUids: [ALICE_UID],
+        status: "FINISHED",
+        phase: "GAME_OVER",
+        revision: 4,
+        winnerUids: [ALICE_UID],
+        finishedPlayerCount: 1,
+      })
+    );
+  });
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("onlineMatchReceipts").doc(soloRoom).set({
+      userId: ALICE_UID,
+      roomId: soloRoom,
+      gameId: "catan_classic",
+      won: true,
+      pointsAwarded: 90,
+      createdAt: nowPast(700),
+    })
+  );
+
+  // 3. Real 2P Catan room finishes with winnerUids=[ALICE_UID]:
+  //    Bob (loser) CANNOT forge won=true or pointsAwarded=120!
+  const catanWinRoom = "CATW01";
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("onlineRooms").doc(catanWinRoom).set(
+      makeRoomPayload({
+        gameId: "catan_classic",
+        roomCode: catanWinRoom,
+        memberUids: [ALICE_UID, BOB_UID],
+        status: "FINISHED",
+        phase: "GAME_OVER",
+        revision: 18,
+        winnerUids: [ALICE_UID],
+        finishedPlayerCount: 4,
+      })
+    );
+  });
+
+  await assertFails(
+    bobDb.collection("users").doc(BOB_UID).collection("onlineMatchReceipts").doc(catanWinRoom).set({
+      userId: BOB_UID,
+      roomId: catanWinRoom,
+      gameId: "catan_classic",
+      won: true,
+      pointsAwarded: 110,
+      createdAt: nowPast(600),
+    })
+  );
+  await assertFails(
+    bobDb.collection("users").doc(BOB_UID).collection("onlineMatchReceipts").doc(catanWinRoom).set({
+      userId: BOB_UID,
+      roomId: catanWinRoom,
+      gameId: "catan_classic",
+      won: false,
+      pointsAwarded: 120,
+      createdAt: nowPast(600),
+    })
+  );
+
+  // 4. Alice records a valid Catan win AND Bob records a valid Catan 2nd-place finish atomically!
+  const aliceBatch = aliceDb.batch();
+  aliceBatch.set(
+    aliceDb.collection("users").doc(ALICE_UID).collection("onlineMatchReceipts").doc(catanWinRoom),
+    {
+      userId: ALICE_UID,
+      roomId: catanWinRoom,
+      gameId: "catan_classic",
+      won: true,
+      pointsAwarded: 110,
+      createdAt: nowPast(500),
+    }
+  );
+  aliceBatch.set(aliceDb.collection("leaderboard").doc(ALICE_UID), {
+    uid: ALICE_UID,
+    displayName: "Alice",
+    avatarId: 2,
+    totalOnlineWins: 1,
+    totalOnlineMatches: 1,
+    ratingPoints: 110,
+    riskWins: 0,
+    riskMatches: 0,
+    riskPoints: 0,
+    chinatownWins: 0,
+    chinatownMatches: 0,
+    chinatownPoints: 0,
+    marsWins: 0,
+    marsMatches: 0,
+    marsPoints: 0,
+    gameWins: { catan_classic: 1 },
+    gameMatches: { catan_classic: 1 },
+    gamePoints: { catan_classic: 110 },
+    lastMatchRoomId: catanWinRoom,
+    updatedAt: nowPast(500),
+  });
+  await assertSucceeds(aliceBatch.commit());
+
+  const bobBatch = bobDb.batch();
+  bobBatch.set(
+    bobDb.collection("users").doc(BOB_UID).collection("onlineMatchReceipts").doc(catanWinRoom),
+    {
+      userId: BOB_UID,
+      roomId: catanWinRoom,
+      gameId: "catan_classic",
+      won: false,
+      pointsAwarded: 35,
+      createdAt: nowPast(450),
+    }
+  );
+  bobBatch.set(bobDb.collection("leaderboard").doc(BOB_UID), {
+    uid: BOB_UID,
+    displayName: "Bob",
+    avatarId: 3,
+    totalOnlineWins: 0,
+    totalOnlineMatches: 1,
+    ratingPoints: 35,
+    riskWins: 0,
+    riskMatches: 0,
+    riskPoints: 0,
+    chinatownWins: 0,
+    chinatownMatches: 0,
+    chinatownPoints: 0,
+    marsWins: 0,
+    marsMatches: 0,
+    marsPoints: 0,
+    gameWins: { catan_classic: 0 },
+    gameMatches: { catan_classic: 1 },
+    gamePoints: { catan_classic: 35 },
+    lastMatchRoomId: catanWinRoom,
+    updatedAt: nowPast(450),
+  });
+  await assertSucceeds(bobBatch.commit());
+});
+
+test("GAME-01 & GAME-04: privateSeats owner-only read / host-only write + 6-game disconnect actions", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  const hokmRoom = "HOKM99";
+
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(hokmRoom).set(
+      makeRoomPayload({
+        gameId: "hokm_classic",
+        roomCode: hokmRoom,
+        phase: "HAKEM_SELECTION",
+      })
+    )
+  );
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(hokmRoom).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(1500),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(hokmRoom).update({
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "PLAYING",
+      revision: 1,
+      boardState: { stateJson: "{\"redacted\":true}" },
+      updatedAt: nowPast(1400),
+    })
+  );
+
+  // Host writes Bob's private seat doc & Alice's private seat doc
+  const bobSeatRef = aliceDb.collection("onlineRooms").doc(hokmRoom).collection("privateSeats").doc(BOB_UID);
+  const aliceSeatRef = aliceDb.collection("onlineRooms").doc(hokmRoom).collection("privateSeats").doc(ALICE_UID);
+  await assertSucceeds(
+    bobSeatRef.set({
+      roomId: hokmRoom,
+      seatUid: BOB_UID,
+      gameId: "hokm_classic",
+      revision: 1,
+      payload: { stateJson: "{\"viewerHand\":[\"AS\",\"KH\"]}" },
+      updatedAt: nowPast(1300),
+    })
+  );
+  await assertSucceeds(
+    aliceSeatRef.set({
+      roomId: hokmRoom,
+      seatUid: ALICE_UID,
+      gameId: "hokm_classic",
+      revision: 1,
+      payload: { stateJson: "{\"viewerHand\":[\"AD\",\"KC\"]}" },
+      updatedAt: nowPast(1300),
+    })
+  );
+
+  // Bob CAN read his own privateSeat doc
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(hokmRoom).collection("privateSeats").doc(BOB_UID).get()
+  );
+  // Bob CANNOT read Alice's privateSeat doc, CANNOT list privateSeats, and CANNOT write privateSeats!
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(hokmRoom).collection("privateSeats").doc(ALICE_UID).get()
+  );
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(hokmRoom).collection("privateSeats").get()
+  );
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(hokmRoom).collection("privateSeats").doc(BOB_UID).set({
+      roomId: hokmRoom,
+      seatUid: BOB_UID,
+      gameId: "hokm_classic",
+      revision: 2,
+      payload: { hacked: true },
+      updatedAt: nowPast(1200),
+    })
+  );
+  // Outsider Carol CANNOT read Bob's privateSeat doc
+  await assertFails(
+    carolDb.collection("onlineRooms").doc(hokmRoom).collection("privateSeats").doc(BOB_UID).get()
+  );
+
+  // 6-game disconnect/heartbeat/reclaim actions accepted
+  const disconnectActions = [
+    "HOKM_HEARTBEAT",
+    "HOKM_DISCONNECT",
+    "HOKM_RECLAIM_SEAT",
+    "SHELEM_HEARTBEAT",
+    "HEARTS_DISCONNECT",
+    "HAFT_KHABIS_RECLAIM_SEAT",
+    "MONOPOLY_HEARTBEAT",
+    "CATAN_RECLAIM_SEAT",
+  ];
+  for (let i = 0; i < disconnectActions.length; i++) {
+    await assertSucceeds(
+      bobDb.collection("onlineRooms").doc(hokmRoom).collection("actions").doc(`disc_${i}`).set({
+        roomId: hokmRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: disconnectActions[i],
+        payload: { seatIndex: 1 },
+        processed: false,
+        createdAt: nowPast(1000 - i * 10),
+        updatedAt: nowPast(1000 - i * 10),
+      })
+    );
+  }
+});
+
+test("SEC-02 & SEC-03 hardening: Mission slot bounds/unclaim lock + terminal game-over phase on FINISHED", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const walletRef = aliceDb.collection("users").doc(ALICE_UID).collection("dailyMissions").doc("current");
+
+  // 1. Seed valid daily mission wallet with slot 0 claimed and rerollCount = 1
+  await assertSucceeds(
+    walletRef.set(
+      makeInitialMissionsPayload(ALICE_UID, {
+        rerollCount: 1,
+        missions: [
+          {
+            templateId: "gh_play_any_game",
+            gameId: "all_games",
+            objectiveType: "PLAY_MATCH",
+            target: 1,
+            coinReward: 75,
+            progress: 1,
+            claimed: true,
+          },
+        ],
+      })
+    )
+  );
+
+  // 2. Reject progress > target
+  await assertFails(
+    walletRef.update({
+      missions: [
+        {
+          templateId: "gh_play_any_game",
+          gameId: "all_games",
+          objectiveType: "PLAY_MATCH",
+          target: 1,
+          coinReward: 75,
+          progress: 2,
+          claimed: true,
+        },
+      ],
+      updatedAt: nowPast(900),
+    })
+  );
+
+  // 3. Reject forged coinReward or daily_chest_bonus masquerading as a mission slot
+  await assertFails(
+    walletRef.update({
+      missions: [
+        {
+          templateId: "gh_play_any_game",
+          gameId: "all_games",
+          objectiveType: "PLAY_MATCH",
+          target: 1,
+          coinReward: 75,
+          progress: 1,
+          claimed: true,
+        },
+        {
+          templateId: "daily_chest_bonus",
+          gameId: "all_games",
+          objectiveType: "PLAY_MATCH",
+          target: 1,
+          coinReward: 100,
+          progress: 1,
+          claimed: false,
+        },
+      ],
+      updatedAt: nowPast(850),
+    })
+  );
+
+  // 4. Reject same-day un-claim (claimed: true -> false)
+  await assertFails(
+    walletRef.update({
+      missions: [
+        {
+          templateId: "gh_play_any_game",
+          gameId: "all_games",
+          objectiveType: "PLAY_MATCH",
+          target: 1,
+          coinReward: 75,
+          progress: 1,
+          claimed: false,
+        },
+      ],
+      updatedAt: nowPast(800),
+    })
+  );
+
+  // 5. Reject same-day rerollCount reset (1 -> 0)
+  await assertFails(
+    walletRef.update({
+      rerollCount: 0,
+      updatedAt: nowPast(750),
+    })
+  );
+
+  // 6. Online room CANNOT transition IN_PROGRESS -> FINISHED in a non-terminal phase or without revision advance
+  const roomCode = "TERM01";
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(roomCode).set(
+      makeRoomPayload({
+        gameId: "hokm_classic",
+        roomCode,
+        phase: "HAKEM_SELECTION",
+      })
+    )
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      status: "IN_PROGRESS",
+      phase: "PLAYING",
+      revision: 1,
+      updatedAt: nowPast(700),
+    })
+  );
+  // Premature non-terminal phase PLAYING + FINISHED -> REJECTED
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      status: "FINISHED",
+      phase: "PLAYING",
+      revision: 2,
+      winnerUids: [ALICE_UID],
+      updatedAt: nowPast(650),
+    })
+  );
+  // Same revision (1 -> 1) + FINISHED -> REJECTED
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      status: "FINISHED",
+      phase: "MATCH_OVER",
+      revision: 1,
+      winnerUids: [ALICE_UID],
+      updatedAt: nowPast(640),
+    })
+  );
+  // Valid IN_PROGRESS -> FINISHED with revision advance & MATCH_OVER -> SUCCEEDS
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      status: "FINISHED",
+      phase: "MATCH_OVER",
+      revision: 2,
+      winnerUids: [ALICE_UID],
+      updatedAt: nowPast(600),
+    })
+  );
+
+  // 7. Seeded FINISHED room with non-terminal phase cannot mint an onlineMatchReceipt
+  const badFinRoom = "BFIN01";
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("onlineRooms").doc(badFinRoom).set(
+      makeRoomPayload({
+        gameId: "hokm_classic",
+        roomCode: badFinRoom,
+        memberUids: [ALICE_UID, BOB_UID],
+        status: "FINISHED",
+        phase: "PLAYING",
+        revision: 4,
+        winnerUids: [ALICE_UID],
+      })
+    );
+  });
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("onlineMatchReceipts").doc(badFinRoom).set({
+      userId: ALICE_UID,
+      roomId: badFinRoom,
+      gameId: "hokm_classic",
+      won: true,
+      pointsAwarded: 90,
+      createdAt: nowPast(550),
+    })
+  );
+});
+
+test("Online Room Chat Messages (SEC-13): member access, anti-spoofing, immutability, and cleanup", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+
+  const roomCode = "CHAT01";
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(roomCode).set(
+      makeRoomPayload({
+        gameId: "catan_classic",
+        roomCode,
+        phase: "SETUP_SETTLEMENT_1",
+      })
+    )
+  );
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(roomCode).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(450),
+    })
+  );
+
+  const aliceMsgRef = aliceDb.collection("onlineRooms").doc(roomCode).collection("messages").doc("msg_1");
+  const bobMsgRef = bobDb.collection("onlineRooms").doc(roomCode).collection("messages").doc("msg_2");
+  const carolMsgRef = carolDb.collection("onlineRooms").doc(roomCode).collection("messages").doc("msg_3");
+
+  // 1. Valid member messages SUCCEED
+  await assertSucceeds(
+    aliceMsgRef.set({
+      roomId: roomCode,
+      senderUid: ALICE_UID,
+      senderName: "Alice",
+      senderAvatarId: 0,
+      text: "Good luck everyone!",
+      createdAt: nowPast(400),
+    })
+  );
+  await assertSucceeds(
+    bobMsgRef.set({
+      roomId: roomCode,
+      senderUid: BOB_UID,
+      senderName: "Bob",
+      senderAvatarId: 1,
+      text: "Ready to trade sheep for ore.",
+      createdAt: nowPast(350),
+    })
+  );
+
+  // 2. Members can get and list (with limit <= 100); unbounded or >100 list REJECTED
+  await assertSucceeds(bobDb.collection("onlineRooms").doc(roomCode).collection("messages").doc("msg_1").get());
+  await assertSucceeds(bobDb.collection("onlineRooms").doc(roomCode).collection("messages").limit(50).get());
+  await assertFails(bobDb.collection("onlineRooms").doc(roomCode).collection("messages").get());
+  await assertFails(bobDb.collection("onlineRooms").doc(roomCode).collection("messages").limit(101).get());
+
+  // 3. Non-member (Carol) CANNOT read, list, or create messages
+  await assertFails(carolDb.collection("onlineRooms").doc(roomCode).collection("messages").doc("msg_1").get());
+  await assertFails(carolDb.collection("onlineRooms").doc(roomCode).collection("messages").limit(20).get());
+  await assertFails(
+    carolMsgRef.set({
+      roomId: roomCode,
+      senderUid: CAROL_UID,
+      senderName: "Carol",
+      senderAvatarId: 2,
+      text: "Sneaking into room chat",
+      createdAt: nowPast(300),
+    })
+  );
+
+  // 4. Forged senderUid or mismatched roomId REJECTED
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(roomCode).collection("messages").doc("msg_spoof").set({
+      roomId: roomCode,
+      senderUid: ALICE_UID,
+      senderName: "Alice",
+      senderAvatarId: 0,
+      text: "Impersonating host",
+      createdAt: nowPast(250),
+    })
+  );
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(roomCode).collection("messages").doc("msg_badroom").set({
+      roomId: "OTHER1",
+      senderUid: BOB_UID,
+      senderName: "Bob",
+      senderAvatarId: 1,
+      text: "Wrong roomId",
+      createdAt: nowPast(250),
+    })
+  );
+
+  // 5. Messages are immutable (updates always REJECTED even by sender/host)
+  await assertFails(aliceMsgRef.update({ text: "Edited after sending" }));
+  await assertFails(bobMsgRef.update({ text: "Edited by Bob" }));
+
+  // 6. Delete: non-host member CANNOT delete host's message; sender can delete own; host can moderate
+  await assertFails(bobDb.collection("onlineRooms").doc(roomCode).collection("messages").doc("msg_1").delete());
+  await assertSucceeds(bobMsgRef.delete());
+  await assertSucceeds(aliceMsgRef.delete());
+});
+
+// ============================================================================
+// 32. SEC-01 Hardening: Extended-game leaderboard maps strictly validated
+// ============================================================================
+test("32. Leaderboard extended game maps block poisoning on create and receipt update", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+
+  // 1. Zero-stat create attempting to poison gamePoints/gameMatches is REJECTED
+  await assertFails(
+    aliceDb.collection("leaderboard").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Alice",
+      avatarId: 1,
+      totalOnlineWins: 0,
+      totalOnlineMatches: 0,
+      ratingPoints: 0,
+      riskWins: 0,
+      riskMatches: 0,
+      riskPoints: 0,
+      chinatownWins: 0,
+      chinatownMatches: 0,
+      chinatownPoints: 0,
+      gameWins: { monopoly_classic: 1 },
+      gameMatches: { monopoly_classic: 1 },
+      gamePoints: { monopoly_classic: 999999 },
+      updatedAt: nowPast(500),
+    })
+  );
+
+  // 2. Zero-stat create with unknown map key is REJECTED
+  await assertFails(
+    aliceDb.collection("leaderboard").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Alice",
+      avatarId: 1,
+      totalOnlineWins: 0,
+      totalOnlineMatches: 0,
+      ratingPoints: 0,
+      riskWins: 0,
+      riskMatches: 0,
+      riskPoints: 0,
+      chinatownWins: 0,
+      chinatownMatches: 0,
+      chinatownPoints: 0,
+      gamePoints: { fake_game_id: 0 },
+      updatedAt: nowPast(500),
+    })
+  );
+
+  // 3. Clean zero-stat create SUCCEEDS
+  await assertSucceeds(
+    aliceDb.collection("leaderboard").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      displayName: "Alice",
+      avatarId: 1,
+      totalOnlineWins: 0,
+      totalOnlineMatches: 0,
+      ratingPoints: 0,
+      riskWins: 0,
+      riskMatches: 0,
+      riskPoints: 0,
+      chinatownWins: 0,
+      chinatownMatches: 0,
+      chinatownPoints: 0,
+      gameWins: {},
+      gameMatches: {},
+      gamePoints: {},
+      updatedAt: nowPast(450),
+    })
+  );
+
+  // Seed a finished Monopoly room with Alice & Bob
+  const roomCode = "SEC1MN";
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await adminDb.collection("onlineRooms").doc(roomCode).set({
+      roomCode,
+      gameId: "monopoly_classic",
+      hostUid: ALICE_UID,
+      hostName: "Alice",
+      status: "FINISHED",
+      phase: "GAME_OVER",
+      year: 1,
+      revision: 12,
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      winnerUids: [ALICE_UID],
+      finishedPlayerCount: 2,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(300),
+    });
+  });
+
+  // 4. Receipt update for monopoly_classic that ALSO mutates catan_classic is REJECTED
+  const badBatch = aliceDb.batch();
+  badBatch.set(
+    aliceDb.collection("users").doc(ALICE_UID).collection("onlineMatchReceipts").doc(roomCode),
+    {
+      userId: ALICE_UID,
+      roomId: roomCode,
+      gameId: "monopoly_classic",
+      won: true,
+      pointsAwarded: 100,
+      createdAt: nowPast(200),
+    }
+  );
+  badBatch.update(aliceDb.collection("leaderboard").doc(ALICE_UID), {
+    uid: ALICE_UID,
+    displayName: "Alice",
+    avatarId: 1,
+    totalOnlineWins: 1,
+    totalOnlineMatches: 1,
+    ratingPoints: 100,
+    riskWins: 0,
+    riskMatches: 0,
+    riskPoints: 0,
+    chinatownWins: 0,
+    chinatownMatches: 0,
+    chinatownPoints: 0,
+    gameWins: { monopoly_classic: 1 },
+    gameMatches: { monopoly_classic: 1 },
+    gamePoints: { monopoly_classic: 100, catan_classic: 5000 },
+    lastMatchRoomId: roomCode,
+    updatedAt: nowPast(200),
+  });
+  await assertFails(badBatch.commit());
+
+  // 5. Legitimate monopoly_classic receipt update SUCCEEDS
+  const goodBatch = aliceDb.batch();
+  goodBatch.set(
+    aliceDb.collection("users").doc(ALICE_UID).collection("onlineMatchReceipts").doc(roomCode),
+    {
+      userId: ALICE_UID,
+      roomId: roomCode,
+      gameId: "monopoly_classic",
+      won: true,
+      pointsAwarded: 100,
+      createdAt: nowPast(150),
+    }
+  );
+  goodBatch.update(aliceDb.collection("leaderboard").doc(ALICE_UID), {
+    uid: ALICE_UID,
+    displayName: "Alice",
+    avatarId: 1,
+    totalOnlineWins: 1,
+    totalOnlineMatches: 1,
+    ratingPoints: 100,
+    riskWins: 0,
+    riskMatches: 0,
+    riskPoints: 0,
+    chinatownWins: 0,
+    chinatownMatches: 0,
+    chinatownPoints: 0,
+    gameWins: { monopoly_classic: 1 },
+    gameMatches: { monopoly_classic: 1 },
+    gamePoints: { monopoly_classic: 100 },
+    lastMatchRoomId: roomCode,
+    updatedAt: nowPast(150),
+  });
+  await assertSucceeds(goodBatch.commit());
+});
+
+
+
+
 
 

@@ -1,5 +1,7 @@
 package com.example.games.deadofwinter.ui.components
 
+import com.example.core.theme.DeadOfWinterArtPalette
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -119,7 +121,7 @@ fun DowDebugPanel(
         modifier = Modifier
             .fillMaxSize()
             .testTag("dow_debug_panel"),
-        color = Color(0xF20B121A),
+        color = DeadOfWinterArtPalette.C_F20B121A,
     ) {
         Column(
             modifier = Modifier
@@ -149,7 +151,7 @@ fun DowDebugPanel(
                         color = DeadOfWinterPalette.GlacierIce,
                         fontSize = 8.5.sp,
                         modifier = Modifier
-                            .background(Color(0xFF1D2C38), RoundedCornerShape(4.dp))
+                            .background(DeadOfWinterArtPalette.C_FF1D2C38, RoundedCornerShape(4.dp))
                             .padding(horizontal = 5.dp, vertical = 1.dp),
                     )
                     Spacer(Modifier.weight(1f))
@@ -192,7 +194,7 @@ private fun DebugTabChip(label: String, selected: String, onSelect: (String) -> 
     val active = label == selected
     Surface(
         shape = RoundedCornerShape(6.dp),
-        color = if (active) BurnishedGold.copy(alpha = 0.88f) else Color(0xFF1A2834),
+        color = if (active) BurnishedGold.copy(alpha = 0.88f) else DeadOfWinterArtPalette.C_FF1A2834,
         border = BorderStroke(1.dp, if (active) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.35f)),
         modifier = Modifier
             .clickable { onSelect(label) }
@@ -200,7 +202,7 @@ private fun DebugTabChip(label: String, selected: String, onSelect: (String) -> 
     ) {
         Text(
             text = label,
-            color = if (active) Color(0xFF1A1206) else DeadOfWinterPalette.SnowdriftPaper,
+            color = if (active) DeadOfWinterArtPalette.C_FF1A1206 else DeadOfWinterPalette.SnowdriftPaper,
             fontSize = 9.5.sp,
             fontWeight = FontWeight.Black,
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
@@ -267,7 +269,7 @@ private fun DebugLogsTab(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF101B25), RoundedCornerShape(5.dp))
+                        .background(DeadOfWinterArtPalette.C_FF101B25, RoundedCornerShape(5.dp))
                         .padding(horizontal = 6.dp, vertical = 3.dp),
                 ) {
                     Text(
@@ -299,13 +301,13 @@ private fun DebugLogsTab(
 private fun DebugActionButton(label: String, active: Boolean = false, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(5.dp),
-        color = if (active) BurnishedGold.copy(alpha = 0.8f) else Color(0xFF1D3040),
+        color = if (active) BurnishedGold.copy(alpha = 0.8f) else DeadOfWinterArtPalette.C_FF1D3040,
         border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.45f)),
         modifier = Modifier.clickable(onClick = onClick),
     ) {
         Text(
             text = label,
-            color = if (active) Color(0xFF171006) else DeadOfWinterPalette.SnowdriftPaper,
+            color = if (active) DeadOfWinterArtPalette.C_FF171006 else DeadOfWinterPalette.SnowdriftPaper,
             fontSize = 8.5.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -412,7 +414,7 @@ private fun DebugSection(title: String, content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFF101B25), RoundedCornerShape(7.dp))
+            .background(DeadOfWinterArtPalette.C_FF101B25, RoundedCornerShape(7.dp))
             .padding(horizontal = 8.dp, vertical = 5.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -487,7 +489,7 @@ private fun DebugScenariosTab(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF101B25), RoundedCornerShape(6.dp))
+                        .background(DeadOfWinterArtPalette.C_FF101B25, RoundedCornerShape(6.dp))
                         .clickable {
                             viewModel.loadDebugScenario(info.id)
                             onClose()
@@ -525,7 +527,7 @@ private fun DebugScenariosTab(
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 3.dp),
                             modifier = Modifier.height(26.dp).testTag("dow_debug_scenario_run_${info.id}"),
                         ) {
-                            Text("Load + Run", color = Color(0xFF1A1206), fontSize = 8.5.sp, fontWeight = FontWeight.Black)
+                            Text("Load + Run", color = DeadOfWinterArtPalette.C_FF1A1206, fontSize = 8.5.sp, fontWeight = FontWeight.Black)
                         }
                     }
                 }

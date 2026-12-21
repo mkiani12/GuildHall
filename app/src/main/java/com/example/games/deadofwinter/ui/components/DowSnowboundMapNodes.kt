@@ -1,5 +1,7 @@
 package com.example.games.deadofwinter.ui.components
 
+import com.example.core.theme.DeadOfWinterArtPalette
+
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -30,6 +32,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -66,6 +69,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -597,13 +601,13 @@ private fun DowColonyGateChip(
                 if (gate.isOverrunRisk) {
                     drawRect(
                         brush = Brush.verticalGradient(
-                            listOf(Color(0xFF5D1B22), Color(0xFF2D1116)),
+                            listOf(DeadOfWinterArtPalette.C_FF5D1B22, DeadOfWinterArtPalette.C_FF2D1116),
                         ),
                     )
                 } else {
                     drawRect(
                         brush = Brush.verticalGradient(
-                            listOf(Color(0xFF6C4A2A), Color(0xFF4A3220), Color(0xFF2F2116)),
+                            listOf(DeadOfWinterArtPalette.C_FF6C4A2A, DeadOfWinterArtPalette.C_FF4A3220, DeadOfWinterArtPalette.C_FF2F2116),
                         ),
                     )
                     // Vertical plank seams.
@@ -620,7 +624,7 @@ private fun DowColonyGateChip(
                     // Iron strap across the door face.
                     val strapY = h * 0.56f
                     drawLine(
-                        color = Color(0xFF23262C).copy(alpha = 0.62f),
+                        color = DeadOfWinterArtPalette.C_FF23262C.copy(alpha = 0.62f),
                         start = androidx.compose.ui.geometry.Offset(w * 0.08f, strapY),
                         end = androidx.compose.ui.geometry.Offset(w * 0.92f, strapY),
                         strokeWidth = maxOf(1.2f, h * 0.075f),
@@ -1677,9 +1681,7 @@ fun DowMapQuickActionBar(
 
             IconButton(
                 onClick = onDismiss,
-                modifier = Modifier
-                    .size(40.dp)
-                    .testTag("dow_map_quick_close_btn"),
+                modifier = Modifier.testTag("dow_map_quick_close_btn"),
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
@@ -1726,7 +1728,7 @@ fun DowMapLegendCard(
                     fontWeight = FontWeight.Black,
                     color = BurnishedGoldBright,
                 )
-                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                IconButton(onClick = onDismiss) {
                     Icon(Icons.Default.Close, contentDescription = strings.close, tint = p.GlacierIce, modifier = Modifier.size(14.dp))
                 }
             }

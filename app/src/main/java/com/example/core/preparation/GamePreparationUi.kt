@@ -1089,9 +1089,7 @@ fun GamePreparationMapDock(
                                 isCollapsed = true
                             },
                             enabled = !isBusy,
-                            modifier = Modifier
-                                .size(32.dp)
-                                .testTag("prep_map_dock_collapse_btn"),
+                            modifier = Modifier.testTag("prep_map_dock_collapse_btn"),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.ChevronRight,
@@ -1111,9 +1109,7 @@ fun GamePreparationMapDock(
                                     onCancel()
                                 },
                                 enabled = !isBusy,
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .testTag("prep_close_btn"),
+                                modifier = Modifier.testTag("prep_close_btn"),
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
@@ -1735,7 +1731,7 @@ private fun PrepDiceRollSeatCard(
  * Amber/Gold/Ochre swatches use dark mahogany ink; deeper swatches use ivory.
  */
 private fun prepSwatchInk(swatch: Color): Color =
-    if (swatch.luminance() > 0.28f) Color(0xFF1D1412) else IvoryCardSurface
+    if (swatch.luminance() > 0.28f) MahoganyInk else IvoryCardSurface
 
 /**
  * Color Draft centerpiece: shows who is picking, how that pick maps to final turn order,

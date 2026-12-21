@@ -103,6 +103,10 @@ object HeartsEngine {
     ): HeartsResult {
         val idx = state.players.indexOfFirst { it.id == playerId }
         if (idx < 0) return HeartsResult(state, accepted = false)
+        val current = state.players[idx]
+        if (current.isBot || current.disconnectedBotTakeover == disconnected) {
+            return HeartsResult(state, accepted = false)
+        }
         val updated = state.players.mapIndexed { i, p ->
             if (i == idx) p.copy(disconnectedBotTakeover = disconnected) else p
         }

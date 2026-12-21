@@ -1645,9 +1645,7 @@ private fun LazyListScope.dowDockHandItems(
                     if (isMyTurn && crisis != null) {
                         IconButton(
                             onClick = { onToggleCard(itemId) },
-                            modifier = Modifier
-                                .size(34.dp)
-                                .testTag("dow_dock_select_crisis_$itemId"),
+                            modifier = Modifier.testTag("dow_dock_select_crisis_$itemId"),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,

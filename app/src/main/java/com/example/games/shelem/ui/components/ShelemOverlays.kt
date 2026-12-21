@@ -71,6 +71,7 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import com.example.core.audio.rememberBoardHaptics
+import com.example.core.i18n.LocalAppStrings
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
@@ -89,6 +90,9 @@ import com.example.games.shelem.model.ShelemRank
 import com.example.games.shelem.model.ShelemRoundSummary
 import com.example.games.shelem.model.ShelemSuit
 import com.example.games.shelem.model.ShelemTrick
+import com.example.core.cards.ShelemCardBack
+import com.example.core.cards.ShelemPlayingCard
+import com.example.core.cards.computeNonOverlappingTrickLayout
 import com.example.games.shelem.ui.ShelemStringBundle
 import com.example.games.shelem.ui.theme.ShelemCosmetics
 import com.example.games.shelem.ui.theme.ShelemDeckSkin
@@ -184,7 +188,7 @@ private fun ShelemModalDialogFrame(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Close",
+                                contentDescription = if (LocalAppStrings.current.isPersian) "بستن" else "Close",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }

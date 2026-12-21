@@ -1239,7 +1239,7 @@ private fun MarsNonHexPromptDialog(
                             modifier = Modifier.height(220.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            items(prompt.candidateCardIds) { cid ->
+                            items(items = prompt.candidateCardIds, key = { "sell_$it" }) { cid ->
                                 val spec = MarsCardCatalog.get(cid)
                                 val checked = cid in sellSelection
                                 Surface(

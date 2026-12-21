@@ -1,5 +1,7 @@
 package com.example.games.deadofwinter.ui.components
 
+import com.example.core.theme.DeadOfWinterArtPalette
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -244,7 +246,7 @@ private fun DrawScope.drawBackdropCue(t: DowSurvivorArtTraits, w: Float, h: Floa
             drawPine(w * 0.13f, h * 0.72f, w * 0.24f, h * 0.34f, accent.copy(alpha = 0.42f))
             drawPine(w * 0.86f, h * 0.70f, w * 0.28f, h * 0.40f, accent.copy(alpha = 0.50f))
             drawPine(w * 0.70f, h * 0.74f, w * 0.20f, h * 0.26f, accent.copy(alpha = 0.72f))
-            drawPine(w * 0.26f, h * 0.76f, w * 0.22f, h * 0.24f, Color(0xFF1F3A32).copy(alpha = 0.65f))
+            drawPine(w * 0.26f, h * 0.76f, w * 0.22f, h * 0.24f, DeadOfWinterArtPalette.C_FF1F3A32.copy(alpha = 0.65f))
         }
         DowBackdropCue.CITY_SKYLINE -> {
             val baseY = h * 0.76f
@@ -258,7 +260,7 @@ private fun DrawScope.drawBackdropCue(t: DowSurvivorArtTraits, w: Float, h: Floa
             )
             buildings.forEach { (bx, bw, bh) ->
                 drawRect(
-                    color = Color(0xFF232B3A).copy(alpha = 0.62f),
+                    color = DeadOfWinterArtPalette.C_FF232B3A.copy(alpha = 0.62f),
                     topLeft = Offset(w * bx, baseY - h * bh),
                     size = Size(w * bw, h * bh),
                 )
@@ -307,21 +309,21 @@ private fun DrawScope.drawBackdropCue(t: DowSurvivorArtTraits, w: Float, h: Floa
             drawCircle(accent.copy(alpha = 0.20f), w * 0.24f, Offset(lx, h * 0.24f))
             drawCircle(accent.copy(alpha = 0.55f), w * 0.075f, Offset(lx, h * 0.24f))
             drawLine(
-                color = Color(0xFF1A222D).copy(alpha = 0.85f),
+                color = DeadOfWinterArtPalette.C_FF1A222D.copy(alpha = 0.85f),
                 start = Offset(lx, h * 0.26f),
                 end = Offset(lx, h * 0.78f),
                 strokeWidth = w * 0.028f,
                 cap = StrokeCap.Round,
             )
             drawRoundRect(
-                color = Color(0xFF1A222D).copy(alpha = 0.85f),
+                color = DeadOfWinterArtPalette.C_FF1A222D.copy(alpha = 0.85f),
                 topLeft = Offset(lx - w * 0.055f, h * 0.215f),
                 size = Size(w * 0.11f, h * 0.06f),
                 cornerRadius = CornerRadius(w * 0.03f, w * 0.03f),
             )
         }
         DowBackdropCue.ROOFTOPS -> {
-            val accentRoof = Color(0xFF25303E).copy(alpha = 0.58f)
+            val accentRoof = DeadOfWinterArtPalette.C_FF25303E.copy(alpha = 0.58f)
             val snowCap = DeadOfWinterPalette.SnowdriftPaper.copy(alpha = 0.55f)
             fun roof(left: Float, right: Float, peakX: Float, baseY: Float, rise: Float) {
                 val path = Path().apply {
@@ -429,7 +431,7 @@ private fun DrawScope.drawCoat(t: DowSurvivorArtTraits, w: Float, h: Float) {
     }
 
     if (t.coatStyle == DowCoatStyle.VEST) {
-        val shirt = t.coat.mix(Color(0xFFE8E2D6), 0.72f)
+        val shirt = t.coat.mix(DeadOfWinterArtPalette.C_FFE8E2D6, 0.72f)
         drawPath(body, shirt)
         drawPath(
             body,
@@ -570,7 +572,7 @@ private fun DrawScope.drawCoat(t: DowSurvivorArtTraits, w: Float, h: Float) {
             )
             listOf(0.77f, 0.85f, 0.93f).forEach { fy ->
                 drawCircle(
-                    color = Color(0xFFE3B24C).copy(alpha = 0.92f),
+                    color = DeadOfWinterArtPalette.C_FFE3B24C.copy(alpha = 0.92f),
                     radius = w * 0.018f,
                     center = Offset(cx, h * fy),
                 )
@@ -687,7 +689,7 @@ private fun DrawScope.drawCoat(t: DowSurvivorArtTraits, w: Float, h: Float) {
         }
         DowCoatPattern.FUR_TRIM -> {
             drawOval(
-                color = Color(0xFFE6DCC8).copy(alpha = 0.85f),
+                color = DeadOfWinterArtPalette.C_FFE6DCC8.copy(alpha = 0.85f),
                 topLeft = Offset(cx - w * 0.20f, h * 0.642f),
                 size = Size(w * 0.40f, h * 0.10f),
             )
@@ -1598,7 +1600,7 @@ private fun DrawScope.drawFeatures(
             drawOval(lipColor, Offset(cx - rx * 0.17f, my - ry * 0.06f), Size(rx * 0.34f, ry * 0.18f))
             if (!hasBeard) {
                 drawLine(
-                    Color(0xFFF2EDE2).copy(alpha = 0.8f),
+                    DeadOfWinterArtPalette.C_FFF2EDE2.copy(alpha = 0.8f),
                     Offset(cx - rx * 0.10f, my - ry * 0.03f),
                     Offset(cx + rx * 0.10f, my - ry * 0.03f),
                     ry * 0.045f,
@@ -1629,8 +1631,8 @@ private fun DrawScope.drawEyewear(
     val eyeY = cy + ry * 0.02f
     val eyeLX = cx - rx * 0.36f
     val eyeRX = cx + rx * 0.36f
-    val frame = Color(0xFF242830)
-    val gold = Color(0xFFE3B24C)
+    val frame = DeadOfWinterArtPalette.C_FF242830
+    val gold = DeadOfWinterArtPalette.C_FFE3B24C
 
     when (t.eyewear) {
         DowEyewear.NONE -> Unit
@@ -1648,7 +1650,7 @@ private fun DrawScope.drawEyewear(
             drawLine(Color.White.copy(alpha = 0.55f), Offset(eyeRX - r * 0.4f, eyeY - r * 0.45f), Offset(eyeRX + r * 0.1f, eyeY - r * 0.65f), rx * 0.032f, StrokeCap.Round)
         }
         DowEyewear.SUNGLASSES -> {
-            val lensColor = Color(0xFF1B2029)
+            val lensColor = DeadOfWinterArtPalette.C_FF1B2029
             listOf(eyeLX, eyeRX).forEach { ex ->
                 drawRoundRect(
                     color = lensColor,
@@ -1668,10 +1670,10 @@ private fun DrawScope.drawEyewear(
             drawLine(frame, Offset(eyeRX + rx * 0.22f, eyeY - ry * 0.03f), Offset(cx + rx * 1.02f, eyeY - ry * 0.07f), rx * 0.05f)
         }
         DowEyewear.GOGGLES -> {
-            drawLine(Color(0xFF4A3B32), Offset(cx - rx * 1.04f, eyeY - ry * 0.02f), Offset(cx + rx * 1.04f, eyeY - ry * 0.02f), ry * 0.13f, StrokeCap.Round)
+            drawLine(DeadOfWinterArtPalette.C_FF4A3B32, Offset(cx - rx * 1.04f, eyeY - ry * 0.02f), Offset(cx + rx * 1.04f, eyeY - ry * 0.02f), ry * 0.13f, StrokeCap.Round)
             val r = rx * 0.30f
             listOf(eyeLX, eyeRX).forEach { ex ->
-                drawCircle(Color(0xFF8CC8E8).copy(alpha = 0.62f), r, Offset(ex, eyeY))
+                drawCircle(DeadOfWinterArtPalette.C_FF8CC8E8.copy(alpha = 0.62f), r, Offset(ex, eyeY))
                 drawCircle(gold, r, Offset(ex, eyeY), style = Stroke(rx * 0.075f))
                 drawLine(Color.White.copy(alpha = 0.6f), Offset(ex - r * 0.35f, eyeY - r * 0.4f), Offset(ex + r * 0.05f, eyeY - r * 0.55f), rx * 0.045f, StrokeCap.Round)
             }
@@ -1697,7 +1699,7 @@ private fun DrawScope.drawEyewear(
         DowEyewear.EYE_PATCH -> {
             drawLine(frame, Offset(cx - rx * 1.02f, eyeY - ry * 0.10f), Offset(cx + rx * 1.02f, eyeY - ry * 0.12f), ry * 0.085f, StrokeCap.Round)
             drawOval(
-                color = Color(0xFF1F1A17),
+                color = DeadOfWinterArtPalette.C_FF1F1A17,
                 topLeft = Offset(eyeLX - rx * 0.28f, eyeY - ry * 0.20f),
                 size = Size(rx * 0.56f, ry * 0.40f),
             )
@@ -1828,7 +1830,7 @@ private fun DrawScope.drawHeadwearPost(
                     moveTo(cx - rx * 0.94f, cy - ry * 0.02f)
                     quadraticBezierTo(cx, cy + ry * 1.05f, cx + rx * 0.94f, cy - ry * 0.02f)
                 },
-                Color(0xFF3B2E25).copy(alpha = 0.8f),
+                DeadOfWinterArtPalette.C_FF3B2E25.copy(alpha = 0.8f),
                 style = Stroke(rx * 0.055f, cap = StrokeCap.Round),
             )
             drawCircle(trim, rx * 0.14f, Offset(cx, cy - ry * 0.98f))
@@ -1847,13 +1849,13 @@ private fun DrawScope.drawHeadwearPost(
                 cornerRadius = CornerRadius(rx * 0.08f, rx * 0.08f),
             )
             drawRoundRect(
-                color = Color(0xFF141A24),
+                color = DeadOfWinterArtPalette.C_FF141A24,
                 topLeft = Offset(cx - rx * 0.62f, cy - ry * 0.48f),
                 size = Size(rx * 1.64f, ry * 0.17f),
                 cornerRadius = CornerRadius(rx * 0.08f, rx * 0.08f),
             )
             // Gold cap badge.
-            drawStar(Color(0xFFE3B24C), Offset(cx, cy - ry * 1.20f), rx * 0.18f, rx * 0.08f)
+            drawStar(DeadOfWinterArtPalette.C_FFE3B24C, Offset(cx, cy - ry * 1.20f), rx * 0.18f, rx * 0.08f)
             drawLine(Color.White.copy(alpha = 0.25f), Offset(cx - rx * 0.72f, cy - ry * 1.38f), Offset(cx + rx * 0.52f, cy - ry * 1.38f), rx * 0.07f, StrokeCap.Round)
         }
         DowHeadwear.USHANKA -> {
@@ -1877,7 +1879,7 @@ private fun DrawScope.drawHeadwearPost(
                 size = Size(rx * 2.36f, ry * 0.34f),
                 cornerRadius = CornerRadius(rx * 0.16f, rx * 0.16f),
             )
-            drawCircle(Color(0xFFE3B24C), rx * 0.14f, Offset(cx, cy - ry * 1.05f))
+            drawCircle(DeadOfWinterArtPalette.C_FFE3B24C, rx * 0.14f, Offset(cx, cy - ry * 1.05f))
         }
         DowHeadwear.WIDE_BRIM -> {
             drawOval(
@@ -2090,7 +2092,7 @@ private fun DrawScope.drawPropBadge(t: DowSurvivorArtTraits, w: Float, h: Float)
     val px = w * 0.74f
     val py = h * 0.70f
     val center = Offset(px, py)
-    drawCircle(Color(0xFF0C1118).copy(alpha = 0.36f), br * 1.24f, Offset(px + br * 0.08f, py + br * 0.10f))
+    drawCircle(DeadOfWinterArtPalette.C_FF0C1118.copy(alpha = 0.36f), br * 1.24f, Offset(px + br * 0.08f, py + br * 0.10f))
     drawCircle(t.backdropAccent.copy(alpha = 0.92f), br * 1.14f, center)
     drawCircle(DeadOfWinterPalette.SnowdriftPaper, br, center)
     drawCircle(t.backdropAccent.copy(alpha = 0.45f), br, center, style = Stroke(w * 0.010f))
@@ -2098,9 +2100,9 @@ private fun DrawScope.drawPropBadge(t: DowSurvivorArtTraits, w: Float, h: Float)
 }
 
 private fun DrawScope.drawPropGlyph(prop: DowRoleProp, c: Offset, r: Float) {
-    val ink = Color(0xFF2B303A)
-    val accent = Color(0xFFB5483F)
-    val ivory = Color(0xFFF2EDE2)
+    val ink = DeadOfWinterArtPalette.C_FF2B303A
+    val accent = DeadOfWinterArtPalette.C_FFB5483F
+    val ivory = DeadOfWinterArtPalette.C_FFF2EDE2
     val sw = r * 0.21f
 
     fun p(x: Float, y: Float) = Offset(c.x + x * r, c.y + y * r)
@@ -2139,19 +2141,19 @@ private fun DrawScope.drawPropGlyph(prop: DowRoleProp, c: Offset, r: Float) {
             line(-0.08f, 0.10f, 0.14f, 0.10f, ink, sw * 0.8f)
         }
         DowRoleProp.WHEAT -> {
-            line(0f, 0.78f, 0f, -0.68f, Color(0xFFB07A2A), sw * 0.75f)
+            line(0f, 0.78f, 0f, -0.68f, DeadOfWinterArtPalette.C_FFB07A2A, sw * 0.75f)
             listOf(-0.42f to -0.66f, -0.20f to -0.58f, -0.28f to -0.34f, -0.10f to -0.28f, -0.34f to 0.02f).forEach { (fx, fy) ->
-                oval(Color(0xFFC99A55), fx, fy, 0.17f, 0.26f)
+                oval(DeadOfWinterArtPalette.C_FFC99A55, fx, fy, 0.17f, 0.26f)
             }
             listOf(0.42f to -0.50f, 0.20f to -0.42f, 0.28f to -0.18f, 0.10f to -0.12f, 0.34f to -0.72f).forEach { (fx, fy) ->
-                oval(Color(0xFFC99A55), fx, fy, 0.17f, 0.26f)
+                oval(DeadOfWinterArtPalette.C_FFC99A55, fx, fy, 0.17f, 0.26f)
             }
         }
         DowRoleProp.FLASHLIGHT -> {
             line(-0.72f, 0f, 0.10f, 0f, ink, sw * 1.7f)
-            line(0.16f, -0.20f, 0.80f, -0.52f, Color(0xFFE3B24C), sw * 0.85f)
-            line(0.16f, 0f, 0.90f, 0f, Color(0xFFE3B24C), sw * 0.85f)
-            line(0.16f, 0.20f, 0.80f, 0.52f, Color(0xFFE3B24C), sw * 0.85f)
+            line(0.16f, -0.20f, 0.80f, -0.52f, DeadOfWinterArtPalette.C_FFE3B24C, sw * 0.85f)
+            line(0.16f, 0f, 0.90f, 0f, DeadOfWinterArtPalette.C_FFE3B24C, sw * 0.85f)
+            line(0.16f, 0.20f, 0.80f, 0.52f, DeadOfWinterArtPalette.C_FFE3B24C, sw * 0.85f)
         }
         DowRoleProp.GAVEL -> {
             line(-0.52f, 0.66f, 0.24f, -0.24f, ink, sw * 1.05f)
@@ -2172,7 +2174,7 @@ private fun DrawScope.drawPropGlyph(prop: DowRoleProp, c: Offset, r: Float) {
         }
         DowRoleProp.STAR -> {
             drawStar(ink, c, r * 0.92f, r * 0.42f)
-            drawStar(Color(0xFFE3B24C), c, r * 0.58f, r * 0.26f)
+            drawStar(DeadOfWinterArtPalette.C_FFE3B24C, c, r * 0.58f, r * 0.26f)
         }
         DowRoleProp.BRIEFCASE -> {
             drawRoundRect(ink, p(-0.76f, -0.36f), Size(1.52f * r, 1.04f * r), CornerRadius(0.14f * r, 0.14f * r))
@@ -2180,7 +2182,7 @@ private fun DrawScope.drawPropGlyph(prop: DowRoleProp, c: Offset, r: Float) {
             line(-0.30f, -0.62f, 0.30f, -0.62f, ink, sw * 0.85f)
             line(0.30f, -0.62f, 0.30f, -0.36f, ink, sw * 0.85f)
             line(-0.76f, 0.06f, 0.76f, 0.06f, Color.White.copy(alpha = 0.35f), sw * 0.55f)
-            dot(0f, 0.10f, 0.13f, Color(0xFFE3B24C))
+            dot(0f, 0.10f, 0.13f, DeadOfWinterArtPalette.C_FFE3B24C)
         }
         DowRoleProp.HEART -> {
             dot(-0.23f, -0.16f, 0.30f, accent)
@@ -2199,7 +2201,7 @@ private fun DrawScope.drawPropGlyph(prop: DowRoleProp, c: Offset, r: Float) {
             line(0.22f, 0.32f, -0.36f, 0.76f, ink, sw * 0.85f)
             line(0.22f, 0.32f, 0.16f, 0.82f, ink, sw * 0.85f)
             line(0.22f, 0.32f, 0.66f, 0.72f, ink, sw * 0.85f)
-            line(0.22f, 0.32f, -0.06f, 0.84f, Color(0xFFD1A23B), sw * 0.7f)
+            line(0.22f, 0.32f, -0.06f, 0.84f, DeadOfWinterArtPalette.C_FFD1A23B, sw * 0.7f)
         }
         DowRoleProp.MEGAPHONE -> {
             quad(ink, -0.66f to -0.24f, 0.52f to -0.70f, 0.52f to 0.70f, -0.66f to 0.24f)
@@ -2216,7 +2218,7 @@ private fun DrawScope.drawPropGlyph(prop: DowRoleProp, c: Offset, r: Float) {
         }
         DowRoleProp.BADGE -> {
             quad(ink, -0.58f to -0.66f, 0.58f to -0.66f, 0.58f to 0.12f, 0f to 0.80f, -0.58f to 0.12f)
-            drawStar(Color(0xFFE3B24C), p(0f, -0.06f), r * 0.34f, r * 0.16f)
+            drawStar(DeadOfWinterArtPalette.C_FFE3B24C, p(0f, -0.06f), r * 0.34f, r * 0.16f)
         }
         DowRoleProp.KNIFE -> {
             quad(ink, -0.72f to 0.46f, 0.56f to -0.72f, 0.40f to -0.22f, -0.46f to 0.76f)
@@ -2224,14 +2226,14 @@ private fun DrawScope.drawPropGlyph(prop: DowRoleProp, c: Offset, r: Float) {
             line(-0.30f, 0.52f, 0.16f, -0.22f, ivory, sw * 0.55f)
         }
         DowRoleProp.FLOWER -> {
-            val petal = Color(0xFFC95B7A)
-            line(0f, 0.15f, 0.05f, 0.82f, Color(0xFF4E7E48), sw * 0.7f)
-            oval(Color(0xFF4E7E48), 0.28f, 0.52f, 0.22f, 0.10f)
+            val petal = DeadOfWinterArtPalette.C_FFC95B7A
+            line(0f, 0.15f, 0.05f, 0.82f, DeadOfWinterArtPalette.C_FF4E7E48, sw * 0.7f)
+            oval(DeadOfWinterArtPalette.C_FF4E7E48, 0.28f, 0.52f, 0.22f, 0.10f)
             listOf(
                 -0.30f to -0.12f, 0.30f to -0.12f, -0.20f to -0.40f,
                 0.20f to -0.40f, 0.0f to -0.50f, 0.0f to 0.10f,
             ).forEach { (fx, fy) -> dot(fx, fy, 0.22f, petal) }
-            dot(0f, -0.18f, 0.17f, Color(0xFFE3B24C))
+            dot(0f, -0.18f, 0.17f, DeadOfWinterArtPalette.C_FFE3B24C)
         }
         DowRoleProp.CALCULATOR -> {
             drawRoundRect(ink, p(-0.52f, -0.72f), Size(1.04f * r, 1.44f * r), CornerRadius(0.12f * r, 0.12f * r))
@@ -2244,8 +2246,8 @@ private fun DrawScope.drawPropGlyph(prop: DowRoleProp, c: Offset, r: Float) {
         }
         DowRoleProp.APPLE -> {
             dot(0.02f, 0.16f, 0.52f, accent)
-            line(-0.02f, -0.32f, 0.08f, -0.72f, Color(0xFF5A3420), sw * 0.65f)
-            oval(Color(0xFF4E7E48), 0.30f, -0.52f, 0.22f, 0.11f)
+            line(-0.02f, -0.32f, 0.08f, -0.72f, DeadOfWinterArtPalette.C_FF5A3420, sw * 0.65f)
+            oval(DeadOfWinterArtPalette.C_FF4E7E48, 0.30f, -0.52f, 0.22f, 0.11f)
             oval(Color.White.copy(alpha = 0.35f), -0.20f, -0.02f, 0.10f, 0.18f)
         }
         DowRoleProp.FLASK -> {
@@ -2285,11 +2287,11 @@ private fun DrawScope.drawPropGlyph(prop: DowRoleProp, c: Offset, r: Float) {
             line(-0.68f, 0.68f, 0.18f, -0.20f, ink, sw * 1.05f)
             line(0.18f, -0.20f, 0.38f, -0.40f, accent, sw * 1.55f)
             quad(ink, 0.38f to -0.40f, 0.82f to -0.78f, 0.64f to -0.14f)
-            dot(-0.48f, -0.34f, 0.16f, Color(0xFF3F7E8C))
-            dot(-0.72f, -0.06f, 0.11f, Color(0xFFD1A23B))
+            dot(-0.48f, -0.34f, 0.16f, DeadOfWinterArtPalette.C_FF3F7E8C)
+            dot(-0.72f, -0.06f, 0.11f, DeadOfWinterArtPalette.C_FFD1A23B)
         }
         DowRoleProp.BELL -> {
-            val gold = Color(0xFFD1A23B)
+            val gold = DeadOfWinterArtPalette.C_FFD1A23B
             val path = Path().apply {
                 moveTo(c.x - 0.62f * r, c.y + 0.42f * r)
                 cubicTo(c.x - 0.54f * r, c.y + 0.08f * r, c.x - 0.40f * r, c.y - 0.44f * r, c.x - 0.30f * r, c.y - 0.60f * r)
@@ -2321,7 +2323,7 @@ private fun DrawScope.drawPropGlyph(prop: DowRoleProp, c: Offset, r: Float) {
             dot(0f, 0.72f, 0.10f, accent)
         }
         DowRoleProp.PARTY -> {
-            val balloon = Color(0xFFC95B7A)
+            val balloon = DeadOfWinterArtPalette.C_FFC95B7A
             oval(balloon, 0f, -0.20f, 0.46f, 0.56f)
             quad(balloon, -0.10f to 0.34f, 0.10f to 0.34f, 0f to 0.48f)
             val string = Path().apply {
@@ -2365,7 +2367,7 @@ private fun DrawScope.drawPropGlyph(prop: DowRoleProp, c: Offset, r: Float) {
         }
         DowRoleProp.MAGNIFIER -> {
             drawCircle(ink, r * 0.42f, p(-0.18f, -0.20f), style = Stroke(sw * 1.2f))
-            drawCircle(Color(0xFF8CC8E8).copy(alpha = 0.45f), r * 0.32f, p(-0.18f, -0.20f))
+            drawCircle(DeadOfWinterArtPalette.C_FF8CC8E8.copy(alpha = 0.45f), r * 0.32f, p(-0.18f, -0.20f))
             line(0.14f, 0.16f, 0.68f, 0.68f, ink, sw * 1.55f)
             line(-0.34f, -0.34f, -0.18f, -0.46f, ivory, sw * 0.6f)
         }
@@ -2393,17 +2395,17 @@ private fun DrawScope.drawPropGlyph(prop: DowRoleProp, c: Offset, r: Float) {
                 quadraticBezierTo(c.x + 0.40f * r, c.y - 0.82f * r, c.x + 0.58f * r, c.y - 0.68f * r)
             }
             drawPath(fuse, ink, style = Stroke(sw * 0.55f, cap = StrokeCap.Round))
-            drawStar(Color(0xFFE3B24C), p(0.60f, -0.70f), r * 0.20f, r * 0.08f)
+            drawStar(DeadOfWinterArtPalette.C_FFE3B24C, p(0.60f, -0.70f), r * 0.20f, r * 0.08f)
         }
         DowRoleProp.LADLE -> {
             line(-0.72f, 0.70f, 0.22f, -0.30f, ink, sw * 1.05f)
             drawCircle(ink, r * 0.40f, p(0.42f, -0.16f))
             drawCircle(ivory.copy(alpha = 0.85f), r * 0.24f, p(0.42f, -0.16f))
-            drawCircle(Color(0xFFD1A23B), r * 0.16f, p(0.44f, -0.14f))
+            drawCircle(DeadOfWinterArtPalette.C_FFD1A23B, r * 0.16f, p(0.44f, -0.14f))
         }
         DowRoleProp.SHIELD -> {
             quad(ink, -0.60f to -0.66f, 0.60f to -0.66f, 0.60f to 0.10f, 0f to 0.80f, -0.60f to 0.10f)
-            quad(Color(0xFFE3B24C), -0.34f to -0.40f, 0.34f to -0.40f, 0.34f to 0.02f, 0f to 0.42f, -0.34f to 0.02f)
+            quad(DeadOfWinterArtPalette.C_FFE3B24C, -0.34f to -0.40f, 0.34f to -0.40f, 0.34f to 0.02f, 0f to 0.42f, -0.34f to 0.02f)
             line(0f, -0.40f, 0f, 0.42f, ink, sw * 0.55f)
         }
         DowRoleProp.WRENCH -> {
@@ -2419,7 +2421,7 @@ private fun DrawScope.drawPropGlyph(prop: DowRoleProp, c: Offset, r: Float) {
             line(-0.46f, 0.46f, 0.10f, -0.10f, Color.White.copy(alpha = 0.35f), sw * 0.45f)
         }
         DowRoleProp.GUITAR -> {
-            val body = Color(0xFFB47C2C)
+            val body = DeadOfWinterArtPalette.C_FFB47C2C
             drawCircle(body, r * 0.42f, p(-0.18f, 0.36f))
             drawCircle(body, r * 0.34f, p(0.02f, -0.04f))
             line(0.14f, -0.14f, 0.68f, -0.66f, ink, sw * 1.15f)
@@ -2432,7 +2434,7 @@ private fun DrawScope.drawPropGlyph(prop: DowRoleProp, c: Offset, r: Float) {
             quad(ink, -0.82f to 0.40f, 0.20f to -0.58f, 0.82f to -0.68f, 0.40f to -0.10f, 0.62f to 0.14f, 0.10f to -0.02f, 0.26f to 0.40f, -0.20f to 0.12f, -0.42f to 0.46f)
             line(-0.48f, 0.12f, 0.22f, -0.34f, ivory.copy(alpha = 0.55f), sw * 0.5f)
             line(-0.20f, 0.20f, 0.38f, -0.22f, ivory.copy(alpha = 0.45f), sw * 0.45f)
-            drawStar(Color(0xFFE3B24C), p(0.48f, -0.32f), r * 0.22f, r * 0.09f)
+            drawStar(DeadOfWinterArtPalette.C_FFE3B24C, p(0.48f, -0.32f), r * 0.22f, r * 0.09f)
         }
         DowRoleProp.BONE -> {
             line(-0.48f, -0.28f, 0.48f, 0.28f, ink, r * 0.40f)
@@ -2443,13 +2445,13 @@ private fun DrawScope.drawPropGlyph(prop: DowRoleProp, c: Offset, r: Float) {
             line(-0.24f, -0.16f, 0.18f, 0.10f, Color.White.copy(alpha = 0.3f), sw * 0.5f)
         }
         DowRoleProp.CRYSTAL_BALL -> {
-            val glass = Color(0xFF7CC9D9)
+            val glass = DeadOfWinterArtPalette.C_FF7CC9D9
             drawCircle(glass, r * 0.52f, p(0f, -0.08f))
             drawCircle(Color.White.copy(alpha = 0.4f), r * 0.16f, p(-0.20f, -0.30f))
             quad(ink, -0.26f to 0.38f, 0.26f to 0.38f, 0.46f to 0.72f, -0.46f to 0.72f)
             line(-0.34f, 0.40f, 0.34f, 0.40f, ink, sw * 0.85f)
-            drawStar(Color(0xFFE3B24C), p(0.40f, -0.58f), r * 0.20f, r * 0.08f)
-            drawStar(Color(0xFFE3B24C), p(-0.52f, -0.48f), r * 0.13f, r * 0.05f)
+            drawStar(DeadOfWinterArtPalette.C_FFE3B24C, p(0.40f, -0.58f), r * 0.20f, r * 0.08f)
+            drawStar(DeadOfWinterArtPalette.C_FFE3B24C, p(-0.52f, -0.48f), r * 0.13f, r * 0.05f)
         }
         DowRoleProp.MIC -> {
             drawCircle(ink, r * 0.32f, p(0f, -0.36f))
