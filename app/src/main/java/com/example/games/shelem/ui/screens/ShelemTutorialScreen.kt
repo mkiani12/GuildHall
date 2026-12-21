@@ -78,7 +78,7 @@ private data class ShelemTutorialChapter(
 /**
  * Interactive 5-chapter bilingual Shelem tutorial covering 3P/4P/5P deck rules,
  * bidding auction, widow burial & 5P partner calls, Jokers & Barcode hierarchy,
- * and trick scoring + Double-Negative strategy.
+ * and trick scoring + Shelem / Super Shelem + Double-Negative strategy.
  */
 @Composable
 fun ShelemTutorialScreen(
@@ -117,19 +117,21 @@ fun ShelemTutorialScreen(
                 ),
             ),
             ShelemTutorialChapter(
-                titleEn = "2. The Bidding Auction & Shelem Slam",
-                titleFa = "۲. حراج خواندن و شلم کبیر",
+                titleEn = "2. The Bidding Auction & Super Shelem",
+                titleFa = "۲. حراج خواندن و سوپر شلم",
                 summaryEn = "Bid in steps of 5 from 100 up to the full table total to become Declarer (Hakem).",
                 summaryFa = "از ۱۰۰ با گام‌های ۵تایی پیشنهاد دهید تا حاکم دست شوید و زمین را بردارید.",
                 bulletsEn = listOf(
                     "Use -5 and +5 in the floating dock to dial your exact bid, then confirm.",
                     "Passing locks you out for the rest of the hand's auction.",
-                    "Calling full table points (165 / 180 / 200 / 215 / 220, by table) declares a Grand Shelem — take every single trick for 2x points!",
+                    "Winning every trick on a normal bid is a Shelem: you score 2× your bid (e.g. 120 → 240).",
+                    "The Super Shelem button bids the full table total (165 / 180 / 200 / 215 / 220, by table): all tricks pays 3× the max score, losing even one trick loses the max score, and falling below half (3P < 110, 4P < 100, 5P < 110) doubles that loss.",
                 ),
                 bulletsFa = listOf(
                     "با دکمه‌های -۵ و +۵ در پنل شناور مبلغ تعهد را تنظیم و تأیید کنید.",
                     "با پاس دادن تا پایان این حراج از رقابت خارج می‌شوید.",
-                    "خواندن کل امتیاز میز (۱۶۵ / ۱۸۰ / ۲۰۰ / ۲۱۵ / ۲۲۰ بسته به میز) اعلام شلم است — بردن تمام دست‌ها امتیاز دوبرابر می‌دهد!",
+                    "بردن همه دست‌ها با تعهد عادی «شلم» است: ۲ برابر تعهد امتیاز می‌گیرید (مثلاً ۱۲۰ → ۲۴۰).",
+                    "دکمه سوپر شلم کل امتیاز میز را تعهد می‌دهد (۱۶۵ / ۱۸۰ / ۲۰۰ / ۲۱۵ / ۲۲۰ بسته به میز): بردن همه دست‌ها ۳× بیشترین امتیاز، از دست دادن حتی یک دست منفی بیشترین امتیاز، و رسیدن نکردن به نصف امتیاز (۳نفره کمتر از ۱۱۰، ۴نفره کمتر از ۱۰۰، ۵نفره کمتر از ۱۱۰) این جریمه را دو برابر می‌کند.",
                 ),
                 icon = Icons.Default.Gavel,
                 showcaseCards = listOf(
@@ -190,13 +192,13 @@ fun ShelemTutorialScreen(
                 summaryFa = "یک بار روی کارت بزنید تا بالا بیاید، سپس دوباره بزنید یا به بالا بکشید تا بازی شود.",
                 bulletsEn = listOf(
                     "You must follow the led suit if you hold it; Jokers and Barcode do not count. If void, ruff with Trump, play a special, or slough.",
-                    "Make your bid to keep every point you captured; fail and lose your bid amount.",
-                    "Double-Negative Danger: If Defenders capture over half the table points, the Declaring side suffers -2x their bid! (3P applies at bids 110+; 5P Solo is exempt.)",
+                    "Make your bid to keep every point you captured; win every trick for a Shelem (2× bid); fail and lose your bid amount.",
+                    "Double-Negative Danger: If Defenders capture over half the table points, the Declaring side suffers -2x their bid! (Normal contracts: 3P applies at bids 110+; 5P Solo is exempt. Super Shelem doubles on every table, including 5P Solo.)",
                 ),
                 bulletsFa = listOf(
                     "در صورت داشتن خال زمینه باید همان خال را بازی کنید؛ جوکر و بارکد دنبال کردن خال حساب نمی‌شوند. اگر خالی هستید می‌توانید برش بزنید، کارت ویژه بازی کنید یا رد کنید.",
-                    "اگر به تعهد خود برسید تمام امتیازات گرفته‌شده ثبت می‌شود؛ در غیر این صورت منفی تعهد می‌خورید.",
-                    "هشدار منفی دوبرابر: اگر مدافعان بیش از نصف امتیاز میز را بگیرند، حاکم منفی دوبرابر تعهد می‌خورد! (در سه‌نفره از تعهد ۱۱۰ به بالا؛ تکی ۵نفره معاف است.)",
+                    "اگر به تعهد خود برسید تمام امتیازات گرفته‌شده ثبت می‌شود؛ بردن همه دست‌ها شلم (۲× تعهد) است؛ در غیر این صورت منفی تعهد می‌خورید.",
+                    "هشدار منفی دوبرابر: اگر مدافعان بیش از نصف امتیاز میز را بگیرند، حاکم منفی دوبرابر تعهد می‌خورد! (در تعهد عادی: سه‌نفره از تعهد ۱۱۰ به بالا، تکی ۵نفره معاف. سوپر شلم در همه میزها از جمله تکی ۵نفره دوبرابر می‌شود.)",
                 ),
                 icon = Icons.Default.EmojiEvents,
                 showcaseCards = listOf(

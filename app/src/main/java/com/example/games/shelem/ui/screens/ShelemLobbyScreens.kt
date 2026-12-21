@@ -802,9 +802,9 @@ private fun ShelemMatchSettingsModal(
                 )
                 Text(
                     text = if (strings.isPersian) {
-                        "اگر مدافعان بیش از نصف کل امتیاز (${strings.digits(rules.doubleNegativeDefendingThreshold)}+) را بگیرند جریمه ۲ برابر است (در سه‌نفره از تعهد ۱۱۰ به بالا؛ تک‌نفره ۵نفره معاف)"
+                        "اگر مدافعان بیش از نصف کل امتیاز (${strings.digits(rules.doubleNegativeDefendingThreshold)}+) را بگیرند جریمه ۲ برابر است (در تعهد عادی: سه‌نفره از تعهد ۱۱۰ به بالا، تک‌نفره ۵نفره معاف؛ سوپر شلم در همه میزها دوبرابر دارد)"
                     } else {
-                        "2× deduction if defenders win > half of total points (${rules.doubleNegativeDefendingThreshold}+; 3P needs bid 110+; exempt in 5P Solo)"
+                        "2× deduction if defenders win > half of total points (${rules.doubleNegativeDefendingThreshold}+; normal contracts: 3P needs bid 110+, 5P Solo exempt; Super Shelem always doubles)"
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -883,9 +883,9 @@ private fun ShelemMatchSettingsModal(
                 )
                 Text(
                     text = if (strings.isPersian) {
-                        "تیم حاکم فقط به اندازه تعهد امتیاز می‌گیرد؛ شلم بدون اعلام ۲× تعهد (در حالت خاموش ۲× کل امتیاز) و شلم اعلام‌شده ۳× دارد"
+                        "تیم حاکم فقط به اندازه تعهد امتیاز می‌گیرد؛ شلم با تعهد عادی ۲× تعهد و سوپر شلم اعلام‌شده ۳× کل امتیاز دارد"
                     } else {
-                        "Declaring side earns only their bid on wins; unbid sweep pays 2× bid (or 2× total when OFF). Bid Shelem pays 3×"
+                        "Declaring side earns only their bid on wins; a Shelem sweep always pays 2× bid and Super Shelem pays 3× total points"
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

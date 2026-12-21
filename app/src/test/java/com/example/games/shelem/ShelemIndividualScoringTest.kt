@@ -70,7 +70,19 @@ class ShelemIndividualScoringTest {
     }
 
     @Test
-    fun aNearMissPaysTheSimplePenaltyAndOnlyAPartneredBelowHalfDoubles() {
+    fun aNormalBidSweepPaysDoubleTheBidAndOnlyAPartneredBelowHalfDoubles() {
+        assertEquals(
+            240,
+            ShelemEngine.individualDeclaringSeatDelta(
+                bid = 120,
+                slam = false,
+                contractMade = true,
+                doubleNegative = false,
+                earned = 220,
+                totalPoints = 220,
+                sweptAllPoints = true,
+            ),
+        )
         assertEquals(
             -120,
             ShelemEngine.individualDeclaringSeatDelta(
@@ -107,6 +119,15 @@ class ShelemIndividualScoringTest {
         assertFalse("3P needs defenders above half", ShelemEngine.doubleNegativeApplies(threeAt110, contractMade = false, defendingEarned = 110))
         assertFalse("3P made contract never doubles", ShelemEngine.doubleNegativeApplies(threeAt110, contractMade = true, defendingEarned = 115))
         assertFalse("5P solo has no partner to double", ShelemEngine.doubleNegativeApplies(solo, contractMade = false, defendingEarned = 110))
+        val soloSuperShelem = solo.copy(bidding = requireNotNull(solo.bidding).copy(highestBid = 215))
+        assertTrue(
+            "5P solo Super Shelem doubles below half",
+            ShelemEngine.doubleNegativeApplies(soloSuperShelem, contractMade = false, defendingEarned = 110),
+        )
+        assertFalse(
+            "5P solo Super Shelem with declaring side still above half stays single",
+            ShelemEngine.doubleNegativeApplies(soloSuperShelem, contractMade = false, defendingEarned = 105),
+        )
         assertTrue(ShelemEngine.doubleNegativeApplies(partnered, contractMade = false, defendingEarned = 110))
         assertFalse(ShelemEngine.doubleNegativeApplies(partnered, contractMade = true, defendingEarned = 200))
     }

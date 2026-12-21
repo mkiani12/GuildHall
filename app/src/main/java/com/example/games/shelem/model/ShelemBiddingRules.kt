@@ -65,7 +65,7 @@ data class ShelemBidDraft(
     val canIncrease: Boolean
         get() = isWithinBounds && index < maxIndex
 
-    /** True when the cursor sits on the largest legal amount (normally Shelem). */
+    /** True when the cursor sits on the largest legal amount (Super Shelem). */
     val isSlam: Boolean
         get() = isWithinBounds && index == maxIndex && maxIndex == amounts.lastIndex
 
@@ -93,7 +93,7 @@ data class ShelemBidDraft(
     fun reset(): ShelemBidDraft = copy(index = minIndex)
 
     /**
-     * Jumps to the table total (the SHELEM shortcut). Confirmation is still
+     * Jumps to the table total (the SUPER SHELEM shortcut). Confirmation is still
      * a separate user action; this only moves the cursor.
      */
     fun setToSlam(): ShelemBidDraft =

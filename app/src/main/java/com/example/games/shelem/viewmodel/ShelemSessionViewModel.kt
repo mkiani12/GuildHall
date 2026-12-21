@@ -2205,7 +2205,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
 
         val isContractBroken = (summary != null && !summary.contractMade) || state.isContractBrokenLive()
         if (isContractBroken && contractBrokenAlertedHands.add(handKey)) {
-            val penalty = if (bid >= state.rules.totalPoints) state.rules.totalPoints * 2 else bid
+            val penalty = if (bid >= state.rules.totalPoints) state.rules.totalPoints else bid
             _uiState.update {
                 it.copy(
                     dramaticCue = ShelemDramaticCue(

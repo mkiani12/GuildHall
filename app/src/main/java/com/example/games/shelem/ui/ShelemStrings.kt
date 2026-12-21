@@ -210,7 +210,7 @@ class ShelemStringBundle(val isPersian: Boolean) {
     val decreaseBid: String get() = t("Decrease bid", "کاهش تعهد")
     val increaseBid: String get() = t("Increase bid", "افزایش تعهد")
     val confirmBid: String get() = t("Confirm bid", "ثبت تعهد")
-    val shelemShortcut: String get() = t("SHELEM", "شلم")
+    val shelemShortcut: String get() = t("SUPER SHELEM", "سوپر شلم")
     val yourCue: String get() = t("Your cue", "نوبت شما")
     val burySelectedShort: String get() = t("Bury selected", "دفن انتخاب‌شده‌ها")
     val noLegalBid: String get() = t(
@@ -331,7 +331,7 @@ class ShelemStringBundle(val isPersian: Boolean) {
     val contractMade: String get() = t("Contract made", "تعهد انجام شد")
     val contractFailed: String get() = t("Contract failed", "تعهد انجام نشد")
     val doubleNegative: String get() = t("Double negative (yassa)", "منفی دوبرابر (یاسا)")
-    val slam: String get() = t("Shelem — all the points", "شلم — همه امتیازها")
+    val slam: String get() = t("Super Shelem — all the points", "سوپر شلم — همه امتیازها")
     val round: String get() = t("Hand", "دست")
     val total: String get() = t("Total", "مجموع")
     val nextHand: String get() = t("Next hand", "دست بعد")
@@ -448,8 +448,8 @@ class ShelemStringBundle(val isPersian: Boolean) {
             "کارت‌ها خلاف عقربه‌های ساعت پخش می‌شوند. چهارنفره: ۱۲ کارت برای هر نفر و ۴ کارت زمین (با جوکر ۶). سه‌نفره سفارشی: با جوکر ۱۶ کارت هر نفر و ۶ کارت زمین. پنج‌نفره: با جوکر و بارکد ۱۰ کارت هر نفر و ۵ کارت زمین.",
         ),
         t("Bidding", "حراج") to t(
-            "The player left of the dealer opens. Bids are multiples of 5 from 100 up to all the points on the table. A player who passes is out. The highest bidder becomes the declarer, takes the widow and buries the same number of cards.",
-            "بازیکن سمت چپ پخش‌کننده شروع می‌کند. تعهدها مضربی از ۵ از ۱۰۰ تا تمام امتیازهای میز هستند. هر کس پاس بدهد خارج می‌شود. بالاترین پیشنهاد حاکم می‌شود، زمین را برمی‌دارد و به همان تعداد کارت دفن می‌کند.",
+            "The player left of the dealer opens. Bids are multiples of 5 from 100 up to all the points on the table. A player who passes is out. The highest bidder becomes the declarer, takes the widow and buries the same number of cards. The Super Shelem button bids the full table total on every table size.",
+            "بازیکن سمت چپ پخش‌کننده شروع می‌کند. تعهدها مضربی از ۵ از ۱۰۰ تا تمام امتیازهای میز هستند. هر کس پاس بدهد خارج می‌شود. بالاترین پیشنهاد حاکم می‌شود، زمین را برمی‌دارد و به همان تعداد کارت دفن می‌کند. دکمه سوپر شلم در همه حالت‌های بازیکن، کل امتیاز میز را تعهد می‌دهد.",
         ),
         t("Trump", "حکم") to t(
             "After the bury the declarer leads first, and that first suit card becomes trump (Hokm). Jokers and Barcode cannot make that opening lead. Only the five-player solo table announces Hokm up front before trick 1.",
@@ -460,19 +460,19 @@ class ShelemStringBundle(val isPersian: Boolean) {
             "اگر می‌توانید خالِ بازی‌شده را دنبال کنید. جوکر و بارکد خال ندارند و هرگز به‌عنوان دنبال کردن خال حساب نمی‌شوند. اگر خالی هستید هر کارتی می‌توانید بازی کنید، از جمله حکم یا کارت ویژه. دستی که با کارت ویژه شروع شود خالِ شروع ندارد و همه هر کارتی می‌توانند بازی کنند. بالاترین حکم دست را می‌برد؛ اگر حکمی بازی نشود، بالاترین کارت خالِ شروع. بارکد از جوکر قرمز و جوکر قرمز از جوکر سیاه بالاتر است.",
         ),
         t("Scoring", "امتیازدهی") to t(
-            "In 4P the declaring team scores the points it actually took, while each defender keeps their own capture. In 3P/5P scoring is individual: every declaring seat (the declarer and a recruited 5P partner) receives exactly the bid when the contract is made, never the earned points and never a split. A failed contract is −bid per declaring seat. A partnered 5P side that takes less than half the table doubles that to −2× bid per seat; in 3P any bid of 110 or more is eligible for the same double, while 3P bids below 110 and 5P solo never double. Defenders always score only the cards and tricks they personally captured.",
-            "در ۴ نفره تیم حاکم امتیاز واقعی خودش را می‌گیرد و هر مدافع امتیاز دست‌های خودش را. در ۳ و ۵ نفره امتیازها فردی است: هر صندلی حاکم (حاکم و شریک انتخابی ۵ نفره) در صورت ساخت تعهد دقیقاً همان تعهد را می‌گیرد، نه امتیاز واقعی و نه سهم تقسیم‌شده. تعهد شکسته برای هر صندلی حاکم −تعهد است. در ۵ نفره شریک‌دار، اگر طرف حاکم کمتر از نصف میز بگیرد این جریمه برای هر دو صندلی −۲ برابر تعهد می‌شود؛ در ۳ نفره هر تعهد ۱۱۰ یا بالاتر مشمول همین جریمه دوبرابر است، اما تعهد زیر ۱۱۰ در ۳ نفره و تک‌نفره ۵ نفره هرگز دو برابر نمی‌شوند. مدافع همیشه فقط کارت و دست‌های خودش را می‌گیرد.",
+            "In 4P the declaring team scores the points it actually took, while each defender keeps their own capture. In 3P/5P scoring is individual: every declaring seat (the declarer and a recruited 5P partner) receives the contract result; made normal bids pay the bid per seat, and a failed contract is −bid per seat. A normal-bid Shelem (the declaring side wins every trick) pays 2× the bid per seat (e.g. 120 → 240). Super Shelem (bidding the full table total) pays 3× the max score if every trick is won (4P 200 → 600), loses the max score if even one trick is lost (4P −200), and doubles that loss to −2× the max score when the declaring side fails to reach half the table (3P below 110, 4P below 100, 5P below 110). Defenders always score only the cards and tricks they personally captured.",
+            "در ۴ نفره تیم حاکم امتیاز واقعی خودش را می‌گیرد و هر مدافع امتیاز دست‌های خودش را. در ۳ و ۵ نفره امتیازها فردی است: هر صندلی حاکم (حاکم و شریک انتخابی ۵ نفره) نتیجه قرارداد را می‌گیرد؛ تعهد عادی ساخته‌شده برای هر صندلی به اندازه تعهد است و تعهد شکسته −تعهد است. شلم با تعهد عادی (بردن همه دست‌ها) برای هر صندلی ۲ برابر تعهد است (مثلاً ۱۲۰ → ۲۴۰). سوپر شلم (تعهد کل امتیاز میز) در صورت بردن همه دست‌ها ۳× بیشترین امتیاز را می‌دهد (۴نفره ۲۰۰ → ۶۰۰)، با از دست دادن حتی یک دست کل امتیاز میز را منفی می‌کند (۴نفره ۲۰۰−)، و اگر به نصف امتیاز میز هم نرسد (۳نفره کمتر از ۱۱۰، ۴نفره کمتر از ۱۰۰، ۵نفره کمتر از ۱۱۰) جریمه ۲× کل امتیاز میز می‌شود. مدافع همیشه فقط کارت و دست‌های خودش را می‌گیرد.",
         ),
         t("Custom variants", "واریانت‌های سفارشی") to t(
-            "Three-player is 1 vs 2 with no partner, so a failed 3P contract is a single −bid unless the bid was 110 or more and defenders took more than half the table. Five-player lets the declarer recruit a partner for 3 vs 2; if nobody accepts, the declarer plays solo 1 vs 4. A 5P solo failure is also a single −bid; only a partnered 5P failure below half the table doubles both declaring seats. Because the sides rotate each hand, 3p/5p matches track individual cumulative scores; a tie at the target is broken by captured cards in the deciding hand.",
-            "سه‌نفره ۱ در برابر ۲ و بدون شریک است، پس تعهد شکسته سه‌نفره فقط یک −تعهد است، مگر آنکه تعهد ۱۱۰ یا بالاتر بوده و مدافعان بیش از نصف میز را گرفته باشند که در این صورت دو برابر می‌شود. پنج‌نفره به حاکم اجازه می‌دهد برای ۳ در برابر ۲ شریک بگیرد؛ اگر کسی قبول نکند، حاکم تنها و ۱ در برابر ۴ بازی می‌کند. شکست تک‌نفره پنج‌نفره هم فقط یک −تعهد است؛ تنها شکست شریک‌دار پنج‌نفره زیر نصف میز، هر دو صندلی حاکم را دو برابر می‌کند. چون طرف‌ها هر دست عوض می‌شوند، امتیاز مسابقه سه و پنج‌نفره برای هر بازیکن جداگانه حساب می‌شود؛ در صورت تساوی در امتیاز هدف، کارت‌های جمع‌شده در دست تعیین‌کننده، برنده را مشخص می‌کند.",
+            "Three-player is 1 vs 2 with no partner, so a failed normal 3P contract is a single −bid unless the bid was 110 or more and defenders took more than half the table. Five-player lets the declarer recruit a partner for 3 vs 2; if nobody accepts, the declarer plays solo 1 vs 4. A 5P solo failure on a normal bid is also a single −bid; only a partnered 5P failure below half the table doubles both declaring seats. Super Shelem always doubles below half on every table, including 5P Solo. Because the sides rotate each hand, 3p/5p matches track individual cumulative scores; a tie at the target is broken by captured cards in the deciding hand.",
+            "سه‌نفره ۱ در برابر ۲ و بدون شریک است، پس تعهد عادی شکسته سه‌نفره فقط یک −تعهد است، مگر آنکه تعهد ۱۱۰ یا بالاتر بوده و مدافعان بیش از نصف میز را گرفته باشند که در این صورت دو برابر می‌شود. پنج‌نفره به حاکم اجازه می‌دهد برای ۳ در برابر ۲ شریک بگیرد؛ اگر کسی قبول نکند، حاکم تنها و ۱ در برابر ۴ بازی می‌کند. شکست تعهد عادی تک‌نفره پنج‌نفره هم فقط یک −تعهد است؛ تنها شکست شریک‌دار پنج‌نفره زیر نصف میز، هر دو صندلی حاکم را دو برابر می‌کند. سوپر شلم در همه میزها از جمله تک‌نفره پنج‌نفره زیر نصف امتیاز، جریمه دوبرابر دارد. چون طرف‌ها هر دست عوض می‌شوند، امتیاز مسابقه سه و پنج‌نفره برای هر بازیکن جداگانه حساب می‌شود؛ در صورت تساوی در امتیاز هدف، کارت‌های جمع‌شده در دست تعیین‌کننده، برنده را مشخص می‌کند.",
         ),
         t("This table", "این میز") to if (isPersian) {
             ShelemRulesText.totalPointsNoteFa(rules) +
-                " شکست سه‌نفره با تعهد زیر ۱۱۰ یا شکست تک‌نفره پنج‌نفره فقط −تعهد برای حاکم است؛ شکست تعهد ۱۱۰ یا بالاتر در سه‌نفره با گرفتن بیش از نصف میز توسط مدافعان و شکست شریک‌دار پنج‌نفره زیر نصف میز، حاکم را −۲ برابر تعهد می‌کند."
+                " شلم با تعهد عادی ۲× تعهد می‌دهد؛ سوپر شلم ${ShelemRulesText.toPersianDigits(rules.slamBid)} در صورت بردن همه دست‌ها ۳× (${ShelemRulesText.toPersianDigits(rules.slamBid * 3)})، با از دست دادن حتی یک دست −${ShelemRulesText.toPersianDigits(rules.slamBid)} و زیر نصف امتیاز میز −${ShelemRulesText.toPersianDigits(rules.slamBid * 2)} است. شکست تعهد عادی سه‌نفره با تعهد زیر ۱۱۰ یا تک‌نفره پنج‌نفره فقط −تعهد است."
         } else {
             ShelemRulesText.totalPointsNoteEn(rules) +
-                " A failed 3P contract below 110 or a 5P solo contract is −bid; a failed 3P bid of 110+ and a failed partnered 5P hand both double when defenders take more than half the table."
+                " Normal-bid Shelem pays 2× bid; Super Shelem ${rules.slamBid} pays 3× (${rules.slamBid * 3}) on all tricks, −${rules.slamBid} on any lost trick, and −${rules.slamBid * 2} below half the table. Normal 3P bids below 110 and 5P Solo failures are −bid."
         },
     )
 
@@ -509,10 +509,10 @@ class ShelemStringBundle(val isPersian: Boolean) {
         else -> Triple(
             t("4 · Score the hand", "۴ · امتیاز دست"),
             t(
-                "The declaring side needs its bid. In 3P/5P each declaring seat gets the bid if made, otherwise −bid; a 3P bid of 110+ and a partnered 5P side both double below half the table. Defenders keep only their own captured cards and tricks.",
-                "طرف حاکم باید تعهدش را بسازد. در ۳ و ۵ نفره هر صندلی حاکم در صورت ساخت تعهد، تعهد را می‌گیرد و در غیر این صورت −تعهد؛ تعهد ۱۱۰ یا بالاتر در ۳ نفره و طرف شریک‌دار ۵ نفره زیر نصف میز دو برابر می‌شوند. مدافع فقط کارت و دست‌های خودش را نگه می‌دارد.",
+                "The declaring side needs its bid. Win every trick on a normal bid for a Shelem worth 2× your bid. Super Shelem pays 3× the max score on all tricks, loses the max score if any trick is lost, and double-negatives below half. Defenders keep only their own captured cards and tricks.",
+                "طرف حاکم باید تعهدش را بسازد. در شلم با تعهد عادی، بردن همه دست‌ها ۲× تعهد می‌دهد. سوپر شلم با بردن همه دست‌ها ۳× بیشترین امتیاز می‌دهد، با از دست دادن هر دست بیشترین امتیاز را منفی می‌کند و زیر نصف امتیاز میز منفی دوبرابر دارد. مدافع فقط کارت و دست‌های خودش را نگه می‌دارد.",
             ),
-            t("Made: +bid each · Set: −bid", "ساخت: +تعهد برای هر صندلی · شکست: −تعهد"),
+            t("Shelem: 2× bid · Super Shelem: 3× max", "شلم: ۲× تعهد · سوپر شلم: ۳× بیشترین"),
         )
     }
 
@@ -533,7 +533,7 @@ class ShelemStringBundle(val isPersian: Boolean) {
     fun suitName(suit: ShelemSuit): String = if (isPersian) suit.nameFa else suit.nameEn
 
     fun contractLine(bid: Int, rules: ShelemRules): String = if (bid == rules.slamBid) {
-        t("Shelem · $bid", "شلم · ${digits(bid)}")
+        t("Super Shelem · $bid", "سوپر شلم · ${digits(bid)}")
     } else {
         t("Contract $bid", "تعهد ${digits(bid)}")
     }

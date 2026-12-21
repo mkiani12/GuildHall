@@ -167,13 +167,18 @@ class ShelemPenaltyGuideTest {
     }
 
     @Test
-    fun fivePlayerSoloSlamUsesSingleTableTotalPenalty() {
+    fun fivePlayerSoloSuperShelemDoublesBelowHalf() {
         val guide = ShelemPenaltyGuide.derive(fiveJokers, 215, solo = true)
         assertTrue(guide.slam)
+        assertTrue(guide.doubleEnabled)
         assertEquals(215, guide.simplePenalty)
-        assertEquals(215, guide.doublePenalty)
-        assertEquals(215, guide.scaleMax)
-        assertEquals(215, guide.penaltyMagnitude(doubleNegative = true))
+        assertEquals(430, guide.doublePenalty)
+        assertEquals(430, guide.scaleMax)
+        assertEquals(110, guide.threshold)
+        assertEquals(ShelemSideRole.DEFENDING, guide.thresholdSide)
+        assertEquals(ShelemPenaltyArmedRule.DEFENDERS_AT_OR_ABOVE, guide.armedRule)
+        assertEquals(215, guide.penaltyMagnitude(doubleNegative = false))
+        assertEquals(430, guide.penaltyMagnitude(doubleNegative = true))
     }
 
     @Test
@@ -393,9 +398,10 @@ class ShelemPenaltyGuideTest {
         val guide = ShelemPenaltyGuide.derive(state)
         assertEquals(215, guide.bid)
         assertTrue(guide.slam)
+        assertTrue(guide.doubleEnabled)
         assertEquals(215, guide.simplePenalty)
-        assertEquals(215, guide.doublePenalty)
-        assertFalse(guide.doubleEnabled)
-        assertEquals(ShelemPenaltyArmedRule.NONE, guide.armedRule)
+        assertEquals(430, guide.doublePenalty)
+        assertEquals(110, guide.threshold)
+        assertEquals(ShelemPenaltyArmedRule.DEFENDERS_AT_OR_ABOVE, guide.armedRule)
     }
 }

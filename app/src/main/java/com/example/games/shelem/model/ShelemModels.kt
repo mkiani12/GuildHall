@@ -188,10 +188,11 @@ data class ShelemRules(
      * Since all earned points (cards + tricks) are multiples of 5, the lowest
      * defender total strictly exceeding `totalPoints / 2` is:
      *  - 4P Classic (165) -> 85+
-     *  - 4P Jokers  (200) -> 105+
+     *  - 4P Jokers  (200) -> 105+ (declaring side below 100)
      *  - 3P Classic (180) -> 95+ (eligible when the bid is 110+)
-     *  - 3P Jokers  (220) -> 115+ (eligible when the bid is 110+)
-     *  - 5P (215)         -> 110+ (Partner mode only; 5P Solo exempt)
+     *  - 3P Jokers  (220) -> 115+ (declaring side below 110)
+     *  - 5P (215)         -> 110+ (declaring side below 110; normal bids need
+     *    a partner, while Super Shelem always doubles below half even in Solo)
      */
     val doubleNegativeDefendingThreshold: Int
         get() = ((totalPoints / 2) / 5) * 5 + 5
@@ -695,13 +696,24 @@ data class ShelemMatchState(
         return liveDefendingEarned() > rules.totalPoints - bid
     }
 
-    fun isDoublePenaltyEligible(): Boolean = rules.doubleNegativeEnabled && when (rules.playerCount) {
-        ShelemPlayerCount.FOUR -> true
-        // In 3P any player bidding 110 or more is susceptible to double negative.
-        ShelemPlayerCount.THREE -> (bidding?.highestBid ?: 0) >=
-            ShelemRules.THREE_PLAYER_DOUBLE_NEGATIVE_MINIMUM_BID
-        // Only a partnered 5P declaring side can double; 5P solo is a lone declarer.
-        ShelemPlayerCount.FIVE -> !solo && partnerSeat != null
+    /** True while the hand's contract is the all-points Super Shelem. */
+    fun isSuperShelemContract(): Boolean {
+        val bid = bidding?.highestBid ?: 0
+        return bid > 0 && bid == rules.slamBid
+    }
+
+    fun isDoublePenaltyEligible(): Boolean {
+        if (!rules.doubleNegativeEnabled) return false
+        // Super Shelem always carries the double penalty below half, even in 5P Solo.
+        if (isSuperShelemContract()) return true
+        return when (rules.playerCount) {
+            ShelemPlayerCount.FOUR -> true
+            // In 3P any player bidding 110 or more is susceptible to double negative.
+            ShelemPlayerCount.THREE -> (bidding?.highestBid ?: 0) >=
+                ShelemRules.THREE_PLAYER_DOUBLE_NEGATIVE_MINIMUM_BID
+            // Only a partnered 5P declaring side can double; 5P solo is a lone declarer.
+            ShelemPlayerCount.FIVE -> !solo && partnerSeat != null
+        }
     }
 
     fun isDoublePenaltyLive(): Boolean {

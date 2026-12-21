@@ -689,6 +689,13 @@ class ShelemEngineTest {
         assertFalse(solo5.isDoublePenaltyEligible())
         assertFalse(solo5.isDoublePenaltyLive())
 
+        // 5-Player Solo on a Super Shelem is NOT exempt: below half it doubles.
+        val solo5SuperShelem = solo5.copy(
+            bidding = solo5.bidding!!.copy(highestBid = 215),
+        )
+        assertTrue(solo5SuperShelem.isDoublePenaltyEligible())
+        assertTrue(solo5SuperShelem.isDoublePenaltyLive())
+
         // 3P bidders of 110+ can double; bids below 110 stay exempt. Partnered 5P can double.
         val three = base.copy(
             rules = ShelemRules(ShelemPlayerCount.THREE, ShelemDeckVariant.JOKERS, doubleNegativeEnabled = true),

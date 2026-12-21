@@ -368,7 +368,7 @@ fun ShelemContractRiskRibbon(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             val bidText = if (guide.bid > 0) {
                                 if (guide.slam) {
-                                    if (strings.isPersian) "شلم ${strings.digits(guide.bid)}" else "SHELEM ${guide.bid}"
+                                    if (strings.isPersian) "سوپر شلم ${strings.digits(guide.bid)}" else "SUPER SHELEM ${guide.bid}"
                                 } else {
                                     if (strings.isPersian) "تعهد ${strings.digits(guide.bid)}" else "Bid ${guide.bid}"
                                 }
@@ -3288,13 +3288,16 @@ fun ShelemFloatingActionDock(
                                 Icon(Icons.Default.Gavel, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(5.dp))
                                 val label = if (bidDraft.isSlam) {
-                                    if (strings.isPersian) "شلم ${strings.digits(bidDraft.value)}" else "SHELEM ${bidDraft.value}"
+                                    if (strings.isPersian) "سوپر شلم ${strings.digits(bidDraft.value)}" else "SUPER SHELEM ${bidDraft.value}"
                                 } else {
                                     if (strings.isPersian) "پیشنهاد ${strings.digits(bidDraft.value)}" else "Bid ${bidDraft.value}"
                                 }
                                 Text(
                                     text = label,
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = if (bidDraft.isSlam) 12.sp else MaterialTheme.typography.labelLarge.fontSize,
+                                    ),
                                     maxLines = 1,
                                 )
                             }
@@ -3370,9 +3373,10 @@ fun ShelemFloatingActionDock(
                                 )
                                 Spacer(Modifier.width(4.dp))
                                 Text(
-                                    text = if (strings.isPersian) "شلم (${strings.digits(state.rules.slamBid)})" else "Shelem (${state.rules.slamBid})",
+                                    text = if (strings.isPersian) "سوپر شلم (${strings.digits(state.rules.slamBid)})" else "Super Shelem (${state.rules.slamBid})",
                                     color = ShelemPalette.LegalGlowGold,
                                     fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 11.sp,
                                     maxLines = 1,
                                 )
                             }
@@ -3393,7 +3397,7 @@ fun ShelemFloatingActionDock(
                         )
                     } else {
                         Text(
-                            text = if (strings.isPersian) "شریک خود را انتخاب کنید یا تنها (بدون منفی دوبرابر) بازی کنید:" else "Invite a partner or go Solo (exempt from Double-Negative):",
+                            text = if (strings.isPersian) "شریک خود را انتخاب کنید یا تنها بازی کنید (سوپر شلم در حالت تنها هم منفی دوبرابر دارد):" else "Invite a partner or go Solo (Super Shelem still doubles below half):",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = IvoryCardSurface,
                         )

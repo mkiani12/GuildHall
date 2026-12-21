@@ -94,25 +94,29 @@ class ShelemNewRulesAndAnimationsTest {
         assertEquals(175, evalDelta(jokersOff, bid = 145, earned = 175, bidSlam = false, contractMade = true, doubleNegative = false))
         assertEquals(145, evalDelta(jokersOn, bid = 145, earned = 175, bidSlam = false, contractMade = true, doubleNegative = false))
 
-        // Unbid Shelem sweep (bid 145, takes all 200 points)
-        // With contract-only ON -> 2 × bid (290); with contract-only OFF -> 2 × total (400)
+        // Unbid Shelem sweep (any normal bid, all tricks won) always pays 2 × bid,
+        // regardless of the contract-only toggle: 120 -> 240, 140 -> 280, 145 -> 290.
         assertEquals(290, evalDelta(jokersOn, bid = 145, earned = 200, bidSlam = false, contractMade = true, doubleNegative = false))
-        assertEquals(400, evalDelta(jokersOff, bid = 145, earned = 200, bidSlam = false, contractMade = true, doubleNegative = false))
+        assertEquals(290, evalDelta(jokersOff, bid = 145, earned = 200, bidSlam = false, contractMade = true, doubleNegative = false))
+        assertEquals(240, evalDelta(jokersOn, bid = 120, earned = 200, bidSlam = false, contractMade = true, doubleNegative = false))
+        assertEquals(240, evalDelta(jokersOff, bid = 120, earned = 200, bidSlam = false, contractMade = true, doubleNegative = false))
+        assertEquals(280, evalDelta(jokersOn, bid = 140, earned = 200, bidSlam = false, contractMade = true, doubleNegative = false))
+        assertEquals(280, evalDelta(jokersOff, bid = 140, earned = 200, bidSlam = false, contractMade = true, doubleNegative = false))
 
-        // 3P Jokers (total = 220) and 5P Jokers (total = 215) honor the same toggle
+        // 3P Jokers (total = 220) and 5P Jokers (total = 215) pay 2 × bid on a sweep
         val threeOn = ShelemRules(ShelemPlayerCount.THREE, ShelemDeckVariant.JOKERS, contractOnlyScoringEnabled = true)
         val threeOff = ShelemRules(ShelemPlayerCount.THREE, ShelemDeckVariant.JOKERS, contractOnlyScoringEnabled = false)
         assertEquals(140, evalDelta(threeOn, bid = 140, earned = 180, bidSlam = false, contractMade = true, doubleNegative = false))
         assertEquals(180, evalDelta(threeOff, bid = 140, earned = 180, bidSlam = false, contractMade = true, doubleNegative = false))
         assertEquals(280, evalDelta(threeOn, bid = 140, earned = 220, bidSlam = false, contractMade = true, doubleNegative = false))
-        assertEquals(440, evalDelta(threeOff, bid = 140, earned = 220, bidSlam = false, contractMade = true, doubleNegative = false))
+        assertEquals(280, evalDelta(threeOff, bid = 140, earned = 220, bidSlam = false, contractMade = true, doubleNegative = false))
 
         val fiveOn = ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.JOKERS, contractOnlyScoringEnabled = true)
         val fiveOff = ShelemRules(ShelemPlayerCount.FIVE, ShelemDeckVariant.JOKERS, contractOnlyScoringEnabled = false)
         assertEquals(150, evalDelta(fiveOn, bid = 150, earned = 190, bidSlam = false, contractMade = true, doubleNegative = false))
         assertEquals(190, evalDelta(fiveOff, bid = 150, earned = 190, bidSlam = false, contractMade = true, doubleNegative = false))
         assertEquals(300, evalDelta(fiveOn, bid = 150, earned = 215, bidSlam = false, contractMade = true, doubleNegative = false))
-        assertEquals(430, evalDelta(fiveOff, bid = 150, earned = 215, bidSlam = false, contractMade = true, doubleNegative = false))
+        assertEquals(300, evalDelta(fiveOff, bid = 150, earned = 215, bidSlam = false, contractMade = true, doubleNegative = false))
     }
 
     @Test
@@ -121,12 +125,12 @@ class ShelemNewRulesAndAnimationsTest {
         val jokers4PCapped = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.JOKERS, contractOnlyScoringEnabled = true)
         val classic4P = ShelemRules(ShelemPlayerCount.FOUR, ShelemDeckVariant.CLASSIC, contractOnlyScoringEnabled = false)
 
-        // Bid Shelem wins -> +3 × totalPoints (600 in Jokers 4P, 495 in Classic 4P) regardless of contract-only toggle
+        // Super Shelem wins -> +3 × max score (600 in Jokers 4P, 495 in Classic 4P) regardless of contract-only toggle
         assertEquals(600, evalDelta(jokers4P, bid = 200, earned = 200, bidSlam = true, contractMade = true, doubleNegative = false))
         assertEquals(600, evalDelta(jokers4PCapped, bid = 200, earned = 200, bidSlam = true, contractMade = true, doubleNegative = false))
         assertEquals(495, evalDelta(classic4P, bid = 165, earned = 165, bidSlam = true, contractMade = true, doubleNegative = false))
 
-        // Bid Shelem fails -> -1 × totalPoints normally (-200), or -2 × totalPoints (-400) on Double Negative
+        // Super Shelem fails -> -1 × max score (-200), or -2 × max score (-400) on Double Negative
         assertEquals(-200, evalDelta(jokers4P, bid = 200, earned = 150, bidSlam = true, contractMade = false, doubleNegative = false))
         assertEquals(-400, evalDelta(jokers4P, bid = 200, earned = 80, bidSlam = true, contractMade = false, doubleNegative = true))
     }

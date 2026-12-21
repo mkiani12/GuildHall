@@ -217,8 +217,8 @@ fun ShelemHandSummaryDialog(
     val declarerName = state.playerAt(summary.declarerSeat)?.name?.let(strings::seatName).orEmpty()
     val partnerName = summary.partnerSeat?.let { state.playerAt(it)?.name }?.let(strings::seatName)
     val outcomeBadge = when {
-        summary.slam && summary.contractMade -> if (strings.isPersian) "شلم اعلام‌شده (۳×) موفق!" else "BID SHELEM (3×) MADE!"
-        summary.sweptAllPoints && summary.contractMade -> if (strings.isPersian) "شلم کامل (۲×) موفق!" else "SHELEM SWEEP (2×) MADE!"
+        summary.slam && summary.contractMade -> if (strings.isPersian) "سوپر شلم (۳×) موفق!" else "SUPER SHELEM (3×) MADE!"
+        summary.sweptAllPoints && summary.contractMade -> if (strings.isPersian) "شلم کامل (۲× تعهد) موفق!" else "SHELEM SWEEP (2× BID) MADE!"
         summary.contractMade && summary.contractOnlyCapped -> if (strings.isPersian) "تعهد تکمیل شد (سقف تعهد)" else "Contract Fulfilled (Bid Cap)"
         summary.contractMade -> if (strings.isPersian) "تعهد با موفقیت تکمیل شد" else "Contract Fulfilled"
         summary.doubleNegative -> if (strings.isPersian) "منفی دوبرابر!" else "DOUBLE NEGATIVE!"
@@ -1064,9 +1064,9 @@ fun ShelemScoreboardDialog(
                     if (state.rules.contractOnlyScoringEnabled) {
                         Text(
                             text = if (strings.isPersian) {
-                                "امتیاز فقط به اندازه تعهد فعال: در صورت برد فقط امتیاز تعهد (و در شلم بدون اعلام ۲× تعهد) ثبت می‌شود؛ شلم اعلام‌شده ۳× کل امتیاز دارد."
+                                "امتیاز فقط به اندازه تعهد فعال: در صورت برد فقط امتیاز تعهد ثبت می‌شود؛ شلم با تعهد عادی ۲× تعهد و سوپر شلم اعلام‌شده ۳× کل امتیاز دارد."
                             } else {
-                                "Contract-Only Scoring ON: made contracts pay bid only (2× bid on unbid sweep); Bid Shelem pays 3× total points."
+                                "Contract-Only Scoring ON: made contracts pay bid only; a Shelem sweep pays 2× bid and Super Shelem pays 3× total points."
                             },
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = BurnishedGold,
@@ -1159,7 +1159,7 @@ private fun ShelemPastRoundsLedgerContent(
             val outcomeLabel = when {
                 summary.doubleNegative -> if (strings.isPersian) "منفی دوبرابر ×۲" else "Double Penalty ×2"
                 !summary.contractMade -> if (strings.isPersian) "تعهد شکست" else "Contract Broken"
-                summary.slam -> if (strings.isPersian) "شلم موفق ★" else "Shelem Slam ★"
+                summary.slam -> if (strings.isPersian) "سوپر شلم موفق ★" else "Super Shelem ★"
                 else -> if (strings.isPersian) "تعهد برآورده شد" else "Contract Made"
             }
 
@@ -1588,25 +1588,27 @@ fun ShelemRulesCodexDialog(
                 body = if (strings.isPersian) {
                     "• ۳ نفره (حاکم چرخشی ۱ در برابر ۲): با جوکر ۱۶ کارت + ۶ زمین = ۲۲۰ امتیاز (زمین به‌عنوان دست هفدهم حساب می‌شود). کلاسیک ۱۵ + ۷ = ۱۸۰ امتیاز.\n" +
                         "• ۴ نفره (تیم‌های روبه‌رو): ۱۲ کارت + ۴ زمین کلاسیک (۱۶۵ امتیاز) یا ۶ زمین با جوکر (۲۰۰ امتیاز).\n" +
-                        "• ۵ نفره (شریک انتخابی یا تنها): همیشه با دسته کامل ۵۵ کارتی — هر دو جوکر و بارکد ۲۵ امتیازی — ۱۰ کارت برای هر نفر + ۵ کارت زمین (۲۱۵ امتیاز). حاکم می‌تواند شریک دعوت کند یا تنها (معاف از منفی دوبرابر) بازی کند."
+                        "• ۵ نفره (شریک انتخابی یا تنها): همیشه با دسته کامل ۵۵ کارتی — هر دو جوکر و بارکد ۲۵ امتیازی — ۱۰ کارت برای هر نفر + ۵ کارت زمین (۲۱۵ امتیاز). حاکم می‌تواند شریک دعوت کند یا تنها بازی کند (در تعهد عادی تنها معاف از منفی دوبرابر است، اما سوپر شلم در حالت تنها هم زیر نصف، منفی دوبرابر دارد)."
                 } else {
                     "• 3-Player (Rotating 1-vs-2): Jokers deal 16 each + 6 widow = 220 pts (the buried widow counts as a 17th trick). Classic deals 15 + 7 = 180 pts.\n" +
                         "• 4-Player (Fixed Cross-Table Teams): 12 each + 4 Classic widow (165 pts) or 6 Joker widow (200 pts). Buried widow counts as 1 trick.\n" +
-                        "• 5-Player (Partner Call or Solo): Always uses the full 55-card deck — both jokers and the 25-pt Barcode — so 10 each + a 5-card widow (215 pts). Declarer may invite a partner or go Solo (exempt from double-negative)."
+                        "• 5-Player (Partner Call or Solo): Always uses the full 55-card deck — both jokers and the 25-pt Barcode — so 10 each + a 5-card widow (215 pts). Declarer may invite a partner or go Solo (normal contracts in Solo are exempt from double-negative, but Super Shelem still doubles below half)."
                 },
             )
             ShelemRuleSection(
-                title = if (strings.isPersian) "۳. حکم، شلم و منفی دوبرابر" else "3. Hokm, Slam & Double Penalty",
+                title = if (strings.isPersian) "۳. حکم، شلم، سوپر شلم و منفی دوبرابر" else "3. Hokm, Shelem, Super Shelem & Double Penalty",
                 body = if (strings.isPersian) {
                     "• پس از دفن زمین، حاکم اول بازی می‌کند و اولین کارت خال، حکم را مشخص می‌کند. جوکر و بارکد نمی‌توانند شروع کنند.\n" +
                         "• فقط در تک‌نفره ۵نفره حکم پیش از دست اول اعلام می‌شود و کارت اول باید از همان خال باشد.\n" +
-                        "• موفقیت در قرارداد شلم امتیاز دوبرابر می‌دهد.\n" +
-                        "• اگر حاکم تعهد را نگیرد، مبلغ تعهد منفی می‌شود؛ و در صورت فعال بودن منفی دوبرابر، اگر مدافعان بیش از نصف کل امتیاز میز را بگیرند (مثلاً ۱۰۵ از ۲۰۰ در ۴نفره جوکر)، جریمه حاکم ۲ برابر می‌شود (در سه‌نفره فقط از تعهد ۱۱۰ یا بالاتر؛ به‌جز تک‌نفره ۵ نفره)."
+                        "• شلم با تعهد عادی: اگر طرف حاکم همه دست‌ها را ببرد، ۲ برابر تعهدش امتیاز می‌گیرد (مثلاً ۱۲۰ → ۲۴۰).\n" +
+                        "• سوپر شلم (دکمه سوپر شلم = کل امتیاز میز): بردن همه دست‌ها ۳× کل امتیاز میز می‌دهد (۴نفره ۲۰۰ → ۶۰۰)؛ از دست دادن حتی یک دست، کل امتیاز میز را منفی می‌کند (۴نفره ۲۰۰−)؛ و اگر طرف حاکم به نصف امتیاز میز هم نرسد (۳نفره کمتر از ۱۱۰، ۴نفره کمتر از ۱۰۰، ۵نفره کمتر از ۱۱۰)، جریمه ۲× کل امتیاز میز است (۴نفره ۴۰۰−).\n" +
+                        "• اگر حاکم تعهد عادی را نگیرد، مبلغ تعهد منفی می‌شود؛ در صورت فعال بودن منفی دوبرابر، اگر مدافعان بیش از نصف کل امتیاز میز را بگیرند (مثلاً ۱۰۵ از ۲۰۰ در ۴نفره جوکر)، جریمه حاکم ۲ برابر می‌شود (در سه‌نفره فقط از تعهد ۱۱۰ یا بالاتر؛ در تک‌نفره ۵نفره برای تعهد عادی معاف است)."
                 } else {
                     "• After burying the widow, the declarer leads first and that first suit card names Hokm. Jokers and Barcode cannot open this lead.\n" +
                         "• Only the five-player solo table declares Hokm up front; its opening lead must be that suit.\n" +
-                        "• Making a Shelem Slam contract awards double points.\n" +
-                        "• Failing a contract deducts the bid; when Double Penalty is enabled and defenders earn strictly more than half of all table points (e.g., 105+ out of 200 in 4P Jokers), the declarer's penalty doubles (in 3P only from a 110+ bid; exempt in 5P Solo)."
+                        "• Normal-bid Shelem: if the declaring side wins every trick, they score 2× their bid (e.g. 120 → 240).\n" +
+                        "• Super Shelem (the Super Shelem button = full table points): winning every trick pays 3× the max score (4P 200 → 600); losing even one trick loses the max score (4P −200); failing to reach half the table (3P below 110, 4P below 100, 5P below 110) doubles that loss (4P −400).\n" +
+                        "• Failing a normal contract deducts the bid; when Double Penalty is enabled and defenders earn strictly more than half of all table points (e.g., 105+ out of 200 in 4P Jokers), the declarer's penalty doubles (in 3P only from a 110+ bid; normal 5P Solo stays exempt)."
                 },
             )
             ShelemRuleSection(

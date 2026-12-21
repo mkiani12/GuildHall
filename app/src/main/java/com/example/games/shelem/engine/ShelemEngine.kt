@@ -1385,8 +1385,8 @@ object ShelemEngine {
             state.rules.playerCount == ShelemPlayerCount.FIVE
         val declaringSeatCount = state.players.count { it.teamId == declaringTeam }
         // Optional Double Penalty: defenders collected strictly more than half the table.
-        // Eligible declaring sides: 4P teams, 5P partnered sides, and any 3P bidder at 110+.
-        // A 5P solo declarer has no partner to double and 3P bids below 110 stay exempt.
+        // A Super Shelem (all-points contract) always doubles below half on every table,
+        // including 5P Solo. Other contracts: 4P teams, 5P partnered sides, and 3P bids 110+.
         val doubleNegative = doubleNegativeApplies(state, contractMade, defendingEarned)
         val declaringDelta = declaringSideDelta(
             bid = bid,
@@ -1560,9 +1560,10 @@ object ShelemEngine {
     /**
      * Whether a failed contract carries the doubled penalty.
      *
-     * Eligible declaring sides: 4P teams, a 5P declarer with a recruited partner, and
-     * any 3P player bidding 110 or more. A 5P solo declarer and 3P bids below 110
-     * take the simple penalty.
+     * A Super Shelem (`bid == slamBid`) is eligible on every table, including 5P Solo,
+     * and doubles whenever the declaring side fails to reach half the table. For other
+     * contracts: 4P teams, a 5P declarer with a recruited partner, and any 3P player
+     * bidding 110 or more are eligible; a 5P solo declarer and 3P bids below 110 stay exempt.
      */
     internal fun doubleNegativeApplies(
         state: ShelemMatchState,
@@ -1570,9 +1571,11 @@ object ShelemEngine {
         defendingEarned: Int,
     ): Boolean {
         if (!state.rules.doubleNegativeEnabled || contractMade) return false
-        val eligible = when (state.rules.playerCount) {
+        val bid = state.bidding?.highestBid ?: 0
+        val superShelem = bid > 0 && bid == state.rules.slamBid
+        val eligible = superShelem || when (state.rules.playerCount) {
             ShelemPlayerCount.FOUR -> true
-            ShelemPlayerCount.THREE -> (state.bidding?.highestBid ?: 0) >=
+            ShelemPlayerCount.THREE -> bid >=
                 ShelemRules.THREE_PLAYER_DOUBLE_NEGATIVE_MINIMUM_BID
             ShelemPlayerCount.FIVE -> !state.solo && state.partnerSeat != null
         }
@@ -1581,13 +1584,12 @@ object ShelemEngine {
 
     /**
      * Unified declaring-side score delta across 3P, 4P, and 5P tables:
-     *  - Bid Shelem (`bid == totalPoints`):
-     *      - Made: `+3 × totalPoints` (triple! e.g. +600 with Jokers).
-     *      - Failed: `-1 × totalPoints` normally (e.g. -200), or `-2 × totalPoints` (-400)
-     *        when Double Negative triggers.
-     *  - Unbid Shelem sweep (normal bid, declaring side captures all table points):
-     *      - Contract-Only ON: `+2 × bid` (e.g. bid 145 -> +290).
-     *      - Contract-Only OFF: `+2 × totalPoints` (e.g. Jokers -> +400).
+     *  - Super Shelem (`bid == totalPoints`):
+     *      - All tricks won: `+3 × totalPoints` (triple! e.g. +600 on a 200-pt table).
+     *      - Any trick lost: `-1 × totalPoints` (e.g. -200), or `-2 × totalPoints` (-400)
+     *        when the declaring side fails to reach half the table (Double Negative).
+     *  - Normal-bid Shelem sweep (any normal bid, declaring side wins every trick):
+     *      - `+2 × bid` (e.g. 120 -> +240, 140 -> +280).
      *  - Normal made contract (not a sweep):
      *      - Contract-Only ON: `+bid`.
      *      - Contract-Only OFF: `+earned`.
@@ -1606,7 +1608,7 @@ object ShelemEngine {
         if (contractMade) {
             return when {
                 bidSlam -> totalPoints * 3
-                sweptAllPoints -> if (contractOnlyScoringEnabled) bid * 2 else totalPoints * 2
+                sweptAllPoints -> bid * 2
                 contractOnlyScoringEnabled -> bid
                 else -> earned
             }

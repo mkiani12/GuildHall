@@ -4,14 +4,14 @@ package com.example.games.shelem.model
  * Pure scoring-side and penalty helper for the Shelem score ribbon.
  *
  * The formulas here mirror ShelemEngine.finishHand exactly:
- *  - a simple failed contract loses the bid, doubled for a Shelem (slam)
- *    contract;
+ *  - a simple failed contract loses the bid; a failed Super Shelem (slam)
+ *    loses the full table total;
  *  - a double negative doubles that loss again whenever the defending side
  *    earns strictly more than half of all table points (e.g. 105+ out of 200
  *    in 4P Jokers, 85+ out of 165 in 4P Classic, 115+ out of 220 in 3P Jokers,
  *    and 110+ out of 215 in 5P);
- *  - in 3P only a bid of 110 or more is eligible; a five-player solo never
- *    suffers a double negative.
+ *  - Super Shelem always doubles below half on every table, including 5P Solo;
+ *    for other contracts 3P needs a bid of 110+ and 5P Solo stays exempt.
  *
  * This file is deliberately free of Compose/Android imports and of copy:
  * labels live in ShelemStringBundle, so the ribbon stays testable on the JVM.
@@ -127,7 +127,7 @@ data class ShelemPenaltyGuide(
     val scaleMax: Int
         get() = zones.lastOrNull()?.amount ?: 0
 
-    /** True when this hand is the Shelem (all-points) contract. */
+    /** True when this hand is the Super Shelem (all-points) contract. */
     val isSlamContract: Boolean
         get() = slam
 
@@ -191,15 +191,16 @@ data class ShelemPenaltyGuide(
                 slam -> rules.totalPoints
                 else -> safeBid
             }
-            // Eligible declaring sides: 4P teams, 5P partnered sides, and any 3P
-            // player bidding 110 or more. A 5P solo declarer and 3P bids below 110
-            // take the simple penalty only.
-            val doubleEnabled = rules.doubleNegativeEnabled && when (rules.playerCount) {
-                ShelemPlayerCount.FOUR -> true
-                ShelemPlayerCount.THREE -> safeBid >=
-                    ShelemRules.THREE_PLAYER_DOUBLE_NEGATIVE_MINIMUM_BID
-                ShelemPlayerCount.FIVE -> !solo
-            }
+            // Super Shelem always doubles below half (including 5P Solo).
+            // Other contracts: 4P teams, 5P partnered sides, and 3P bids 110+.
+            val doubleEnabled = rules.doubleNegativeEnabled && (
+                slam || when (rules.playerCount) {
+                    ShelemPlayerCount.FOUR -> true
+                    ShelemPlayerCount.THREE -> safeBid >=
+                        ShelemRules.THREE_PLAYER_DOUBLE_NEGATIVE_MINIMUM_BID
+                    ShelemPlayerCount.FIVE -> !solo
+                }
+            )
             val double = if (doubleEnabled) simple * 2 else simple
             val zones = when {
                 safeBid == 0 -> emptyList()
