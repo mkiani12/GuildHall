@@ -349,27 +349,34 @@ jobs:
             exit 1
           fi
 
-          # Android upload keys are self-signed, so jarsigner -strict may exit nonzero
-          # only for the expected self-signed/chain warning while every entry verifies.
+          # Android upload keys are self-signed, so jarsigner reports the expected
+          # self-signed chain as a signer error. It also reports AAB JarFile/JarInputStream
+          # stream inconsistencies (AAB entries are signed in JarFile despite the manifest
+          # not being first). Accept only a verified jar with the expected self-signed key,
+          # and reject unsigned, tampered, or invalid-signature bundles.
           set +e
           AAB_VERIFY_OUT="$(jarsigner -verify -strict "$AAB_PATH" 2>&1)"
           AAB_VERIFY_STATUS=$?
           set -e
           echo "$AAB_VERIFY_OUT"
-          if ! printf '%s\n' "$AAB_VERIFY_OUT" | grep -q '^jar verified\.$'; then
+          AAB_VERIFIED=0
+          if printf '%s\n' "$AAB_VERIFY_OUT" | grep -Eq '^jar verified\.$'; then
+            AAB_VERIFIED=1
+          elif printf '%s\n' "$AAB_VERIFY_OUT" | grep -Eq '^jar verified, with signer errors\.$' \
+            && printf '%s\n' "$AAB_VERIFY_OUT" | grep -q 'This jar contains entries whose signer certificate is self-signed\.'; then
+            AAB_VERIFIED=1
+          fi
+          if [ "$AAB_VERIFIED" -ne 1 ]; then
             echo "::error::AAB signature verification did not report a verified jar." >&2
             exit 1
           fi
-          if printf '%s\n' "$AAB_VERIFY_OUT" | grep -Eqi 'unsigned|not signed|signer error|signature.*(invalid|error)|digest.*(mismatch|error)|exception'; then
+          if printf '%s\n' "$AAB_VERIFY_OUT" | grep -Eqi 'jar is unsigned|unsigned entries|SecurityException|signature file digest|invalid signature|signature.*does not match|digest.*(mismatch|does not match)|error:.*(signature|digest|unsigned)'; then
             echo "::error::AAB signature verification reported an unsigned or invalid entry." >&2
             exit 1
           fi
-          if [ "$AAB_VERIFY_STATUS" -ne 0 ]; then
-            if ! printf '%s\n' "$AAB_VERIFY_OUT" | grep -Eqi 'self-signed|certificate chain|not trusted|untrusted|certificate.*(expired|not valid)'; then
-              echo "::error::AAB jarsigner strict verification failed for an unexpected reason." >&2
-              exit 1
-            fi
-            echo "AAB verified (accepted expected self-signed upload-key strict warning)."
+          if [ "$AAB_VERIFY_STATUS" -ne 0 ] && ! printf '%s\n' "$AAB_VERIFY_OUT" | grep -q 'This jar contains entries whose signer certificate is self-signed\.'; then
+            echo "::error::AAB jarsigner verification failed for an unexpected reason." >&2
+            exit 1
           fi
           echo "Verified APK (SHA-256=${ACTUAL_CLEAN}) and signed AAB successfully."
 
