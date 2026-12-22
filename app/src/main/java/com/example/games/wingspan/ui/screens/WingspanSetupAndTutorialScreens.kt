@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -75,7 +74,6 @@ import com.example.core.ui.GuildMenuSectionHeader
 import com.example.games.wingspan.data.WingspanCatalog
 import com.example.games.wingspan.data.WingspanExpansionInfo
 import com.example.games.wingspan.model.Habitat
-import com.example.games.wingspan.model.WingspanExpansion
 import com.example.games.wingspan.ui.WingspanStrings
 import com.example.games.wingspan.ui.components.WingspanHabitatBadge
 import com.example.games.wingspan.ui.components.WingspanPillChip
@@ -88,9 +86,6 @@ import com.example.games.wingspan.viewmodel.WingspanUiState
 @Composable
 fun WingspanSetupScreen(
     uiState: WingspanUiState,
-    onToggleExpansion: (WingspanExpansion) -> Unit,
-    onSelectAllExpansions: () -> Unit,
-    onClearExpansions: () -> Unit,
     onSetPlayerCount: (Int) -> Unit,
     onUpdateSeatName: (Int, String) -> Unit,
     onToggleSeatBot: (Int) -> Unit,
@@ -375,9 +370,6 @@ fun WingspanSetupScreen(
         WingspanMatchSettingsSheet(
             uiState = uiState,
             strings = strings,
-            onToggleExpansion = onToggleExpansion,
-            onSelectAllExpansions = onSelectAllExpansions,
-            onClearExpansions = onClearExpansions,
             onCycleBotDifficulty = onCycleBotDifficulty,
             onSetSeatBotLevel = onSetSeatBotLevel,
             onDismiss = { showSettingsSheet = false },
@@ -393,9 +385,6 @@ fun WingspanSetupScreen(
 private fun WingspanMatchSettingsSheet(
     uiState: WingspanUiState,
     strings: WingspanStrings,
-    onToggleExpansion: (WingspanExpansion) -> Unit,
-    onSelectAllExpansions: () -> Unit,
-    onClearExpansions: () -> Unit,
     onCycleBotDifficulty: (Int) -> Unit,
     onSetSeatBotLevel: ((Int, Int) -> Unit)?,
     onDismiss: () -> Unit,
@@ -409,46 +398,25 @@ private fun WingspanMatchSettingsSheet(
     ) {
         GuildMenuSectionHeader(title = strings.expansionsTitle)
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("wingspan_expansions_always_enabled"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            FilterChip(
-                selected = uiState.expansions.isEmpty(),
-                onClick = {
-                    haptics.cardTap()
-                    onClearExpansions()
-                },
-                label = {
-                    Text(strings.baseOnly, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("wingspan_expansion_base_only"),
+            Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = null,
+                tint = WingspanTokens.positiveText(),
+                modifier = Modifier.size(16.dp),
             )
-            FilterChip(
-                selected = uiState.expansions.size == WingspanExpansion.entries.size,
-                onClick = {
-                    haptics.cardTap()
-                    onSelectAllExpansions()
-                },
-                label = {
-                    Text(strings.allExpansions, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("wingspan_expansion_all"),
+            Text(
+                text = strings.allExpansionsEnabled,
+                color = WingspanTokens.positiveText(),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
             )
         }
-        Text(
-            text = strings.t(
-                "${strings.digits(uiState.expansions.size)} of ${strings.digits(WingspanExpansion.entries.size)} expansions selected",
-                "${strings.digits(uiState.expansions.size)} از ${strings.digits(WingspanExpansion.entries.size)} بسته الحاقی انتخاب شد"
-            ),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 11.5.sp,
-        )
         val infos = remember { WingspanCatalog.expansionInfos() }
         infos.chunked(2).forEach { pair ->
             Row(
@@ -458,12 +426,7 @@ private fun WingspanMatchSettingsSheet(
                 pair.forEach { info ->
                     WingspanExpansionCard(
                         info = info,
-                        selected = info.expansion in uiState.expansions,
                         strings = strings,
-                        onClick = {
-                            haptics.cardTap()
-                            onToggleExpansion(info.expansion)
-                        },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("wingspan_expansion_${info.expansion.name.lowercase()}"),
@@ -617,26 +580,19 @@ private fun SeatRow(
 @Composable
 internal fun WingspanExpansionCard(
     info: WingspanExpansionInfo,
-    selected: Boolean,
     strings: WingspanStrings,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(18.dp)
     Box(
         modifier = modifier
             .height(150.dp)
-            .shadow(if (selected) 9.dp else 3.dp, shape)
+            .shadow(9.dp, shape)
             .clip(shape)
             .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) WingspanTokens.GoldBright else WingspanTokens.Gold.copy(alpha = 0.4f),
+                width = 2.dp,
+                color = WingspanTokens.GoldBright,
                 shape = shape,
-            )
-            .selectable(
-                selected = selected,
-                role = Role.Checkbox,
-                onClick = onClick,
             ),
     ) {
         AsyncDrawableImage(
@@ -663,18 +619,16 @@ internal fun WingspanExpansionCard(
                 .padding(7.dp)
                 .size(25.dp)
                 .clip(CircleShape)
-                .background(if (selected) WingspanTokens.GoldBright else WingspanArtPalette.C_77101B17)
+                .background(WingspanTokens.GoldBright)
                 .border(1.dp, WingspanTokens.GoldPale.copy(alpha = 0.85f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = null,
-                    tint = WingspanArtPalette.C_FF33240A,
-                    modifier = Modifier.size(15.dp),
-                )
-            }
+            Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = null,
+                tint = WingspanArtPalette.C_FF33240A,
+                modifier = Modifier.size(15.dp),
+            )
         }
         Column(
             modifier = Modifier
@@ -870,7 +824,10 @@ fun WingspanTutorialScreen(
                 // Expansion gallery
                 SectionHeader(
                     title = strings.expansionsTitle,
-                    subtitle = strings.t("Expand the flock any way you like.", "گله را به هر شکلی که می‌خواهید گسترش دهید."),
+                    subtitle = strings.t(
+                        "All four expansions are always included in every match.",
+                        "هر چهار بسته الحاقی همیشه در هر بازی فعال‌اند."
+                    ),
                 )
                 WingspanCatalog.expansionInfos().forEach { info ->
                     val shape = RoundedCornerShape(18.dp)

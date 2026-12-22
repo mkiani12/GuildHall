@@ -884,8 +884,8 @@ fun WingspanRulesDialog(
         RulesSection(
             title = strings.t("2 · Playing a Bird", "۲ · بازی کردن پرنده"),
             body = strings.t(
-                "Pay the bird's food cost shown on its card, then pay eggs equal to the number of birds already in the chosen habitat row (slots 1–5 cost 0–4 eggs). Two food of any kind may substitute for one needed food, and Nectar (when enabled) is wild. When played, the bird's white power triggers immediately. On later habitat actions, each brown power in that row triggers automatically in row order.",
-                "هزینه غذای کارت را بپردازید، سپس به تعداد پرندگان موجود در ردیف زیستگاه انتخاب‌شده تخم بپردازید (جایگاه‌های ۱ تا ۵ هزینه ۰ تا ۴ تخم دارند). دو غذای دلخواه می‌تواند جای یک غذای موردنیاز را بگیرد و شهد (در صورت فعال بودن) غذای همه‌کاره است. قدرت سفید هنگام بازی فوراً فعال می‌شود و قدرت‌های قهوه‌ای در کنش‌های بعدی همان ردیف به‌ترتیب ردیف فعال می‌شوند."
+                "Pay the bird's food cost shown on its card, then pay eggs equal to the number of birds already in the chosen habitat row (slots 1–5 cost 0–4 eggs). Two food of any kind may substitute for one needed food, and Nectar is wild. When played, the bird's white power triggers immediately. On later habitat actions, each brown power in that row triggers automatically in row order.",
+                "هزینه غذای کارت را بپردازید، سپس به تعداد پرندگان موجود در ردیف زیستگاه انتخاب‌شده تخم بپردازید (جایگاه‌های ۱ تا ۵ هزینه ۰ تا ۴ تخم دارند). دو غذای دلخواه می‌تواند جای یک غذای موردنیاز را بگیرد و شهد غذای همه‌کاره است. قدرت سفید هنگام بازی فوراً فعال می‌شود و قدرت‌های قهوه‌ای در کنش‌های بعدی همان ردیف به‌ترتیب ردیف فعال می‌شوند."
             ),
         )
         RulesSection(
@@ -898,8 +898,8 @@ fun WingspanRulesDialog(
         RulesSection(
             title = strings.t("4 · Final Scoring", "۴ · امتیاز نهایی"),
             body = strings.t(
-                "Add up: printed bird points + 1 VP per egg + 1 VP per cached food + 1 VP per tucked card + bonus card matches + round-goal points + yellow game-end bird powers (plus nectar majorities and Duet bonus when those expansions are on). Ties are broken by most unused food.",
-                "جمع کنید: امتیاز چاپی پرندگان + ۱ امتیاز برای هر تخم + ۱ امتیاز برای هر غذای ذخیره‌شده + ۱ امتیاز برای هر کارت جاسازی‌شده + امتیاز کارت جایزه + امتیاز اهداف دور + قدرت‌های پایان‌بازی زرد (به‌همراه اکثریت شهد و پاداش دوئت اگر بسته‌ها فعال باشند). در تساوی، غذای استفاده‌نشده بیشتر برنده است."
+                "Add up: printed bird points + 1 VP per egg + 1 VP per cached food + 1 VP per tucked card + bonus card matches + round-goal points + yellow game-end bird powers, plus nectar majorities and the Duet bonus from the always-enabled expansions. Ties are broken by most unused food.",
+                "جمع کنید: امتیاز چاپی پرندگان + ۱ امتیاز برای هر تخم + ۱ امتیاز برای هر غذای ذخیره‌شده + ۱ امتیاز برای هر کارت جاسازی‌شده + امتیاز کارت جایزه + امتیاز اهداف دور + قدرت‌های پایان‌بازی زرد، به‌همراه اکثریت شهد و پاداش دوئت از بسته‌های همیشه‌فعال. در تساوی، غذای استفاده‌نشده بیشتر برنده است."
             ),
         )
         Text(

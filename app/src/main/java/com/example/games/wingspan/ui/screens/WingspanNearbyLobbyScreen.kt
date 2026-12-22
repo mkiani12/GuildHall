@@ -14,10 +14,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -47,7 +49,6 @@ import com.example.core.ui.GuildLobbySettingsSummaryCard
 import com.example.core.ui.GuildMatchSettingsSheet
 import com.example.core.ui.GuildMenuSectionHeader
 import com.example.games.wingspan.data.WingspanCatalog
-import com.example.games.wingspan.model.WingspanExpansion
 import com.example.games.wingspan.ui.WingspanStrings
 import com.example.games.wingspan.ui.components.WingspanRulesDialog
 import com.example.games.wingspan.ui.theme.WingspanTokens
@@ -63,9 +64,6 @@ fun WingspanNearbyLobbyScreen(
     onConnectTable: (endpointId: String, tableName: String, hostId: String?) -> Unit,
     onStopNearby: () -> Unit,
     onSetPlayerCount: (Int) -> Unit,
-    onToggleExpansion: (WingspanExpansion) -> Unit,
-    onSelectAllExpansions: () -> Unit,
-    onClearExpansions: () -> Unit,
     onSetVoiceEnabled: (Boolean) -> Unit,
     onStartNearbyMatch: () -> Unit,
 ) {
@@ -370,42 +368,25 @@ fun WingspanNearbyLobbyScreen(
         ) {
             GuildMenuSectionHeader(title = strings.expansionsTitle)
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("wingspan_nearby_expansions_always_enabled"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                FilterChip(
-                    selected = uiState.expansions.isEmpty(),
-                    onClick = {
-                        haptics.cardTap()
-                        onClearExpansions()
-                    },
-                    label = { Text(strings.baseOnly, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("wingspan_nearby_expansion_base_only"),
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = WingspanTokens.positiveText(),
+                    modifier = Modifier.size(16.dp),
                 )
-                FilterChip(
-                    selected = uiState.expansions.size == WingspanExpansion.entries.size,
-                    onClick = {
-                        haptics.cardTap()
-                        onSelectAllExpansions()
-                    },
-                    label = { Text(strings.allExpansions, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("wingspan_nearby_expansion_all"),
+                Text(
+                    text = strings.allExpansionsEnabled,
+                    color = WingspanTokens.positiveText(),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
-            Text(
-                text = strings.t(
-                    "${strings.digits(uiState.expansions.size)} of ${strings.digits(WingspanExpansion.entries.size)} expansions selected",
-                    "${strings.digits(uiState.expansions.size)} از ${strings.digits(WingspanExpansion.entries.size)} بسته الحاقی انتخاب شد"
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.5.sp,
-            )
             val infos = remember { WingspanCatalog.expansionInfos() }
             infos.chunked(2).forEach { pair ->
                 Row(
@@ -415,12 +396,7 @@ fun WingspanNearbyLobbyScreen(
                     pair.forEach { info ->
                         WingspanExpansionCard(
                             info = info,
-                            selected = info.expansion in uiState.expansions,
                             strings = strings,
-                            onClick = {
-                                haptics.cardTap()
-                                onToggleExpansion(info.expansion)
-                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("wingspan_nearby_expansion_${info.expansion.name.lowercase()}"),

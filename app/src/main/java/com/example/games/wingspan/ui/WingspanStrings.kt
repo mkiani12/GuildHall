@@ -184,9 +184,8 @@ class WingspanStrings(val isPersian: Boolean) {
     val handHidden: String get() = t("Hand hidden", "دست پنهان")
     val handHiddenNote: String get() = t("Bird cards stay face down during another player's turn.", "کارت‌های پرنده در نوبت بازیکن دیگر پشت‌رو می‌مانند.")
     val expansionsTitle: String get() = t("Expansions", "بسته‌های الحاقی")
-    val expansionsSubtitle: String get() = t("Base game included. Switch on any combination of expansions.", "بازی پایه همراه است. هر ترکیبی از بسته‌ها را روشن کنید.")
-    val baseOnly: String get() = t("Base only", "فقط پایه")
-    val allExpansions: String get() = t("All expansions", "همه بسته‌ها")
+    val expansionsSubtitle: String get() = t("All four expansions are always enabled.", "هر چهار بسته الحاقی همیشه فعال هستند.")
+    val allExpansionsEnabled: String get() = t("All 4 expansions enabled", "هر ۴ بسته الحاقی فعال است")
     val tableTitle: String get() = t("The Table", "میز بازی")
     val playersLabel: String get() = t("Players", "بازیکنان")
     val youLabel: String get() = t("You", "شما")
@@ -254,11 +253,8 @@ class WingspanStrings(val isPersian: Boolean) {
     fun vpShort(n: Int): String =
         if (isPersian) "${digits(n)} امتیاز" else "$n VP"
 
-    fun expansionSummary(count: Int): String = when {
-        count <= 0 -> t("Base game", "بازی پایه")
-        count >= 4 -> t("4 of 4 expansions", "۴ از ۴ بسته الحاقی")
-        else -> t("$count of 4 expansions", "${digits(count)} از ۴ بسته الحاقی")
-    }
+    fun expansionSummary(count: Int): String =
+        if (count >= 4) t("All 4 expansions", "هر ۴ بسته الحاقی") else t("Base game", "بازی پایه")
 
     fun botSummary(levels: Set<Int>): String = when {
         levels.isEmpty() -> ""

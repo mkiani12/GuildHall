@@ -51,9 +51,6 @@ fun NavGraphBuilder.wingspanNavGraph(
         }
         WingspanSetupScreen(
             uiState = wingspanUiState,
-            onToggleExpansion = wingspanViewModel::toggleExpansion,
-            onSelectAllExpansions = wingspanViewModel::selectAllExpansions,
-            onClearExpansions = { wingspanViewModel.setExpansions(emptySet()) },
             onSetPlayerCount = wingspanViewModel::setPlayerCount,
             onUpdateSeatName = wingspanViewModel::updateSeatName,
             onToggleSeatBot = wingspanViewModel::toggleSeatBot,
@@ -86,9 +83,6 @@ fun NavGraphBuilder.wingspanNavGraph(
             onConnectTable = wingspanViewModel::connectToNearbyTable,
             onStopNearby = wingspanViewModel::stopNearbySession,
             onSetPlayerCount = wingspanViewModel::setPlayerCount,
-            onToggleExpansion = wingspanViewModel::toggleExpansion,
-            onSelectAllExpansions = wingspanViewModel::selectAllExpansions,
-            onClearExpansions = { wingspanViewModel.setExpansions(emptySet()) },
             onSetVoiceEnabled = wingspanViewModel::setNearbyVoiceChatEnabled,
             onStartNearbyMatch = {
                 wingspanViewModel.startNearbyMatchAsHost()

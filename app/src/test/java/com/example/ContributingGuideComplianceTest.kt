@@ -84,6 +84,33 @@ class ContributingGuideComplianceTest {
     }
 
     @Test
+    fun `GameCatalog cards use short titles and descriptions with player count ranges`() {
+        fun faDigits(value: Int): String = value.toString()
+            .map { ch -> if (ch.isDigit()) '۰' + (ch - '0') else ch }
+            .joinToString("")
+
+        GameCatalog.allGames.forEach { game ->
+            val enRange = if (game.minPlayers == game.maxPlayers) {
+                "${game.minPlayers}P"
+            } else {
+                "${game.minPlayers}–${game.maxPlayers}P"
+            }
+            val faRange = if (game.minPlayers == game.maxPlayers) {
+                "${faDigits(game.minPlayers)} نفره"
+            } else {
+                "${faDigits(game.minPlayers)} تا ${faDigits(game.maxPlayers)} نفر"
+            }
+            assertTrue("${game.gameId} EN title should be short: ${game.titleEn}", game.titleEn.length <= 18)
+            assertFalse("${game.gameId} EN title should not keep suffixes", game.titleEn.contains("Classic") || game.titleEn.contains("1965"))
+            assertFalse("${game.gameId} EN title should not keep colon taglines", game.titleEn.contains(":"))
+            assertFalse("${game.gameId} FA title should be short", game.titleFa.contains("کلاسیک") || game.titleFa.contains("۱۹۶۵"))
+            assertTrue("${game.gameId} badgeEn should begin with '$enRange · '", game.badgeEn.startsWith("$enRange · "))
+            assertTrue("${game.gameId} badgeFa should begin with '$faRange · '", game.badgeFa.startsWith("$faRange · "))
+            assertTrue("${game.gameId} badgeEn should stay concise", game.badgeEn.length <= 26)
+        }
+    }
+
+    @Test
     fun `Chinatown 6-year bot simulation finishes cleanly and yields ranked winner`() {
         val seats = listOf(
             LobbySeat(id = "b1", name = "Bot 1", colorIndex = 0, isBot = true),
