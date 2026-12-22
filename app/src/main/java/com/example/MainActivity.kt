@@ -574,7 +574,10 @@ fun GuildHallApp(
     }
     LaunchedEffect(uiState.activeOnlineRoom, currentRoute) {
         val onOnlineRoute = currentRoute == GuildHallRoutes.ONLINE_LOUNGE_PATTERN ||
-            currentRoute == GuildHallRoutes.POWERGRID_MATCH
+            (
+                currentRoute == GuildHallRoutes.POWERGRID_MATCH &&
+                    (powerGridUiState.isOnline || powerGridUiState.matchState == null)
+                )
         if (onOnlineRoute) {
             powerGridViewModel.syncOnlineRoom(uiState.activeOnlineRoom)
         } else if (powerGridUiState.isOnline) {
