@@ -89,6 +89,7 @@ import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.data.DowPanicDeck
 import com.example.games.deadofwinter.engine.DowEngine
+import com.example.games.deadofwinter.model.isAbilitySpent
 import com.example.games.deadofwinter.model.DowVariant
 import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowLocationState
@@ -1088,9 +1089,9 @@ fun DowColonyHubScreen(
                                     val canTriggerAbility = isMyTurn &&
                                         owner.id == viewer?.id &&
                                         def.isManualAbility &&
-                                        !surv.abilityUsedThisRound &&
+                                        def?.let { !it.isAbilitySpent(surv) } == true &&
                                         def.abilityText.isNotBlank() &&
-                                        (def.abilityCost == 0 || (selectedDieValue != null && selectedDieValue >= def.abilityCost))
+                                        (def.abilityCost == 0 || def.id == "fernanda_suarez" || (selectedDieValue != null && selectedDieValue >= def.abilityCost))
                                     DowSurvivorAbilityTooltipCard(
                                         survivor = surv,
                                         def = def,

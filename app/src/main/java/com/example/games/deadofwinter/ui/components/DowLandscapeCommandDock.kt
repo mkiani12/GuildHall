@@ -91,6 +91,7 @@ import com.example.core.ui.BeveledLacquerCtaButton
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.engine.DowEngine
+import com.example.games.deadofwinter.model.isAbilitySpent
 import com.example.games.deadofwinter.model.DowVariant
 import com.example.games.deadofwinter.model.DowAbilityKind
 import com.example.games.deadofwinter.model.DowGameState
@@ -774,7 +775,7 @@ private fun LazyListScope.dowDockSquadItems(
             val name = def?.let { if (strings.isPersian) it.nameFa else it.name } ?: surv.cardId
             val locName = DowBoard.nameFor(surv.locationId, strings.isPersian)
             val isSelected = surv.instanceId == selectedSurvivorId
-            val hasActiveAbility = def != null && def.isManualAbility && !surv.abilityUsedThisRound
+            val hasActiveAbility = def != null && def.isManualAbility && !def.isAbilitySpent(surv)
             val restVariantEnabled = state.settings.hasVariant(DowVariant.REST)
             val canRest = restVariantEnabled && isMyTurn && surv.locationId == DowBoard.COLONY_ID && !surv.restedThisTurn
 
@@ -969,7 +970,7 @@ private fun LazyListScope.dowDockSquadItems(
                                 Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = BurnishedGoldBright, modifier = Modifier.size(12.dp))
                                 Spacer(Modifier.width(3.dp))
                                 Text(
-                                    text = if (surv.abilityUsedThisRound) strings.t("Used", "استفاده‌شده") else strings.useAbility,
+                                    text = if (def != null && def.isAbilitySpent(surv)) strings.t("Used", "استفاده‌شده") else strings.useAbility,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = p.SnowdriftPaper,

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -31,10 +32,15 @@ import com.example.games.deadofwinter.model.DowAction
 import com.example.games.deadofwinter.model.DowActionOutcome
 import com.example.games.deadofwinter.model.DowActionStory
 import com.example.games.deadofwinter.model.DowActionTypes
+import com.example.games.deadofwinter.model.DowDiceRoll
+import com.example.games.deadofwinter.model.DowExposureFace
+import com.example.games.deadofwinter.debug.DowDebugScenarios
 import com.example.games.deadofwinter.model.DowGameSettings
 import com.example.games.deadofwinter.model.DowGameState
+import com.example.games.deadofwinter.model.DowStoryPhase
 import com.example.games.deadofwinter.ui.DowStrings
 import com.example.games.deadofwinter.ui.components.DOW_ACTION_STORY_DURATION_MS
+import com.example.games.deadofwinter.ui.components.DOW_ACTION_STORY_ROLL_DURATION_MS
 import com.example.games.deadofwinter.ui.components.DowActionStoryOverlay
 import com.example.games.deadofwinter.viewmodel.DowActionFeedback
 import java.io.File
@@ -42,6 +48,7 @@ import java.io.FileOutputStream
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -264,6 +271,7 @@ class DowActionStoryOverlayTest {
     @Test
     fun storyDurationConstantIsExactlySevenSeconds() {
         assertEquals(7_000L, DOW_ACTION_STORY_DURATION_MS)
+        assertEquals(4_000L, DOW_ACTION_STORY_ROLL_DURATION_MS)
         assertEquals(0, abs(7000L - 7_000L).toInt())
     }
 
@@ -320,5 +328,142 @@ class DowActionStoryOverlayTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("dow_action_story_card").assertDoesNotExist()
         assertTrue("Story should be consumed after 7 seconds", vm.uiState.value.actionStories.isEmpty())
+    }
+
+    @Test
+    fun preRollStoryCardLastsFourSecondsAndDoesNotSpoilTheDieResult() {
+        val preRoll = sampleStory(
+            id = 41L,
+            actionType = DowActionTypes.MOVE,
+            headline = "Alexis Grey travelled to Hospital",
+        ).copy(
+            phase = DowStoryPhase.PRE_ROLL,
+            introHeadlineEn = "Alexis Grey is travelling to Hospital",
+            introHeadlineFa = "الکسیس گری در حال سفر به بیمارستان است",
+            introDetailEn = "Police Station → Hospital",
+            introDetailFa = "ایستگاه پلیس ← بیمارستان",
+            detailEn = "Police Station → Hospital",
+            rollSummaryEn = "Exposure: Frostbite +1",
+            rollSummaryFa = "تاس خطر: سرمازدگی +۱",
+            exposureRolls = listOf(
+                DowDiceRoll(
+                    label = "Exposure",
+                    face = DowExposureFace.FROSTBITE.name,
+                    dieKind = "EXPOSURE_STANDARD",
+                    sides = 12,
+                ),
+            ),
+            frostbiteDelta = 1,
+        )
+        var finished = 0
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = true) {
+                DowActionStoryOverlay(
+                    story = preRoll,
+                    strings = DowStrings(isPersian = false),
+                    animationsEnabled = true,
+                    onFinished = { finished++ },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(1_200L)
+        composeTestRule.onNodeWithText("Alexis Grey is travelling to Hospital", substring = true).assertExists()
+        assertTrue(
+            "Pre-roll card must not spoil the exposure result",
+            composeTestRule.onAllNodesWithText("Frostbite", substring = true).fetchSemanticsNodes().isEmpty(),
+        )
+        composeTestRule.onNodeWithTag("dow_action_story_roll", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("dow_action_story_delta_frostbite", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(0, finished)
+
+        composeTestRule.mainClock.advanceTimeBy(2_700L)
+        assertEquals("Still inside the 4s pre-roll window", 0, finished)
+        composeTestRule.mainClock.advanceTimeBy(300L)
+        assertEquals("Pre-roll card ends at 4s", 1, finished)
+    }
+
+    @Test
+    fun exposureResultAndMatchingDeltaChipAreDeduplicated() {
+        val story = sampleStory(
+            id = 31L,
+            actionType = DowActionTypes.ATTACK_ZOMBIE,
+            headline = "Alexis Grey killed 1 zombie at Police Station",
+        ).copy(
+            detailEn = "Combat at Police Station",
+            detailFa = "نبرد در ایستگاه پلیس",
+            rollSummaryEn = "Exposure: Frostbite +1",
+            rollSummaryFa = "تاس خطر: سرمازدگی +۱",
+            exposureRolls = listOf(
+                DowDiceRoll(
+                    label = "Exposure",
+                    face = DowExposureFace.FROSTBITE.name,
+                    dieKind = "EXPOSURE_STANDARD",
+                    sides = 12,
+                ),
+            ),
+            frostbiteDelta = 1,
+        )
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = true) {
+                DowActionStoryOverlay(
+                    story = story,
+                    strings = DowStrings(isPersian = false),
+                    animationsEnabled = false,
+                    onFinished = {},
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(100L)
+        composeTestRule.onNodeWithTag("dow_action_story_roll", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("dow_action_story_delta_frostbite", useUnmergedTree = true)
+            .assertDoesNotExist()
+        assertEquals(
+            "Frostbite +1 must appear once, not as both an exposure chip and a delta chip",
+            1,
+            composeTestRule.onAllNodesWithText("Frostbite +1", substring = true)
+                .fetchSemanticsNodes().size,
+        )
+    }
+
+    @Test
+    fun storyPlaysPreRollThenD12ThenResultAndCarriesTheActionContext() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = DowSessionViewModel(app)
+        val scenario = DowDebugScenarios.build("move_exposure_frostbite")
+        assertNotNull(scenario)
+        assertTrue(vm.loadDebugScenario("move_exposure_frostbite"))
+        vm.debugRunScriptedAction(scenario!!.scriptedAction!!)
+
+        val story = vm.uiState.value.actionStories.firstOrNull()
+        assertNotNull("Action story must be queued", story)
+        assertEquals(DowStoryPhase.PRE_ROLL, story!!.phase)
+        assertTrue(
+            "Pre-roll statement should be in progress ('travelling'), got: ${story.introHeadlineEn}",
+            story.introHeadlineEn.contains("travelling", ignoreCase = true),
+        )
+        assertTrue(
+            "Result statement should use 'travelled', got: ${story.headlineEn}",
+            story.headlineEn.contains("travelled", ignoreCase = true),
+        )
+        assertTrue("Pre-roll copy must not spoil the die result", !story.introHeadlineEn.contains("Frostbite", ignoreCase = true))
+        assertNull("Rulebook order: no d12 before the story card finishes", vm.uiState.value.activeExposureRoll)
+
+        vm.consumeActionStory(story.id)
+        val roll = vm.uiState.value.activeExposureRoll
+        assertNotNull("Consuming the pre-roll story must queue the exposure d12", roll)
+        assertEquals("The same story stays queued for the result phase", DowStoryPhase.RESULT, vm.uiState.value.actionStories.first().phase)
+        assertTrue("d12 context must name the action", roll!!.contextEn.contains("Move", ignoreCase = true))
+        assertTrue("d12 context must name the survivor", roll.contextEn.contains("Alexis", ignoreCase = true))
+
+        vm.consumeActiveExposureRoll(roll.id)
+        assertNull(vm.uiState.value.activeExposureRoll)
+        assertEquals("Result story should remain up after the roll", DowStoryPhase.RESULT, vm.uiState.value.actionStories.first().phase)
+
+        vm.consumeActionStory(story.id)
+        assertTrue("Result story should be consumed after its 4 seconds", vm.uiState.value.actionStories.isEmpty())
     }
 }

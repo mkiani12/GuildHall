@@ -83,7 +83,8 @@ class DowDebugScenariosTest {
                 if (outcome.accepted && def.abilityCost > 0) {
                     val spentBefore = state.players[0].dice.count { !it.spent }
                     val spentAfter = outcome.state.players[0].dice.count { !it.spent }
-                    if (spentAfter != spentBefore - 1) failures += "${def.id}: cost ${def.abilityCost} did not spend exactly one die"
+                    val expectedSpent = if (def.id == "fernanda_suarez") 2 else 1
+                    if (spentAfter != spentBefore - expectedSpent) failures += "${def.id}: cost ${def.abilityCost} did not spend exactly $expectedSpent die/dice"
                 }
                 // Already-used edge: once-per-round abilities must reject a second use.
                 if (def.abilityOncePerRound) {
@@ -94,7 +95,7 @@ class DowDebugScenariosTest {
                     if (usedOutcome.accepted) failures += "${def.id}: second use in same round was accepted"
                 }
                 // Insufficient die cost edge.
-                if (def.abilityCost > 1) {
+                if (def.abilityCost > 1 && def.id != "fernanda_suarez") {
                     val poorState = DowDebugScenarios.withDice(state, DowDebugScenarios.P1, listOf(1, 1, 1))
                     val poorOutcome = DowEngine.applyAction(poorState, action, Random(19))
                     if (poorOutcome.accepted) failures += "${def.id}: ability succeeded with rank-1 dice despite cost ${def.abilityCost}"

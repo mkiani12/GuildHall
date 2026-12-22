@@ -21,6 +21,8 @@ import com.example.games.deadofwinter.model.DowActiveCrossroads
 import com.example.games.deadofwinter.model.DowBotDifficulty
 import com.example.games.deadofwinter.model.DowDiceRoll
 import com.example.games.deadofwinter.model.DowDieInstance
+import com.example.games.deadofwinter.model.DowExposureFace
+import com.example.games.deadofwinter.model.DowEffectType
 import com.example.games.deadofwinter.model.DowGameSettings
 import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowModule
@@ -29,6 +31,7 @@ import com.example.games.deadofwinter.model.DowPendingSearch
 import com.example.games.deadofwinter.model.DowPhase
 import com.example.games.deadofwinter.model.DowRngState
 import com.example.games.deadofwinter.model.DowSet
+import com.example.games.deadofwinter.model.DowStoryPhase
 import com.example.games.deadofwinter.model.DowVariant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -495,6 +498,158 @@ class DowDiceProbabilityTest {
         assertEquals("Cap is the candidate count, not 12", 2, capped.allSurvivors().count { it.second.isDead })
     }
 
+    @Test
+    fun travelBiteCreatesPendingSpreadAtDestinationForLowestInfluenceSurvivor() {
+        // Rulebook p.11 note: if a moved survivor is bitten, the bite spreads at the location
+        // they just moved to. The controller of the lowest-influence survivor there must choose.
+        val bite = faceIndex(DowDiceSystem.EXPOSURE_STANDARD, DowDieSymbol.BITTEN)
+        val base = state(players = 3)
+            .withSurvivor(0, 0, "alexis_grey", DowBoard.COLONY_ID)
+            .withSurvivor(1, 0, "carla_thompson", DowBoard.HOSPITAL)
+            .withSurvivor(2, 0, "arthur_thurston", DowBoard.HOSPITAL)
+        val mover = base.players[0].survivors[0]
+        val moveAction = DowAction(
+            senderId = base.players[0].id,
+            actionType = DowActionTypes.MOVE,
+            survivorId = mover.instanceId,
+            destinationId = DowBoard.HOSPITAL,
+        )
+        val outcome = DowEngine.applyAction(base, moveAction, FixedRandom(intArrayOf(bite)))
+        assertTrue(outcome.accepted)
+        assertTrue(
+            "Moved survivor dies from the bite",
+            outcome.state.playerById(base.players[0].id)!!.survivorById(mover.instanceId)!!.isDead,
+        )
+        val pending = outcome.state.pendingBite
+        assertNotNull("Bite must pause for a Kill/Roll choice instead of auto-resolving", pending)
+        assertEquals("Spread happens at the destination location", DowBoard.HOSPITAL, pending!!.locationId)
+        val survivorsAtHospital = outcome.state.survivorsAt(DowBoard.HOSPITAL)
+        assertEquals("No automatic chain kills while waiting for the choice", 2, survivorsAtHospital.size)
+        val lowest = survivorsAtHospital.minByOrNull { (player, survivor) ->
+            DowEngine.survivorInfluence(outcome.state, player, survivor)
+        }!!
+        assertEquals(lowest.second.instanceId, pending.targetSurvivorId)
+        assertEquals(lowest.first.id, pending.waitingForPlayerId)
+
+        val moveStory = com.example.games.deadofwinter.viewmodel.DowActionFeedback.storyFor(
+            sequence = 1L,
+            previous = base,
+            next = outcome.state,
+            action = moveAction,
+            outcome = outcome,
+            localPlayerId = base.players[0].id,
+        )
+        assertNotNull(moveStory)
+        assertEquals(DowStoryPhase.PRE_ROLL, moveStory!!.phase)
+        assertTrue(moveStory.introHeadlineEn.contains("travelling", ignoreCase = true))
+        assertTrue(
+            "Result story must clearly announce the spread and who must choose",
+            moveStory.biteAlertEn.contains("must choose", ignoreCase = true) &&
+                moveStory.biteAlertEn.contains("Hospital", ignoreCase = true),
+        )
+    }
+
+    @Test
+    fun biteSpreadChoiceRollKillsOnNonBlankAndPassesToNextLowestInfluence() {
+        val base = state(players = 3)
+            .withSurvivor(0, 0, "alexis_grey", DowBoard.HOSPITAL)
+            .withSurvivor(1, 0, "carla_thompson", DowBoard.HOSPITAL)
+            .withSurvivor(2, 0, "arthur_thurston", DowBoard.HOSPITAL)
+        val source = base.players[0].survivors[0]
+        val deadSource = base.copy(
+            players = base.players.map { player ->
+                player.copy(
+                    survivors = player.survivors.map {
+                        if (it.instanceId == source.instanceId) it.copy(isDead = true) else it
+                    },
+                )
+            },
+        )
+        val pendingState = DowEngine.beginBiteSpread(deadSource, base.players[0].id, source.instanceId)
+        val pending = requireNotNull(pendingState.pendingBite)
+        val rollAction = DowAction(
+            senderId = pending.waitingForPlayerId ?: pending.targetPlayerId,
+            actionType = DowActionTypes.CHOOSE_BITE_SPREAD,
+            biteChoice = DowBiteChoice.ROLL.name,
+        )
+        val nonBlank = faceIndex(DowDiceSystem.EXPOSURE_STANDARD, DowDieSymbol.WOUND)
+        val outcome = DowEngine.applyAction(pendingState, rollAction, FixedRandom(intArrayOf(nonBlank)))
+        assertTrue(outcome.accepted)
+        assertEquals(1, outcome.rolls.count { it.label == "Bite spread" })
+        assertTrue(
+            "Any non-blank spread roll kills the threatened survivor",
+            outcome.state.allSurvivors().any { it.second.instanceId == pending.targetSurvivorId && it.second.isDead },
+        )
+        val nextPending = outcome.state.pendingBite
+        assertNotNull("Bite passes to the next lowest-influence survivor at the same location", nextPending)
+        assertEquals(DowBoard.HOSPITAL, nextPending!!.locationId)
+        val remaining = outcome.state.survivorsAt(DowBoard.HOSPITAL)
+        assertEquals(1, remaining.size)
+        assertEquals(remaining.single().second.instanceId, nextPending.targetSurvivorId)
+
+        val story = com.example.games.deadofwinter.viewmodel.DowActionFeedback.storyFor(
+            sequence = 2L,
+            previous = pendingState,
+            next = outcome.state,
+            action = rollAction,
+            outcome = outcome,
+            localPlayerId = pending.waitingForPlayerId,
+        )
+        assertNotNull(story)
+        assertEquals(DowStoryPhase.PRE_ROLL, story!!.phase)
+        assertEquals(listOf("Bite spread"), story.exposureRolls.map { it.label })
+        assertTrue(story.rollSummaryEn.startsWith("Bite spread:"))
+        assertTrue(story.biteAlertEn.contains("must choose", ignoreCase = true))
+    }
+
+    @Test
+    fun biteSpreadKillAndBlankRollStopTheChain() {
+        val base = state(players = 2)
+            .withSurvivor(0, 0, "alexis_grey", DowBoard.HOSPITAL)
+            .withSurvivor(1, 0, "carla_thompson", DowBoard.HOSPITAL)
+        val source = base.players[0].survivors[0]
+        val pendingState = DowEngine.beginBiteSpread(base, base.players[0].id, source.instanceId)
+        val pending = requireNotNull(pendingState.pendingBite)
+
+        val killAction = DowAction(
+            senderId = pending.waitingForPlayerId ?: pending.targetPlayerId,
+            actionType = DowActionTypes.CHOOSE_BITE_SPREAD,
+            biteChoice = DowBiteChoice.KILL.name,
+        )
+        val killed = DowEngine.applyAction(pendingState, killAction, FixedRandom(intArrayOf(0)))
+        assertTrue(killed.accepted)
+        assertNull(killed.state.pendingBite)
+        assertTrue(killed.rolls.isEmpty())
+        assertTrue(killed.state.allSurvivors().any { it.second.instanceId == pending.targetSurvivorId && it.second.isDead })
+        val killStory = com.example.games.deadofwinter.viewmodel.DowActionFeedback.storyFor(
+            sequence = 3L,
+            previous = pendingState,
+            next = killed.state,
+            action = killAction,
+            outcome = killed,
+            localPlayerId = pending.waitingForPlayerId,
+        )
+        assertNotNull(killStory)
+        assertEquals(DowStoryPhase.RESULT, killStory!!.phase)
+        assertTrue(killStory.headlineEn.contains("sacrifices", ignoreCase = true))
+
+        val rollAction = DowAction(
+            senderId = pending.waitingForPlayerId ?: pending.targetPlayerId,
+            actionType = DowActionTypes.CHOOSE_BITE_SPREAD,
+            biteChoice = DowBiteChoice.ROLL.name,
+        )
+        val blank = faceIndex(DowDiceSystem.EXPOSURE_STANDARD, DowDieSymbol.BLANK)
+        val saved = DowEngine.applyAction(pendingState, rollAction, FixedRandom(intArrayOf(blank)))
+        assertTrue(saved.accepted)
+        assertNull("Blank stops the bite chain", saved.state.pendingBite)
+        assertTrue(
+            "Blank saves the threatened survivor",
+            saved.state.allSurvivors().any { it.second.instanceId == pending.targetSurvivorId && !it.second.isDead },
+        )
+        assertEquals(1, saved.rolls.count { it.label == "Bite spread" })
+        assertTrue(saved.rolls.single().face.equals(DowExposureFace.BLANK.name, ignoreCase = true))
+    }
+
     // -----------------------------------------------------------------------
     // 6. Frostbite upkeep and per-survivor wound limit
     // -----------------------------------------------------------------------
@@ -623,6 +778,40 @@ class DowDiceProbabilityTest {
             FixedRandom(intArrayOf(bite)),
         )
         assertTrue(bitten.state.players[0].survivors[0].isDead)
+    }
+
+    @Test
+    fun attackKillsZombieFirstThenBiteStillKillsTheAttacker() {
+        // Rulebook p.8/10/13: the targeted zombie is killed first, then the attacker rolls exposure.
+        // A bitten result kills the attacker, but it does not undo the zombie kill.
+        val bite = faceIndex(DowDiceSystem.EXPOSURE_STANDARD, DowDieSymbol.BITTEN)
+        var base = state()
+            .withSurvivor(0, 0, "alexis_grey", DowBoard.POLICE)
+            .withSurvivor(1, 0, "carla_thompson", DowBoard.COLONY_ID)
+            .withDice(0, listOf(6))
+            .withLocation(DowBoard.POLICE, zombies = 1)
+        val attacker = base.players[0].survivors[0]
+        val outcome = DowEngine.applyAction(
+            base,
+            DowAction(
+                senderId = base.players[0].id,
+                actionType = DowActionTypes.ATTACK_ZOMBIE,
+                survivorId = attacker.instanceId,
+                dieIndex = 0,
+            ),
+            FixedRandom(intArrayOf(bite)),
+        )
+        assertTrue(outcome.accepted)
+        assertEquals(
+            "Zombie must still be killed even when the attack exposure roll is a bite",
+            0,
+            outcome.state.locations[DowBoard.POLICE]!!.zombies,
+        )
+        assertTrue(
+            "A bite exposure roll kills the attacking survivor",
+            outcome.state.playerById(base.players[0].id)!!.survivorById(attacker.instanceId)!!.isDead,
+        )
+        assertEquals(1, outcome.rolls.count { it.label == "Exposure" })
     }
 
     @Test
@@ -822,7 +1011,7 @@ class DowDiceProbabilityTest {
     }
 
     @Test
-    fun crossroadsExposureRollsThreeTypedDice() {
+    fun crossroadsExposureRollsThreeTypedDiceAndFeedsStoryPresentation() {
         var base = state(crossroads = true).withSurvivor(0, 0, "alexis_grey", DowBoard.GROCERY)
         val player = base.players[0]
         val survivor = player.survivors[0]
@@ -832,20 +1021,93 @@ class DowDiceProbabilityTest {
             crossroadsDeck = emptyList(),
         )
         val blank = faceIndex(DowDiceSystem.EXPOSURE_STANDARD, DowDieSymbol.BLANK)
+        val action = DowAction(
+            senderId = player.id,
+            actionType = DowActionTypes.RESOLVE_CROSSROADS,
+            optionIndex = 0,
+            survivorId = survivor.instanceId,
+        )
         val outcome = DowEngine.applyAction(
             base,
-            DowAction(
-                senderId = player.id,
-                actionType = DowActionTypes.RESOLVE_CROSSROADS,
-                optionIndex = 0,
-                survivorId = survivor.instanceId,
-            ),
+            action,
             FixedRandom(intArrayOf(blank)),
         )
         assertTrue(outcome.accepted)
         assertEquals(3, outcome.rolls.count { it.label == "Exposure" })
         assertEquals(3, outcome.rolls.count { it.dieKind == DowDiceSystem.EXPOSURE_STANDARD })
         assertTrue(outcome.rolls.all { it.sides == 12 && it.faceId != null && it.rank != null })
+        val story = com.example.games.deadofwinter.viewmodel.DowActionFeedback.storyFor(
+            sequence = 1L,
+            previous = base,
+            next = outcome.state,
+            action = action,
+            outcome = outcome,
+            localPlayerId = player.id,
+        )
+        assertNotNull(story)
+        assertEquals(
+            "Every crossroads exposure roll must reach the d12 presentation queue",
+            3,
+            story!!.exposureRolls.size,
+        )
+        assertTrue(story.rollSummaryEn.contains("Exposure ×3"))
+    }
+
+    @Test
+    fun everyCrossroadsOptionWithExposureEffectRollsTheExposureDie() {
+        val blank = faceIndex(DowDiceSystem.EXPOSURE_STANDARD, DowDieSymbol.BLANK)
+        var checked = 0
+        DowContent.crossroads.forEach { card ->
+            card.options.forEachIndexed { optionIndex, option ->
+                val expectedRolls = option.effects
+                    .filter { it.type == DowEffectType.EXPOSURE || it.type == DowEffectType.EXPOSURE_ALL }
+                    .sumOf { it.value.coerceAtLeast(1) }
+                if (expectedRolls == 0) return@forEachIndexed
+                var base = state(crossroads = true)
+                    .withSurvivor(0, 0, "alexis_grey", DowBoard.GROCERY)
+                    .withSurvivor(1, 0, "carla_thompson", DowBoard.GROCERY)
+                val player = base.players[0]
+                val survivor = player.survivors[0]
+                base = base.copy(
+                    activeCrossroads = DowActiveCrossroads(card.id, player.id, "MOVE"),
+                    drawnCrossroadsId = card.id,
+                    crossroadsDeck = emptyList(),
+                )
+                val action = DowAction(
+                    senderId = player.id,
+                    actionType = DowActionTypes.RESOLVE_CROSSROADS,
+                    optionIndex = optionIndex,
+                    survivorId = survivor.instanceId,
+                )
+                val outcome = DowEngine.applyAction(
+                    base,
+                    action,
+                    FixedRandom(IntArray(64) { blank }),
+                )
+                assertTrue("${card.id} option $optionIndex must resolve", outcome.accepted)
+                val exposureRolls = outcome.rolls.filter { it.label == "Exposure" && !it.face.isNullOrBlank() }
+                assertEquals(
+                    "${card.id} option $optionIndex must roll exposure ${expectedRolls}x",
+                    expectedRolls,
+                    exposureRolls.size,
+                )
+                val story = com.example.games.deadofwinter.viewmodel.DowActionFeedback.storyFor(
+                    sequence = 1L,
+                    previous = base,
+                    next = outcome.state,
+                    action = action,
+                    outcome = outcome,
+                    localPlayerId = player.id,
+                )
+                assertEquals(
+                    "${card.id} option $optionIndex must queue every roll for the d12 presentation",
+                    expectedRolls,
+                    story!!.exposureRolls.size,
+                )
+                checked++
+            }
+        }
+        assertTrue("Crossroads deck must contain exposure options", checked > 0)
     }
 
     // -----------------------------------------------------------------------

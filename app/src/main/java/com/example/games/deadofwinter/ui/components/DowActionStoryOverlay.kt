@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -66,6 +70,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -83,6 +88,8 @@ import com.example.games.deadofwinter.debug.DowDebugCategory
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.model.DowActionStory
 import com.example.games.deadofwinter.model.DowActionTypes
+import com.example.games.deadofwinter.model.DowExposureFace
+import com.example.games.deadofwinter.model.DowStoryPhase
 import com.example.games.deadofwinter.model.DowPlayEffect
 import com.example.games.deadofwinter.ui.DowStrings
 import kotlinx.coroutines.delay
@@ -91,8 +98,11 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** Every accepted action by any player shows its story moment for this long. */
+/** Every direct-result action story card stays up for this long. */
 const val DOW_ACTION_STORY_DURATION_MS = 7_000L
+
+/** Actions that roll exposure: 4 s spoiler-free pre-roll card, then d12, then 4 s result card. */
+const val DOW_ACTION_STORY_ROLL_DURATION_MS = 4_000L
 
 private const val STORY_ENTER_MS = 280f
 private const val STORY_EXIT_MS = 260f
@@ -213,20 +223,40 @@ fun DowActionStoryOverlay(
 ) {
     val current = story ?: return
     val storyId = current.id
-    val timeline = remember(storyId) { Animatable(0f) }
+    val storyPhase = current.phase
+    val isPreRoll = storyPhase == DowStoryPhase.PRE_ROLL
+    val storyDurationMs = if (current.exposureRolls.isNotEmpty()) {
+        DOW_ACTION_STORY_ROLL_DURATION_MS
+    } else {
+        DOW_ACTION_STORY_DURATION_MS
+    }
+    val timeline = remember(storyId, storyPhase) { Animatable(0f) }
     val latestOnFinished by rememberUpdatedState(onFinished)
     val latestAnimationsEnabled by rememberUpdatedState(animationsEnabled)
     val accent = remember(current.actionType) { storyVisual(current).second }
+    val layoutDirection = LocalLayoutDirection.current
+    val cutoutStart = WindowInsets.displayCutout.asPaddingValues().calculateStartPadding(layoutDirection)
+    // Keep the card clear of the landscape selfie-camera cutout on phones.
+    val storyStartPadding = maxOf(8.dp, cutoutStart + 12.dp)
+    val displayHeadline = if (isPreRoll) {
+        storyLocalized(
+            current.introHeadlineEn.ifBlank { current.headlineEn },
+            current.introHeadlineFa.ifBlank { current.headlineFa },
+            strings.isPersian,
+        )
+    } else {
+        storyLocalized(current.headlineEn, current.headlineFa, strings.isPersian)
+    }
 
-    LaunchedEffect(storyId) {
+    LaunchedEffect(storyId, storyPhase) {
         DowDebug.log(
             DowDebugCategory.STORY,
-            "Story shown #$storyId ${current.actionType}",
+            "Story shown #$storyId ${current.actionType} phase=$storyPhase",
             "headline=${current.headlineEn} actor=${current.actorName} survivor=${current.survivorCardId} target=${current.targetSurvivorCardId} deltas=z${current.zombiesDelta} w${current.woundsDelta} m${current.moraleDelta} f${current.foodDelta}",
         )
         if (!latestAnimationsEnabled) {
             timeline.snapTo(1f)
-            delay(DOW_ACTION_STORY_DURATION_MS)
+            delay(storyDurationMs)
             latestOnFinished(storyId)
             return@LaunchedEffect
         }
@@ -234,7 +264,7 @@ fun DowActionStoryOverlay(
         timeline.animateTo(
             targetValue = 1f,
             animationSpec = tween(
-                durationMillis = DOW_ACTION_STORY_DURATION_MS.toInt(),
+                durationMillis = storyDurationMs.toInt(),
                 easing = LinearEasing,
             ),
         )
@@ -242,18 +272,18 @@ fun DowActionStoryOverlay(
     }
 
     val animated = animationsEnabled
-    val rawTime = if (animated) timeline.value * DOW_ACTION_STORY_DURATION_MS else DOW_ACTION_STORY_DURATION_MS - 1f
+    val rawTime = if (animated) timeline.value * storyDurationMs else storyDurationMs - 1f
     val enterT = if (animated) (rawTime / STORY_ENTER_MS).coerceIn(0f, 1f) else 1f
     val exitT = if (animated) {
-        ((rawTime - (DOW_ACTION_STORY_DURATION_MS - STORY_EXIT_MS)) / STORY_EXIT_MS).coerceIn(0f, 1f)
+        ((rawTime - (storyDurationMs - STORY_EXIT_MS)) / STORY_EXIT_MS).coerceIn(0f, 1f)
     } else {
         0f
     }
     val storyAlpha = storyEaseOutCubic(enterT) * (1f - storyEaseOutCubic(exitT))
     val remainingSec = if (animated) {
-        ceil(((1f - timeline.value) * (DOW_ACTION_STORY_DURATION_MS / 1000f))).toInt().coerceAtLeast(0)
+        ceil(((1f - timeline.value) * (storyDurationMs / 1000f))).toInt().coerceAtLeast(0)
     } else {
-        7
+        (storyDurationMs / 1000L).toInt()
     }
 
     Box(
@@ -265,7 +295,7 @@ fun DowActionStoryOverlay(
         Surface(
             onClick = { latestOnFinished(storyId) },
             modifier = Modifier
-                .padding(top = 46.dp, start = 8.dp)
+                .padding(top = 46.dp, start = storyStartPadding)
                 .width(260.dp)
                 .graphicsLayer {
                     this.alpha = storyAlpha
@@ -408,7 +438,7 @@ fun DowActionStoryOverlay(
                         .testTag("dow_action_story_scene"),
                 )
 
-                // Outcome headline + detail.
+                // Outcome headline + detail (pre-roll phase shows only the in-progress action).
                 val textReveal = storySmooth(((rawTime - 620f) / 420f).coerceIn(0f, 1f))
                 Column(
                     modifier = Modifier.graphicsLayer {
@@ -418,7 +448,7 @@ fun DowActionStoryOverlay(
                     verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
                     Text(
-                        text = storyLocalized(current.headlineEn, current.headlineFa, strings.isPersian),
+                        text = displayHeadline,
                         fontSize = 13.sp,
                         lineHeight = 15.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -427,7 +457,17 @@ fun DowActionStoryOverlay(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("dow_action_story_headline"),
                     )
-                    val detail = storyLocalized(current.detailEn, current.detailFa, strings.isPersian)
+                    val rawDetail = if (isPreRoll) {
+                        storyLocalized(current.introDetailEn, current.introDetailFa, strings.isPersian)
+                    } else {
+                        storyLocalized(current.detailEn, current.detailFa, strings.isPersian)
+                    }
+                    val rollSummary = storyLocalized(current.rollSummaryEn, current.rollSummaryFa, strings.isPersian)
+                    val detail = if (!isPreRoll && rollSummary.isNotBlank()) {
+                        rawDetail.replace(Regex("\\s*·\\s*(Exposure|تاس خطر):[^·]*"), "").trim()
+                    } else {
+                        rawDetail
+                    }
                     if (detail.isNotBlank()) {
                         Text(
                             text = detail,
@@ -438,12 +478,50 @@ fun DowActionStoryOverlay(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    if (!isPreRoll) {
+                        val biteAlert = storyLocalized(current.biteAlertEn, current.biteAlertFa, strings.isPersian)
+                        if (biteAlert.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(9.dp),
+                                color = DeadOfWinterPalette.BiohazardCrimson.copy(alpha = 0.20f),
+                                border = BorderStroke(1.1.dp, DeadOfWinterPalette.BiohazardCrimson),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp)
+                                    .testTag("dow_action_story_bite_alert"),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Dangerous,
+                                        contentDescription = null,
+                                        tint = DeadOfWinterPalette.BiohazardCrimson,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = biteAlert,
+                                        fontSize = 9.5.sp,
+                                        lineHeight = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = DeadOfWinterPalette.SnowdriftPaper,
+                                        maxLines = 4,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
-                // Result chips: dice/exposure result and board deltas.
-                StoryResultChips(story = current, strings = strings, accent = accent, rawTime = rawTime)
+                // Result chips appear only in the post-roll result phase (never spoil the die).
+                if (!isPreRoll) {
+                    StoryResultChips(story = current, strings = strings, accent = accent, rawTime = rawTime)
+                }
 
-                // 7-second story progress bar.
+                // Story progress bar.
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -918,6 +996,14 @@ private fun StoryResultChips(
     val reveal = storySmooth(((rawTime - 820f) / 450f).coerceIn(0f, 1f))
     data class Chip(val text: String, val tint: Color, val tag: String)
 
+    val exposureFaces = story.exposureRolls
+        .filter { it.label == "Exposure" }
+        .mapNotNull { it.face?.trim()?.uppercase() }
+    val exposureWounds = exposureFaces.count { it == DowExposureFace.WOUND.name }
+    val exposureFrostbite = exposureFaces.count { it == DowExposureFace.FROSTBITE.name }
+    val woundsAlreadyShown = exposureWounds > 0 && story.woundsDelta == exposureWounds
+    val frostbiteAlreadyShown = exposureFrostbite > 0 && story.frostbiteDelta == exposureFrostbite
+
     val chips = buildList {
         val roll = storyLocalized(story.rollSummaryEn, story.rollSummaryFa, strings.isPersian)
         if (roll.isNotBlank()) add(Chip(roll, DeadOfWinterPalette.FrostbiteCyan, "dow_action_story_roll"))
@@ -928,14 +1014,14 @@ private fun StoryResultChips(
                 "dow_action_story_delta_zombies",
             ),
         )
-        if (story.woundsDelta != 0) add(
+        if (story.woundsDelta != 0 && !woundsAlreadyShown) add(
             Chip(
                 "${strings.t("Wounds", "زخم‌ها")} ${strings.signed(story.woundsDelta)}",
                 DeadOfWinterPalette.MoraleHeart,
                 "dow_action_story_delta_wounds",
             ),
         )
-        if (story.frostbiteDelta != 0) add(
+        if (story.frostbiteDelta != 0 && !frostbiteAlreadyShown) add(
             Chip(
                 "${strings.t("Frostbite", "سرمازدگی")} ${strings.signed(story.frostbiteDelta)}",
                 DeadOfWinterPalette.FrostbiteCyan,

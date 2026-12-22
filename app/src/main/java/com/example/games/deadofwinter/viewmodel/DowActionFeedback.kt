@@ -3,11 +3,13 @@ package com.example.games.deadofwinter.viewmodel
 import com.example.core.audio.BoardSfx
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
+import com.example.games.deadofwinter.engine.DowBiteChoice
 import com.example.games.deadofwinter.engine.DowPacingDirector
 import com.example.games.deadofwinter.model.DowAction
 import com.example.games.deadofwinter.model.DowActionOutcome
 import com.example.games.deadofwinter.model.DowActionStory
 import com.example.games.deadofwinter.model.DowActionTypes
+import com.example.games.deadofwinter.model.DowStoryPhase
 import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowPlayEffect
 import com.example.games.deadofwinter.model.DowExposureFace
@@ -56,7 +58,7 @@ object DowActionFeedback {
         DowActionTypes.DRAW_PANIC_CARD, DowActionTypes.RESOLVE_PANIC -> "Panic" to "وحشت"
         DowActionTypes.TOGGLE_REST -> "Rest" to "استراحت"
         DowActionTypes.DRAW_SCAVENGER_GEAR, DowActionTypes.RESOLVE_SCAVENGER_GEAR -> "Gear" to "تجهیزات"
-        DowActionTypes.CHOOSE_BITE_SPREAD -> "Bite" to "گاز"
+        DowActionTypes.CHOOSE_BITE_SPREAD -> "Bite Spread" to "گسترش گازگرفتگی"
         DowActionTypes.VOTE_TO_EXILE, DowActionTypes.CAST_EXILE_VOTE -> "Vote" to "رأی"
         DowActionTypes.HAND_OFF -> "Hand Off" to "تحویل کالا"
         DowActionTypes.REQUEST_CARD -> "Request Card" to "درخواست کارت"
@@ -113,17 +115,40 @@ object DowActionFeedback {
         }
         val actor = previous?.playerById(action.senderId) ?: next.playerById(action.senderId) ?: return null
         val (labelEn, labelFa) = label(action.actionType)
-        val actorSurvivor = resolveFocusSurvivor(previous, next, action)
+        val isBiteSpreadChoice = action.actionType == DowActionTypes.CHOOSE_BITE_SPREAD
+        val bitePendingBefore = if (isBiteSpreadChoice) previous?.pendingBite else null
+        val bitePendingAfter = if (isBiteSpreadChoice) next.pendingBite else null
+        val biteVictim = bitePendingBefore?.let { pending ->
+            previous?.allSurvivors()?.firstOrNull { it.second.instanceId == pending.targetSurvivorId }?.second
+                ?: next.allSurvivors().firstOrNull { it.second.instanceId == pending.targetSurvivorId }?.second
+        }
+        val biteVictimDef = biteVictim?.let { next.survivorCard(it.cardId) ?: previous?.survivorCard(it.cardId) }
+        val biteNext = bitePendingAfter?.let { pending ->
+            next.allSurvivors().firstOrNull { it.second.instanceId == pending.targetSurvivorId }?.second
+                ?: previous?.allSurvivors()?.firstOrNull { it.second.instanceId == pending.targetSurvivorId }?.second
+        }
+        val biteNextDef = biteNext?.let { next.survivorCard(it.cardId) ?: previous?.survivorCard(it.cardId) }
+        val resolvedActorSurvivor = resolveFocusSurvivor(previous, next, action)
+        val actorSurvivor = if (isBiteSpreadChoice) {
+            biteVictim ?: resolvedActorSurvivor
+        } else {
+            resolvedActorSurvivor
+        }
         val actorDef = actorSurvivor?.let { next.survivorCard(it.cardId) ?: previous?.survivorCard(it.cardId) }
-        val targetSurvivor = action.targetSurvivorId?.let { id ->
-            next.allSurvivors().firstOrNull { it.second.instanceId == id }?.second
-                ?: previous?.allSurvivors()?.firstOrNull { it.second.instanceId == id }?.second
+        val targetSurvivor = if (isBiteSpreadChoice) {
+            biteNext ?: biteVictim
+        } else {
+            action.targetSurvivorId?.let { id ->
+                next.allSurvivors().firstOrNull { it.second.instanceId == id }?.second
+                    ?: previous?.allSurvivors()?.firstOrNull { it.second.instanceId == id }?.second
+            }
         }
         val targetOwnerId = targetSurvivor?.instanceId?.let { id ->
             next.players.firstOrNull { p -> p.survivors.any { it.instanceId == id } }?.id
                 ?: previous?.players?.firstOrNull { p -> p.survivors.any { it.instanceId == id } }?.id
         }
         val targetColor = targetOwnerId?.let { next.playerById(it) ?: previous?.playerById(it) }?.colorIndex ?: 0
+        val biteLocationId = bitePendingBefore?.locationId ?: bitePendingAfter?.locationId
 
         val prevReference = previous ?: next
         val baseBeat = if (previous != null) {
@@ -139,7 +164,7 @@ object DowActionFeedback {
         } else {
             null
         }
-        val locId = action.locationId ?: action.destinationId ?: actorSurvivor?.locationId
+        val locId = biteLocationId ?: action.locationId ?: action.destinationId ?: actorSurvivor?.locationId
             ?: next.activePlayer()?.livingSurvivors()?.firstOrNull()?.locationId ?: DowBoard.COLONY_ID
         val locEn = DowBoard.nameFor(locId, false)
         val locFa = DowBoard.nameFor(locId, true)
@@ -161,10 +186,62 @@ object DowActionFeedback {
                 fallbackDetailFa = "درگیری در $locFa"
             }
             DowActionTypes.CHOOSE_BITE_SPREAD -> {
-                fallbackHeadlineEn = "Zombie bite spread at $locEn"
-                fallbackHeadlineFa = "گازگرفتگی زامبی در $locFa گسترش یافت"
-                fallbackDetailEn = action.biteChoice ?: "Bite chain resolved"
-                fallbackDetailFa = "زنجیره گازگرفتگی حل شد"
+                val victimEn = biteVictimDef?.name ?: "The bitten survivor"
+                val victimFa = biteVictimDef?.nameFa ?: "بازمانده گازگرفته"
+                val nextEn = biteNextDef?.name
+                val nextFa = biteNextDef?.nameFa
+                val controllerName = actor.name
+                val depth = bitePendingBefore?.depth ?: 1
+                val biteRoll = outcome.rolls.lastOrNull { it.label == "Bite spread" }
+                val rollBlank = biteRoll?.face.equals(DowExposureFace.BLANK.name, true)
+                when (action.biteChoice?.uppercase()) {
+                    DowBiteChoice.KILL.name -> {
+                        fallbackHeadlineEn = "$controllerName sacrifices $victimEn at $locEn to stop the bite chain"
+                        fallbackHeadlineFa = "$controllerName، $victimFa را در $locFa قربانی کرد تا زنجیره گازگرفتگی متوقف شود"
+                        fallbackDetailEn = "Bite chain stopped at depth $depth"
+                        fallbackDetailFa = "زنجیره گازگرفتگی در مرحله $depth متوقف شد"
+                    }
+                    DowBiteChoice.ROLL.name -> {
+                        if (rollBlank) {
+                            fallbackHeadlineEn = "$victimEn survives the bite roll at $locEn — the chain stops"
+                            fallbackHeadlineFa = "$victimFa در پرتاب تاس گازگرفتگی در $locFa نجات یافت — زنجیره متوقف شد"
+                            fallbackDetailEn = "Blank result · Chain stopped at depth $depth"
+                            fallbackDetailFa = "نتیجه خالی · زنجیره در مرحله $depth متوقف شد"
+                        } else {
+                            fallbackHeadlineEn = "$victimEn is killed by the bite at $locEn" +
+                                if (nextEn != null) " — the bite spreads to $nextEn" else " — no eligible survivor remains"
+                            fallbackHeadlineFa = "$victimFa در $locFa بر اثر گازگرفتگی کشته شد" +
+                                if (nextFa != null) " — گازگرفتگی به $nextFa سرایت کرد" else " — بازمانده واجد شرایطی باقی نماند"
+                            fallbackDetailEn = "Any non-blank face kills and spreads again · Depth $depth"
+                            fallbackDetailFa = "هر نتیجه غیرخالی فرد را می‌کشد و زنجیره ادامه می‌یابد · مرحله $depth"
+                        }
+                    }
+                    else -> {
+                        fallbackHeadlineEn = "Bite spread resolved at $locEn"
+                        fallbackHeadlineFa = "گسترش گازگرفتگی در $locFa حل شد"
+                        fallbackDetailEn = "Bite chain depth $depth"
+                        fallbackDetailFa = "مرحله زنجیره گازگرفتگی $depth"
+                    }
+                }
+            }
+            DowActionTypes.USE_ABILITY -> {
+                val newLogs = next.log.drop(previous?.log?.size ?: 0)
+                val specifics = newLogs.filter { entry ->
+                    entry.category == "ABILITY" &&
+                        (entry.privateToPlayerId == null || entry.privateToPlayerId == localPlayerId) &&
+                        !entry.summary.endsWith("'s ability.")
+                }
+                fallbackHeadlineEn = "$actorLabelEn used survivor ability"
+                fallbackHeadlineFa = "$actorLabelFa از توانایی بازمانده استفاده کرد"
+                val detailListEn = specifics.map { it.summary }.takeLast(2)
+                fallbackDetailEn = detailListEn.joinToString(" · ").ifBlank {
+                    actorDef?.abilityText?.takeIf { it.isNotBlank() }?.take(140) ?: "Ability resolved"
+                }
+                fallbackDetailFa = if (detailListEn.isNotEmpty()) {
+                    detailListEn.joinToString(" · ")
+                } else {
+                    actorDef?.abilityTextFa?.takeIf { it.isNotBlank() }?.take(140) ?: "توانایی اجرا شد"
+                }
             }
             DowActionTypes.TOGGLE_REST -> {
                 val restingNow = actorSurvivor?.isResting == true
@@ -174,10 +251,30 @@ object DowActionFeedback {
                 fallbackDetailFa = if (restingNow) "در حال بهبودی در $locFa" else "بازگشت به مأموریت در $locFa"
             }
             DowActionTypes.RESOLVE_CROSSROADS -> {
-                fallbackHeadlineEn = "${actor.name} resolved a Crossroads card"
-                fallbackHeadlineFa = "${actor.name} کارت چهارراه را حل کرد"
-                fallbackDetailEn = "The story takes a new turn"
-                fallbackDetailFa = "داستان مسیر تازه‌ای گرفت"
+                val resolvedCardId = previous?.activeCrossroads?.cardId ?: next.activeCrossroads?.cardId
+                val resolvedCard = DowContent.crossroadsById(resolvedCardId)
+                val chosenOption = resolvedCard?.options?.getOrNull(action.optionIndex)
+                val wasVote = previous?.activeCrossroads?.let { it.votes.isNotEmpty() || next.crossroadsIsVote(it) } == true
+                val optionLetter = if (action.optionIndex == 0) "A" else "B"
+                if (resolvedCard != null && chosenOption != null) {
+                    fallbackHeadlineEn = if (wasVote) {
+                        "The table voted on Crossroads: ${resolvedCard.titleEn} — option $optionLetter (${chosenOption.labelEn}) won"
+                    } else {
+                        "${actor.name} chose ${chosenOption.labelEn} for Crossroads: ${resolvedCard.titleEn}"
+                    }
+                    fallbackHeadlineFa = if (wasVote) {
+                        "میز درباره چهارراه رأی داد: ${resolvedCard.titleFa} — گزینه $optionLetter (${chosenOption.labelFa}) برنده شد"
+                    } else {
+                        "${actor.name} گزینه ${chosenOption.labelFa} را برای چهارراه ${resolvedCard.titleFa} انتخاب کرد"
+                    }
+                    fallbackDetailEn = chosenOption.resultEn
+                    fallbackDetailFa = chosenOption.resultFa
+                } else {
+                    fallbackHeadlineEn = "${actor.name} resolved a Crossroads card"
+                    fallbackHeadlineFa = "${actor.name} کارت چهارراه را حل کرد"
+                    fallbackDetailEn = "The story takes a new turn"
+                    fallbackDetailFa = "داستان مسیر تازه‌ای گرفت"
+                }
             }
             DowActionTypes.DRAW_PANIC_CARD, DowActionTypes.RESOLVE_PANIC -> {
                 fallbackHeadlineEn = "Panic spread through the Colony"
@@ -246,6 +343,18 @@ object DowActionFeedback {
         var headlineFa = baseBeat?.headlineFa ?: fallbackHeadlineFa
         var detailEn = baseBeat?.detailEn?.takeIf { it.isNotBlank() } ?: fallbackDetailEn
         var detailFa = baseBeat?.detailFa?.takeIf { it.isNotBlank() } ?: fallbackDetailFa
+        if (action.actionType == DowActionTypes.USE_ABILITY) {
+            val newLogs = next.log.drop(previous?.log?.size ?: 0)
+            val specifics = newLogs.filter { entry ->
+                entry.category == "ABILITY" &&
+                    (entry.privateToPlayerId == null || entry.privateToPlayerId == localPlayerId) &&
+                    !entry.summary.endsWith("'s ability.")
+            }.map { it.summary }.takeLast(2)
+            if (specifics.isNotEmpty()) {
+                detailEn = specifics.joinToString(" · ")
+                detailFa = detailEn
+            }
+        }
         if (foundCard != null) {
             val foundSuffixEn = " · Found ${foundCard.name}"
             val foundSuffixFa = " · یافت شد: ${foundCard.nameFa}"
@@ -268,31 +377,49 @@ object DowActionFeedback {
             detailFa = listOf(detailFa, "توانایی $abilityNameFa: ${pendingSearch.abilityExtraCount} کارت اضافه رو شد")
                 .filter { it.isNotBlank() }.joinToString(" · ")
         }
-        val exposureFace = outcome.rolls.firstOrNull {
-            it.label == "Exposure" && !it.face.isNullOrBlank()
-        }?.face
-        val rollValues = outcome.rolls.filter { it.label != "Exposure" && it.label != "Noise Die" }.flatMap { it.values }
+        val exposureRolls = outcome.rolls.filter {
+            (it.label == "Exposure" || it.label == "Bite spread") && !it.face.isNullOrBlank()
+        }
+        val exposureOnlyRolls = exposureRolls.filter { it.label == "Exposure" }
+        val biteSpreadRolls = exposureRolls.filter { it.label == "Bite spread" }
+        val rollValues = outcome.rolls.filter {
+            it.label != "Exposure" && it.label != "Bite spread" && it.label != "Noise Die"
+        }.flatMap { it.values }
         val rollEn = when {
-            exposureFace != null -> when (exposureFace.uppercase()) {
-                DowExposureFace.BLANK.name -> "Exposure: Safe"
-                DowExposureFace.WOUND.name -> "Exposure: Wound +1"
-                DowExposureFace.FROSTBITE.name -> "Exposure: Frostbite +1"
-                DowExposureFace.BITTEN.name -> "Exposure: BITTEN"
-                else -> "Exposure rolled"
-            }
+            exposureRolls.isNotEmpty() -> listOfNotNull(
+                exposureOnlyRolls.takeIf { it.isNotEmpty() }?.let {
+                    exposureSummaryEn(it.mapNotNull { roll -> roll.face })
+                },
+                biteSpreadRolls.takeIf { it.isNotEmpty() }?.let {
+                    biteSpreadSummaryEn(it.mapNotNull { roll -> roll.face })
+                },
+            ).joinToString(" · ")
             rollValues.isNotEmpty() -> "Rolled ${rollValues.joinToString(" · ")}"
             else -> ""
         }
         val rollFa = when {
-            exposureFace != null -> when (exposureFace.uppercase()) {
-                DowExposureFace.BLANK.name -> "تاس خطر: امن"
-                DowExposureFace.WOUND.name -> "تاس خطر: زخم +۱"
-                DowExposureFace.FROSTBITE.name -> "تاس خطر: سرمازدگی +۱"
-                DowExposureFace.BITTEN.name -> "تاس خطر: گازگرفتگی"
-                else -> "تاس خطر ریخته شد"
-            }
+            exposureRolls.isNotEmpty() -> listOfNotNull(
+                exposureOnlyRolls.takeIf { it.isNotEmpty() }?.let {
+                    exposureSummaryFa(it.mapNotNull { roll -> roll.face })
+                },
+                biteSpreadRolls.takeIf { it.isNotEmpty() }?.let {
+                    biteSpreadSummaryFa(it.mapNotNull { roll -> roll.face })
+                },
+            ).joinToString(" · ")
             rollValues.isNotEmpty() -> "نتیجه تاس: ${rollValues.joinToString(" · ")}"
             else -> ""
+        }
+        if (exposureRolls.isNotEmpty()) {
+            detailEn = detailEn.replace(Regex("\\s*·\\s*Exposure:[^·]*"), "").trim()
+            detailFa = detailFa.replace(Regex("\\s*·\\s*تاس خطر:[^·]*"), "").trim()
+            if (detailEn.isBlank()) detailEn = fallbackDetailEn
+            if (detailFa.isBlank()) detailFa = fallbackDetailFa
+        }
+        val bittenWithoutTarget = exposureRolls.any { it.face.equals(DowExposureFace.BITTEN.name, true) } &&
+            next.pendingBite == null && !next.isOver() && action.actionType != DowActionTypes.CHOOSE_BITE_SPREAD
+        if (bittenWithoutTarget) {
+            detailEn = listOf(detailEn, "No other survivor shares $locEn — the bite chain ends.").filter { it.isNotBlank() }.joinToString(" · ")
+            detailFa = listOf(detailFa, "بازمانده دیگری در $locFa نیست — زنجیره گازگرفتگی پایان می‌یابد.").filter { it.isNotBlank() }.joinToString(" · ")
         }
         val zombiesDelta = totalZombies(next) - totalZombies(prevReference)
         val woundsDelta = totalWounds(next) - totalWounds(prevReference)
@@ -308,6 +435,129 @@ object DowActionFeedback {
                 else -> 0
             },
         )
+        val hasExposureRolls = exposureRolls.isNotEmpty()
+        val introHeadlineEn: String
+        val introHeadlineFa: String
+        val introDetailEn: String
+        val introDetailFa: String
+        if (hasExposureRolls) {
+            val fromLocId = baseBeat?.originLocationId
+                ?: previous?.playerById(action.senderId)?.survivorById(action.survivorId ?: "")?.locationId
+            val fromLocEn = fromLocId?.let { DowBoard.nameFor(it, false) } ?: locEn
+            val fromLocFa = fromLocId?.let { DowBoard.nameFor(it, true) } ?: locFa
+            val crossroadsCardId = previous?.activeCrossroads?.cardId ?: next.activeCrossroads?.cardId
+            val crossroadsTitleEn = crossroadsCardId?.let { DowContent.crossroadsById(it)?.titleEn }
+            val crossroadsTitleFa = crossroadsCardId?.let { DowContent.crossroadsById(it)?.titleFa }
+            when (action.actionType) {
+                DowActionTypes.MOVE -> {
+                    introHeadlineEn = "$actorLabelEn is travelling to $locEn"
+                    introHeadlineFa = "$actorLabelFa در حال سفر به $locFa است"
+                    introDetailEn = "$fromLocEn → $locEn"
+                    introDetailFa = "$fromLocFa ← $locFa"
+                }
+                DowActionTypes.ATTACK_ZOMBIE -> {
+                    introHeadlineEn = "$actorLabelEn is attacking a zombie at $locEn"
+                    introHeadlineFa = "$actorLabelFa در حال حمله به یک زامبی در $locFa است"
+                    introDetailEn = "Combat at $locEn"
+                    introDetailFa = "نبرد در $locFa"
+                }
+                DowActionTypes.SEARCH, DowActionTypes.RESOLVE_SEARCH, DowActionTypes.REPEAT_SEARCH -> {
+                    introHeadlineEn = "$actorLabelEn is searching $locEn"
+                    introHeadlineFa = "$actorLabelFa در حال جست‌وجو در $locFa است"
+                    introDetailEn = locEn
+                    introDetailFa = locFa
+                }
+                DowActionTypes.USE_ABILITY -> {
+                    introHeadlineEn = "$actorLabelEn is using their ability at $locEn"
+                    introHeadlineFa = "$actorLabelFa در حال استفاده از توانایی در $locFa است"
+                    introDetailEn = locEn
+                    introDetailFa = locFa
+                }
+                DowActionTypes.RESOLVE_CROSSROADS -> {
+                    introHeadlineEn = if (crossroadsTitleEn != null) {
+                        "${actor.name} is resolving Crossroads: $crossroadsTitleEn"
+                    } else {
+                        "${actor.name} is resolving a Crossroads card"
+                    }
+                    introHeadlineFa = if (crossroadsTitleFa != null) {
+                        "${actor.name} در حال حل چهارراه: $crossroadsTitleFa است"
+                    } else {
+                        "${actor.name} در حال حل یک کارت چهارراه است"
+                    }
+                    introDetailEn = "Crossroads effect in progress"
+                    introDetailFa = "در حال اجرای اثر چهارراه"
+                }
+                DowActionTypes.RESOLVE_PANIC -> {
+                    introHeadlineEn = "${actor.name} is resolving a Panic card"
+                    introHeadlineFa = "${actor.name} در حال حل یک کارت وحشت است"
+                    introDetailEn = "Panic effect in progress"
+                    introDetailFa = "در حال اجرای اثر وحشت"
+                }
+                DowActionTypes.CHOOSE_BITE_SPREAD -> {
+                    val victimEn = biteVictimDef?.name ?: "The bitten survivor"
+                    val victimFa = biteVictimDef?.nameFa ?: "بازمانده گازگرفته"
+                    val depth = bitePendingBefore?.depth ?: 1
+                    introHeadlineEn = "${actor.name} is rolling the exposure die for $victimEn — bite spread at $locEn"
+                    introHeadlineFa = "${actor.name} در حال پرتاب تاس خطر برای $victimFa است — گسترش گازگرفتگی در $locFa"
+                    introDetailEn = "Chain depth $depth at $locEn · Blank saves them, any other face kills and spreads"
+                    introDetailFa = "مرحله زنجیره $depth در $locFa · نتیجه خالی نجات می‌دهد، هر نتیجه دیگر می‌کشد و ادامه می‌یابد"
+                }
+                else -> {
+                    introHeadlineEn = "$actorLabelEn is performing ${labelEn.lowercase()}"
+                    introHeadlineFa = "$actorLabelFa در حال انجام $labelFa است"
+                    introDetailEn = locEn
+                    introDetailFa = locFa
+                }
+            }
+        } else {
+            introHeadlineEn = ""
+            introHeadlineFa = ""
+            introDetailEn = ""
+            introDetailFa = ""
+        }
+        val biteAlertEn: String
+        val biteAlertFa: String
+        val pendingSpread = next.pendingBite
+        if (pendingSpread != null) {
+            val targetEntry = next.allSurvivors().firstOrNull { it.second.instanceId == pendingSpread.targetSurvivorId }
+                ?: previous?.allSurvivors()?.firstOrNull { it.second.instanceId == pendingSpread.targetSurvivorId }
+            val targetDef = targetEntry?.second?.let {
+                next.survivorCard(it.cardId) ?: previous?.survivorCard(it.cardId)
+            }
+            val controller = next.playerById(pendingSpread.waitingForPlayerId ?: pendingSpread.targetPlayerId)?.name
+                ?: previous?.playerById(pendingSpread.waitingForPlayerId ?: pendingSpread.targetPlayerId)?.name
+                ?: "The controller"
+            val targetEn = targetDef?.name ?: "A survivor"
+            val targetFa = targetDef?.nameFa ?: "یک بازمانده"
+            val spreadLocEn = DowBoard.nameFor(pendingSpread.locationId, false)
+            val spreadLocFa = DowBoard.nameFor(pendingSpread.locationId, true)
+            val bittenRollSurvivorId = outcome.rolls.lastOrNull {
+                it.label == "Exposure" && it.face.equals(DowExposureFace.BITTEN.name, true)
+            }?.survivorId
+            val bittenSourceDef = bittenRollSurvivorId?.let { id ->
+                (next.allSurvivors() + (previous?.allSurvivors() ?: emptyList()))
+                    .firstOrNull { it.second.instanceId == id }
+                    ?.second
+                    ?.let { survivor -> next.survivorCard(survivor.cardId) ?: previous?.survivorCard(survivor.cardId) }
+            }
+            val fallenEn = if (isBiteSpreadChoice) {
+                actorDef?.name ?: actor.name
+            } else {
+                bittenSourceDef?.name ?: actorDef?.name ?: actor.name
+            }
+            val fallenFa = if (isBiteSpreadChoice) {
+                actorDef?.nameFa ?: actor.name
+            } else {
+                bittenSourceDef?.nameFa ?: actorDef?.nameFa ?: actor.name
+            }
+            biteAlertEn = "$fallenEn died from the bite! The bite spreads to $targetEn at $spreadLocEn. $controller must choose: " +
+                "Kill them to stop the chain, or Roll Exposure (blank saves them; any other face kills and spreads again)."
+            biteAlertFa = "$fallenFa بر اثر گازگرفتگی مرد! گازگرفتگی در $spreadLocFa به $targetFa سرایت کرد. $controller باید انتخاب کند: " +
+                "برای توقف زنجیره او را بکشد، یا تاس خطر بیندازد (نتیجه خالی نجات می‌دهد؛ هر نتیجه دیگر می‌کشد و زنجیره ادامه می‌یابد)."
+        } else {
+            biteAlertEn = ""
+            biteAlertFa = ""
+        }
         return DowActionStory(
             id = sequence,
             actionType = action.actionType,
@@ -332,6 +582,14 @@ object DowActionFeedback {
             foundItemId = foundCard?.id,
             rollSummaryEn = rollEn,
             rollSummaryFa = rollFa,
+            exposureRolls = exposureRolls,
+            phase = if (hasExposureRolls) DowStoryPhase.PRE_ROLL else DowStoryPhase.RESULT,
+            introHeadlineEn = introHeadlineEn,
+            introHeadlineFa = introHeadlineFa,
+            introDetailEn = introDetailEn,
+            introDetailFa = introDetailFa,
+            biteAlertEn = biteAlertEn,
+            biteAlertFa = biteAlertFa,
             zombiesDelta = zombiesDelta,
             woundsDelta = woundsDelta,
             frostbiteDelta = frostbiteDelta,
@@ -376,6 +634,37 @@ object DowActionFeedback {
         }
         val (labelEn, labelFa) = label(actionType)
         val prevRef = previous ?: next
+        val exposureRolls = listOfNotNull(
+            beat.exposureFace?.let { face ->
+                com.example.games.deadofwinter.model.DowDiceRoll(
+                    label = "Exposure",
+                    face = face,
+                    dieKind = "EXPOSURE_STANDARD",
+                    sides = 12,
+                )
+            },
+        )
+        val hasExposureRolls = exposureRolls.isNotEmpty()
+        val introNameEn = survivorDef?.name ?: beat.survivorNameEn ?: beat.actorName
+        val introNameFa = survivorDef?.nameFa ?: beat.survivorNameFa ?: beat.actorName
+        val introLocEn = beat.destinationLocationId?.let { DowBoard.nameFor(it, false) } ?: "Colony"
+        val introLocFa = beat.destinationLocationId?.let { DowBoard.nameFor(it, true) } ?: "کلنی"
+        val introHeadlineEn = if (!hasExposureRolls) "" else when (actionType) {
+            DowActionTypes.MOVE -> "$introNameEn is travelling to $introLocEn"
+            DowActionTypes.ATTACK_ZOMBIE -> "$introNameEn is attacking a zombie at $introLocEn"
+            DowActionTypes.SEARCH, DowActionTypes.RESOLVE_SEARCH, DowActionTypes.REPEAT_SEARCH ->
+                "$introNameEn is searching $introLocEn"
+            DowActionTypes.USE_ABILITY -> "$introNameEn is using their ability at $introLocEn"
+            else -> "$introNameEn is performing ${labelEn.lowercase()}"
+        }
+        val introHeadlineFa = if (!hasExposureRolls) "" else when (actionType) {
+            DowActionTypes.MOVE -> "$introNameFa در حال سفر به $introLocFa است"
+            DowActionTypes.ATTACK_ZOMBIE -> "$introNameFa در حال حمله به یک زامبی در $introLocFa است"
+            DowActionTypes.SEARCH, DowActionTypes.RESOLVE_SEARCH, DowActionTypes.REPEAT_SEARCH ->
+                "$introNameFa در حال جست‌وجو در $introLocFa است"
+            DowActionTypes.USE_ABILITY -> "$introNameFa در حال استفاده از توانایی در $introLocFa است"
+            else -> "$introNameFa در حال انجام $labelFa است"
+        }
         return DowActionStory(
             id = sequence,
             actionType = actionType,
@@ -412,6 +701,12 @@ object DowActionFeedback {
                     else -> ""
                 }
             }.orEmpty(),
+            exposureRolls = exposureRolls,
+            phase = if (hasExposureRolls) DowStoryPhase.PRE_ROLL else DowStoryPhase.RESULT,
+            introHeadlineEn = introHeadlineEn,
+            introHeadlineFa = introHeadlineFa,
+            introDetailEn = if (hasExposureRolls) introLocEn else "",
+            introDetailFa = if (hasExposureRolls) introLocFa else "",
             zombiesDelta = totalZombies(next) - totalZombies(prevRef),
             woundsDelta = totalWounds(next) - totalWounds(prevRef),
             frostbiteDelta = totalFrostbite(next) - totalFrostbite(prevRef),
@@ -421,6 +716,82 @@ object DowActionFeedback {
             foodDelta = next.colony.food - prevRef.colony.food,
             cardsAdded = beat.cardsDelta,
         )
+    }
+
+    private fun biteSpreadSummaryEn(faces: List<String>): String {
+        val counts = faces.groupingBy { it.uppercase() }.eachCount()
+        val parts = buildList {
+            counts[DowExposureFace.BLANK.name]?.let { add(if (it > 1) "Blank — saved ×$it" else "Blank — saved") }
+            counts[DowExposureFace.BITTEN.name]?.let { add(if (it > 1) "Bitten — killed ×$it" else "Bitten — killed") }
+            counts[DowExposureFace.FROSTBITE.name]?.let { add(if (it > 1) "Frostbite — killed ×$it" else "Frostbite — killed") }
+            counts[DowExposureFace.WOUND.name]?.let { add(if (it > 1) "Wound — killed ×$it" else "Wound — killed") }
+            val unknown = counts.keys - setOf(
+                DowExposureFace.BLANK.name,
+                DowExposureFace.BITTEN.name,
+                DowExposureFace.FROSTBITE.name,
+                DowExposureFace.WOUND.name,
+            )
+            unknown.forEach { add("Rolled") }
+        }.ifEmpty { listOf("Rolled") }
+        val prefix = if (faces.size > 1) "Bite spread ×${faces.size}: " else "Bite spread: "
+        return prefix + parts.joinToString(" · ")
+    }
+
+    private fun biteSpreadSummaryFa(faces: List<String>): String {
+        val counts = faces.groupingBy { it.uppercase() }.eachCount()
+        val parts = buildList {
+            counts[DowExposureFace.BLANK.name]?.let { add(if (it > 1) "خالی — نجات ×$it" else "خالی — نجات") }
+            counts[DowExposureFace.BITTEN.name]?.let { add(if (it > 1) "گازگرفتگی — کشته ×$it" else "گازگرفتگی — کشته") }
+            counts[DowExposureFace.FROSTBITE.name]?.let { add(if (it > 1) "سرمازدگی — کشته ×$it" else "سرمازدگی — کشته") }
+            counts[DowExposureFace.WOUND.name]?.let { add(if (it > 1) "زخم — کشته ×$it" else "زخم — کشته") }
+            val unknown = counts.keys - setOf(
+                DowExposureFace.BLANK.name,
+                DowExposureFace.BITTEN.name,
+                DowExposureFace.FROSTBITE.name,
+                DowExposureFace.WOUND.name,
+            )
+            unknown.forEach { add("ریخته شد") }
+        }.ifEmpty { listOf("ریخته شد") }
+        val prefix = if (faces.size > 1) "گسترش گازگرفتگی ×${faces.size}: " else "گسترش گازگرفتگی: "
+        return prefix + parts.joinToString(" · ")
+    }
+
+    private fun exposureSummaryEn(faces: List<String>): String {
+        val counts = faces.groupingBy { it.uppercase() }.eachCount()
+        val parts = buildList {
+            counts[DowExposureFace.BITTEN.name]?.let { add(if (it > 1) "BITTEN ×$it" else "BITTEN") }
+            counts[DowExposureFace.FROSTBITE.name]?.let { add(if (it > 1) "Frostbite +1 ×$it" else "Frostbite +1") }
+            counts[DowExposureFace.WOUND.name]?.let { add(if (it > 1) "Wound +1 ×$it" else "Wound +1") }
+            counts[DowExposureFace.BLANK.name]?.let { add(if (it > 1) "Safe ×$it" else "Safe") }
+            val unknown = counts.keys - setOf(
+                DowExposureFace.BITTEN.name,
+                DowExposureFace.FROSTBITE.name,
+                DowExposureFace.WOUND.name,
+                DowExposureFace.BLANK.name,
+            )
+            unknown.forEach { add("Rolled") }
+        }.ifEmpty { listOf("Rolled") }
+        val prefix = if (faces.size > 1) "Exposure ×${faces.size}: " else "Exposure: "
+        return prefix + parts.joinToString(" · ")
+    }
+
+    private fun exposureSummaryFa(faces: List<String>): String {
+        val counts = faces.groupingBy { it.uppercase() }.eachCount()
+        val parts = buildList {
+            counts[DowExposureFace.BITTEN.name]?.let { add(if (it > 1) "گازگرفتگی ×$it" else "گازگرفتگی") }
+            counts[DowExposureFace.FROSTBITE.name]?.let { add(if (it > 1) "سرمازدگی +۱ ×$it" else "سرمازدگی +۱") }
+            counts[DowExposureFace.WOUND.name]?.let { add(if (it > 1) "زخم +۱ ×$it" else "زخم +۱") }
+            counts[DowExposureFace.BLANK.name]?.let { add(if (it > 1) "امن ×$it" else "امن") }
+            val unknown = counts.keys - setOf(
+                DowExposureFace.BITTEN.name,
+                DowExposureFace.FROSTBITE.name,
+                DowExposureFace.WOUND.name,
+                DowExposureFace.BLANK.name,
+            )
+            unknown.forEach { add("ریخته شد") }
+        }.ifEmpty { listOf("ریخته شد") }
+        val prefix = if (faces.size > 1) "تاس خطر ×${faces.size}: " else "تاس خطر: "
+        return prefix + parts.joinToString(" · ")
     }
 
     fun totalWounds(state: DowGameState): Int =

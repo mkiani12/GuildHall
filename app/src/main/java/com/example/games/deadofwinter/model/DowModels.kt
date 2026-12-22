@@ -95,6 +95,10 @@ enum class DowAbilityKind {
     SACRIFICE_MORALE,
     FROSTBITE_TO_WOUND,
     IMPROVEMENT,
+    INSPECT_HAND,
+    STEAL_CARD,
+    MOVE_ZOMBIES,
+    GIFT_EXCHANGE,
     FLAVOR,
 }
 
@@ -271,6 +275,8 @@ data class DowSurvivorState(
     val isLeader: Boolean = false,
     val movedThisTurn: Boolean = false,
     val abilityUsedThisRound: Boolean = false,
+    /** Once-per-game abilities (Fernanda Suarez) never reset when action dice are rolled. */
+    val abilityUsedThisGame: Boolean = false,
     val isDead: Boolean = false,
     val influence: Int = 0,
     val woundLimit: Int = 3,
@@ -474,6 +480,28 @@ data class DowActiveCrossroads(
     val cardId: String,
     val playerId: String,
     val triggeredByAction: String,
+    /** voterPlayerId -> optionIndex for Crossroads cards resolved by table vote. */
+    val votes: Map<String, Int> = emptyMap(),
+    /** Players who still need to cast a vote; empty for single-chooser Crossroads cards. */
+    val waitingFor: List<String> = emptyList(),
+)
+
+@Immutable
+@JsonClass(generateAdapter = true)
+data class DowCrossroadsResolutionRecord(
+    val id: String,
+    val round: Int,
+    val cardId: String,
+    val actorPlayerId: String,
+    val actorName: String,
+    val optionIndex: Int,
+    val optionLabelEn: String,
+    val optionLabelFa: String,
+    val resultEn: String,
+    val resultFa: String,
+    val viaVote: Boolean = false,
+    val votes: Map<String, Int> = emptyMap(),
+    val voterNames: Map<String, String> = emptyMap(),
 )
 
 @Immutable
@@ -495,6 +523,8 @@ data class DowLogEntry(
     val privateToPlayerId: String? = null,
     val key: String? = null,
     val args: List<String> = emptyList(),
+    /** Player whose action produced this entry, when attributable. */
+    val actorPlayerId: String? = null,
 )
 
 @Immutable
@@ -619,6 +649,7 @@ data class DowGameState(
     val crisisContributions: List<DowCrisisContribution> = emptyList(),
     val crossroadsDeck: List<String> = emptyList(),
     val crossroadsDiscard: List<String> = emptyList(),
+    val crossroadsHistory: List<DowCrossroadsResolutionRecord> = emptyList(),
     val drawnCrossroadsId: String? = null,
     val activeCrossroads: DowActiveCrossroads? = null,
     val pendingSearch: DowPendingSearch? = null,
@@ -681,6 +712,20 @@ data class DowGameState(
     fun mainObjective(): DowObjectiveDef = DowContent.mainObjectiveById(mainObjectiveId)
     fun currentCrisis(): DowCrisisDef? = currentCrisisId?.let(DowContent::crisisById)
     fun activeCrossroadsCard(): DowCrossroadsDef? = activeCrossroads?.let { DowContent.crossroadsById(it.cardId) }
+    fun crossroadsIsVote(active: DowActiveCrossroads): Boolean =
+        DowContent.crossroadsById(active.cardId)?.vote == true
+
+    /** Eligible voters who still owe a ballot in an active voting Crossroads card. */
+    fun crossroadsWaitingFor(active: DowActiveCrossroads): List<String> {
+        val card = DowContent.crossroadsById(active.cardId) ?: return emptyList()
+        if (!card.vote) return emptyList()
+        val eligible = players.filter { !it.isEliminated && !it.isExiled }.map { it.id }
+        return if (active.waitingFor.isNotEmpty()) {
+            active.waitingFor.filter { it in eligible }
+        } else {
+            eligible.filter { it !in active.votes.keys }
+        }
+    }
     fun allSurvivors(): List<Pair<DowPlayerState, DowSurvivorState>> =
         players.flatMap { p -> p.survivors.map { p to it } }
     fun survivorsAt(locationId: String): List<Pair<DowPlayerState, DowSurvivorState>> =
@@ -774,6 +819,8 @@ data class DowAction(
     val autoPick: Boolean = true,
     val exileReason: String? = null,
     val equipImmediately: Boolean = false,
+    /** Explicit opt-in for optional once-per-round search abilities (e.g. Jenny Clark). */
+    val useAbilityBonus: Boolean = false,
 )
 
 @Immutable
@@ -790,10 +837,13 @@ data class DowActionOutcome(
     val exileVerdict: DowExileVerdict? = null,
 )
 
+enum class DowStoryPhase { PRE_ROLL, RESULT }
+
 /**
- * Story-driven action moment shown for 7 seconds after ANY accepted action (local human, bot,
- * or remote player). Carries the actor's character token, action-specific target tokens, the
- * outcome headline/detail in both languages, board deltas and dice results.
+ * Story-driven action moment shown after ANY accepted action (local human, bot, or remote player).
+ * Actions that roll exposure play a spoiler-free [DowStoryPhase.PRE_ROLL] card (4 s), then the
+ * d12 roll(s), then the [DowStoryPhase.RESULT] card (4 s). Other actions show the result directly
+ * for 7 seconds. Carries actor/target tokens, bilingual copy, deltas and dice results.
  */
 @Immutable
 data class DowActionStory(
@@ -820,6 +870,18 @@ data class DowActionStory(
     val foundItemId: String? = null,
     val rollSummaryEn: String = "",
     val rollSummaryFa: String = "",
+    /** Raw exposure-die rolls for this action, replayed as d12 cinematics AFTER the story card. */
+    val exposureRolls: List<DowDiceRoll> = emptyList(),
+    /** Presentation phase for actions that roll exposure; direct-result stories use RESULT. */
+    val phase: DowStoryPhase = DowStoryPhase.RESULT,
+    /** Spoiler-free in-progress statement shown before the d12 roll. */
+    val introHeadlineEn: String = "",
+    val introHeadlineFa: String = "",
+    val introDetailEn: String = "",
+    val introDetailFa: String = "",
+    /** Public red-flag result line for a spreading bite chain and who must choose next. */
+    val biteAlertEn: String = "",
+    val biteAlertFa: String = "",
     val zombiesDelta: Int = 0,
     val woundsDelta: Int = 0,
     val frostbiteDelta: Int = 0,
@@ -964,8 +1026,11 @@ data class DowSurvivorDef(
                 DowAbilityKind.DRAW_ITEM,
                 DowAbilityKind.CRISIS_STUDY,
                 DowAbilityKind.REMOVE_NOISE,
-                DowAbilityKind.CLEAN_WASTE_BONUS,
-                DowAbilityKind.IMPROVEMENT -> true
+                DowAbilityKind.IMPROVEMENT,
+                DowAbilityKind.INSPECT_HAND,
+                DowAbilityKind.STEAL_CARD,
+                DowAbilityKind.MOVE_ZOMBIES,
+                DowAbilityKind.GIFT_EXCHANGE -> true
                 else -> false
             }
         }
@@ -977,6 +1042,14 @@ data class DowSurvivorDef(
         const val POLICY_IMMUNE = "IMMUNE"
     }
 }
+
+/** True when this survivor's manual ability cannot be used again (once/round or once/game). */
+fun DowSurvivorDef.isAbilitySpent(survivor: DowSurvivorState): Boolean =
+    if (id == "fernanda_suarez") {
+        survivor.abilityUsedThisGame
+    } else {
+        abilityOncePerRound && survivor.abilityUsedThisRound
+    }
 
 @Immutable
 data class DowItemDef(

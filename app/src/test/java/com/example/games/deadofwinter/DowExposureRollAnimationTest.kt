@@ -44,6 +44,8 @@ class DowExposureRollAnimationTest {
             dieKind = "EXPOSURE_STANDARD",
             sides = 12,
         ),
+        contextEn = "Move · Alexis · Grocery Store",
+        contextFa = "حرکت · الکسیس · فروشگاه",
     )
 
     private fun capture(name: String) {
@@ -59,7 +61,7 @@ class DowExposureRollAnimationTest {
     }
 
     @Test
-    fun frostbiteRollPlaysOneSecondCinematicAndFiresOnce() {
+    fun frostbiteRollPlaysTwoSecondCinematicAndFiresOnce() {
         var finished = 0
         composeTestRule.mainClock.autoAdvance = false
 
@@ -75,35 +77,61 @@ class DowExposureRollAnimationTest {
             }
         }
 
-        // Mid-tumble (~300 ms): full-screen scrim and 3D die are visible.
-        composeTestRule.mainClock.advanceTimeBy(300L)
+        // Mid-tumble (~400 ms): full-screen scrim and 3D die are visible.
+        composeTestRule.mainClock.advanceTimeBy(400L)
         composeTestRule.onNodeWithTag("dow_exposure_roll_overlay").assertIsDisplayed()
         composeTestRule.onNodeWithTag("dow_exposure_roll_die", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_exposure_roll_context", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Move · Alexis · Grocery Store", substring = true).assertExists()
         assertEquals(0, finished)
         capture("dow_exposure_roll_mid")
 
-        // Landing impact (~660 ms): brass impact rings, shake, and squash without the plaque yet.
-        composeTestRule.mainClock.advanceTimeBy(360L)
+        // Landing impact (~1300 ms): brass impact rings, flash, shake, and squash without plaque.
+        composeTestRule.mainClock.advanceTimeBy(900L)
         composeTestRule.onNodeWithTag("dow_exposure_roll_die", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(0, finished)
         capture("dow_exposure_roll_impact")
 
-        // Outcome hold (~860 ms): die face and bilingual outcome plaque are revealed.
-        composeTestRule.mainClock.advanceTimeBy(200L)
+        // Outcome hold (~1650 ms): die face and bilingual outcome plaque are revealed.
+        composeTestRule.mainClock.advanceTimeBy(350L)
         composeTestRule.onNodeWithTag("dow_exposure_roll_overlay").assertIsDisplayed()
         composeTestRule.onNodeWithTag("dow_exposure_roll_outcome", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("Frostbite (+1)", substring = true).assertExists()
         assertEquals(0, finished)
         capture("dow_exposure_roll_outcome")
 
-        // Still inside the 1000 ms cinematic at ~960 ms.
-        composeTestRule.mainClock.advanceTimeBy(100L)
+        // Still inside the 2000 ms cinematic at ~1900 ms.
+        composeTestRule.mainClock.advanceTimeBy(250L)
         assertEquals(0, finished)
 
-        // Past 1000 ms: callback fires exactly once.
-        composeTestRule.mainClock.advanceTimeBy(100L)
+        // Past 2000 ms: callback fires exactly once.
+        composeTestRule.mainClock.advanceTimeBy(150L)
         assertEquals(1, finished)
-        composeTestRule.mainClock.advanceTimeBy(300L)
+        composeTestRule.mainClock.advanceTimeBy(400L)
         assertEquals(1, finished)
+    }
+
+    @Test
+    fun capturesTumbleKeyframesForVisualReview() {
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = true) {
+                DowExposureRollOverlay(
+                    event = exposureEvent(77L, "frostbite"),
+                    strings = DowStrings(isPersian = false),
+                    animationsEnabled = true,
+                    onFinished = {},
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        var elapsed = 0L
+        listOf(180L, 620L, 1020L, 1240L, 1310L, 1540L, 1760L).forEachIndexed { index, step ->
+            composeTestRule.mainClock.advanceTimeBy(step - elapsed)
+            elapsed = step
+            composeTestRule.onNodeWithTag("dow_exposure_roll_die", useUnmergedTree = true).assertExists()
+            capture("dow_exposure_roll_tumble_${index + 1}")
+        }
     }
 
     @Test

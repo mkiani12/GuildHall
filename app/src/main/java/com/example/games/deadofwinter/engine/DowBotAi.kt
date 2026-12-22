@@ -55,14 +55,19 @@ object DowBotAi {
         // ending the turn or drawing panic while it is open is rejected by the engine.
         state.activeCrossroads?.let { active ->
             val card = DowContent.crossroadsById(active.cardId) ?: return null
-            val player = state.playerById(active.playerId) ?: return null
-            if (!player.isBot) return null
-            val optionIndex = bestCrossroadsOption(state, player, card)
+            val voterId = if (card.vote) {
+                state.crossroadsWaitingFor(active).firstOrNull { state.playerById(it)?.isBot == true }
+            } else {
+                active.playerId.takeIf { state.playerById(it)?.isBot == true }
+            }
+            if (voterId == null) return null
+            val voter = state.playerById(voterId) ?: return null
+            val optionIndex = bestCrossroadsOption(state, voter, card)
             return DowAction(
-                senderId = player.id,
+                senderId = voter.id,
                 actionType = DowActionTypes.RESOLVE_CROSSROADS,
                 optionIndex = optionIndex,
-                survivorId = player.livingSurvivors().firstOrNull()?.instanceId,
+                survivorId = voter.livingSurvivors().firstOrNull()?.instanceId,
             )
         }
 
@@ -303,9 +308,9 @@ object DowBotAi {
     }
 
     private fun abilityCandidate(state: DowGameState, bot: DowPlayerState, difficulty: DowBotDifficulty): Candidate? {
-        val options = bot.livingSurvivors().filter { !it.abilityUsedThisRound }.mapNotNull { survivor ->
+        val options = bot.livingSurvivors().mapNotNull { survivor ->
             val def = DowContent.survivorById(survivor.cardId) ?: return@mapNotNull null
-            if (!def.isManualAbility) return@mapNotNull null
+            if (!DowEngine.abilityReady(state, bot, survivor, def)) return@mapNotNull null
             val abilityCardId = if (def.abilityNeedsCard) {
                 bot.hand.firstOrNull { id ->
                     val item = DowContent.itemById(id) ?: return@firstOrNull false
@@ -314,7 +319,11 @@ object DowBotAi {
             } else {
                 null
             }
-            val canPay = def.abilityCost == 0 || bot.unusedDice.any { it >= def.abilityCost }
+            val canPay = when {
+                def.id == "fernanda_suarez" -> bot.unusedDice.size >= 2
+                def.abilityCost == 0 -> true
+                else -> bot.unusedDice.any { it >= def.abilityCost }
+            }
             if (!canPay) return@mapNotNull null
             val zombies = zombiesAt(state, survivor.locationId)
             var chosenDie = -1
@@ -322,10 +331,10 @@ object DowBotAi {
             val score = when (def.abilityKind) {
                 DowAbilityKind.FREE_BARRICADE -> if (state.colony.morale <= 3 || zombies >= 1) 55 else 20
                 DowAbilityKind.KILL_ZOMBIES -> if (zombies > 0) 60 + zombies * 3 else 0
-                DowAbilityKind.HEAL_WOUND -> if (bot.livingSurvivors().any { it.wounds > 0 || it.frostbite > 0 }) 50 else 0
-                DowAbilityKind.REMOVE_DESPAIR -> if (bot.livingSurvivors().any { it.despair > 0 }) 45 else 0
-                DowAbilityKind.GAIN_FOOD -> if (state.colony.food <= 3) 55 else 25
-                DowAbilityKind.GAIN_MORALE -> if (state.colony.morale <= 4) 55 else 10
+                DowAbilityKind.HEAL_WOUND -> if (bot.livingSurvivors().any { it.totalWounds() > 0 } || state.allSurvivors().any { !it.second.isDead && it.second.totalWounds() > 0 && it.second.locationId == DowBoard.COLONY_ID }) 50 else 0
+                DowAbilityKind.REMOVE_DESPAIR -> if (state.allSurvivors().any { !it.second.isDead && it.second.despair > 0 && (it.second.locationId == survivor.locationId || it.first.id == bot.id) }) 45 else 0
+                DowAbilityKind.GAIN_FOOD -> if (def.id == "scott_wheeler" || state.colony.food <= 3) 55 else 25
+                DowAbilityKind.GAIN_MORALE -> if (state.colony.morale <= 5) 55 else 10
                 DowAbilityKind.SACRIFICE_MORALE -> if (state.colony.morale <= 3 && bot.livingSurvivors().size > 2) 35 else 0
                 DowAbilityKind.EXTRA_MOVE -> if (survivor.movedThisTurn) 35 else 10
                 DowAbilityKind.REROLL_DIE -> {
@@ -360,13 +369,24 @@ object DowBotAi {
                         0
                     }
                 }
-                DowAbilityKind.DRAW_ITEM -> if (survivor.locationId != DowBoard.COLONY_ID) 35 else 0
-                DowAbilityKind.CRISIS_STUDY -> if (state.currentCrisisId != null) 15 else 0
+                DowAbilityKind.DRAW_ITEM -> when (def.id) {
+                    "alfonso_ortega" -> if (state.colony.food >= 2) 44 else 0
+                    "sophie_robinson" -> 18
+                    else -> if (survivor.locationId != DowBoard.COLONY_ID) 35 else 0
+                }
+                DowAbilityKind.CRISIS_STUDY -> if (state.currentCrisisId != null || state.crisisContributions.any { it.itemIds.isNotEmpty() }) 15 else 0
                 DowAbilityKind.REMOVE_NOISE -> if (survivor.locationId != DowBoard.COLONY_ID) 15 else 0
                 DowAbilityKind.CLEAN_WASTE_BONUS -> if (state.colony.waste.size >= 6) 60 else 0
                 DowAbilityKind.IMPROVEMENT -> if (state.settings.hasModule(DowModule.IMPROVEMENTS)) 30 else 0
                 DowAbilityKind.ATTACK_NO_EXPOSURE -> if (zombies > 0) 45 else 0
+                DowAbilityKind.INSPECT_HAND -> 10
+                DowAbilityKind.STEAL_CARD -> 24
+                DowAbilityKind.MOVE_ZOMBIES -> 22
+                DowAbilityKind.GIFT_EXCHANGE -> 16
                 else -> 0
+            }
+            if (def.id == "fernanda_suarez") {
+                chosenDice = bot.unusedDice.indices.take(2)
             }
             if (score <= 0) null else Candidate(
                 DowAction(
@@ -376,6 +396,7 @@ object DowBotAi {
                     itemId = abilityCardId,
                     dieIndices = chosenDice,
                     dieIndex = when {
+                        def.id == "fernanda_suarez" -> -1
                         def.abilityKind == DowAbilityKind.REROLL_DIE && chosenDie >= 0 -> chosenDie
                         def.abilityCost > 0 -> bot.unusedDice.indexOfFirst { it >= def.abilityCost }
                         else -> -1
@@ -503,6 +524,7 @@ object DowBotAi {
                     survivorId = survivor.instanceId,
                     dieIndex = die,
                     noise = 0,
+                    useAbilityBonus = true,
                 ),
                 score,
             )

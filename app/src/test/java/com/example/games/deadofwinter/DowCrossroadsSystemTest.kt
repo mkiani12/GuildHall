@@ -9,6 +9,7 @@ import com.example.games.deadofwinter.engine.DowCrossroadsTriggerContext
 import com.example.games.deadofwinter.engine.DowEngine
 import com.example.games.deadofwinter.model.DowAction
 import com.example.games.deadofwinter.model.DowActionTypes
+import com.example.games.deadofwinter.model.DowActiveCrossroads
 import com.example.games.deadofwinter.model.DowGameSettings
 import com.example.games.deadofwinter.model.DowSymbol
 import com.example.games.deadofwinter.model.DowTriggerType
@@ -182,5 +183,86 @@ class DowCrossroadsSystemTest {
         assertTrue(armedOutcome.accepted)
         assertEquals("little_survivors", armedOutcome.state.drawnCrossroadsId)
         assertNull("Location-gated card should remain armed without firing prematurely", armedOutcome.state.activeCrossroads)
+    }
+
+    @Test
+    fun singlePlayerCrossroadsOnlyAllowsTheActivePlayerToResolve() {
+        val base = sampleMatch()
+        val active = DowActiveCrossroads("christmas", base.players[0].id, "START_TURN")
+        val state = base.copy(activeCrossroads = active)
+        val rejected = DowEngine.applyAction(
+            state,
+            DowAction(senderId = base.players[1].id, actionType = DowActionTypes.RESOLVE_CROSSROADS, optionIndex = 0),
+            Random(3L),
+        )
+        assertFalse("Only the triggering player resolves a single-chooser Crossroads", rejected.accepted)
+        val resolved = DowEngine.applyAction(
+            state,
+            DowAction(senderId = base.players[0].id, actionType = DowActionTypes.RESOLVE_CROSSROADS, optionIndex = 0),
+            Random(3L),
+        )
+        assertTrue(resolved.accepted)
+        assertNull(resolved.state.activeCrossroads)
+        val record = resolved.state.crossroadsHistory.last()
+        assertFalse(record.viaVote)
+        assertEquals("christmas", record.cardId)
+        assertEquals(0, record.optionIndex)
+        assertNull("Crossroads resolution is public information now", resolved.state.log.last { it.category == "CROSSROADS" }.privateToPlayerId)
+    }
+
+    @Test
+    fun votingCrossroadsCollectsEveryBallotThenResolvesMajorityWithPublicHistory() {
+        val base = sampleMatch()
+        val card = DowContent.crossroadsById("outsiders")!!
+        assertTrue("outsiders must be a voting Crossroads", card.vote)
+        val voters = base.players.map { it.id }
+        val active = DowActiveCrossroads(
+            cardId = card.id,
+            playerId = base.players[0].id,
+            triggeredByAction = "MOVE",
+            waitingFor = voters,
+        )
+        var state = base.copy(activeCrossroads = active)
+
+        fun cast(voterId: String, option: Int) {
+            val outcome = DowEngine.applyAction(
+                state,
+                DowAction(
+                    senderId = voterId,
+                    actionType = DowActionTypes.RESOLVE_CROSSROADS,
+                    optionIndex = option,
+                    survivorId = state.playerById(voterId)?.livingSurvivors()?.firstOrNull()?.instanceId,
+                ),
+                Random(5L),
+            )
+            assertTrue("Vote by $voterId must be accepted", outcome.accepted)
+            state = outcome.state
+        }
+
+        cast(voters[0], 0)
+        assertNotNull("Vote remains open until every eligible player votes", state.activeCrossroads)
+        assertEquals(voters.drop(1), state.crossroadsWaitingFor(state.activeCrossroads!!))
+        val duplicate = DowEngine.applyAction(
+            state,
+            DowAction(senderId = voters[0], actionType = DowActionTypes.RESOLVE_CROSSROADS, optionIndex = 1),
+            Random(5L),
+        )
+        assertFalse("A player cannot vote twice in the same Crossroads", duplicate.accepted)
+
+        cast(voters[1], 1)
+        assertNotNull(state.activeCrossroads)
+        cast(voters[2], 0)
+        assertNull("Crossroads resolves after the final ballot", state.activeCrossroads)
+
+        val record = state.crossroadsHistory.last()
+        assertTrue(record.viaVote)
+        assertEquals(0, record.optionIndex)
+        assertEquals(mapOf(voters[0] to 0, voters[1] to 1, voters[2] to 0), record.votes)
+        assertEquals(3, record.voterNames.size)
+        assertEquals(1, state.crossroadsDiscard.count { it == card.id })
+        val resolutionLog = state.log.last { it.category == "CROSSROADS" }
+        assertNull(resolutionLog.privateToPlayerId)
+        assertTrue(resolutionLog.summary.contains("vote", ignoreCase = true))
+        assertTrue(resolutionLog.summary.contains("won", ignoreCase = true))
     }
 }

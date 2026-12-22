@@ -1347,12 +1347,17 @@ object DowDebugScenarios {
         var location = when {
             def.id == "bev_russell" -> DowBoard.COLONY_ID
             def.id == "maria_lopez" -> DowBoard.SCHOOL
+            def.id == "hawk_wheeler" -> DowBoard.GAS
             else -> DowBoard.POLICE
         }
         val kind = def.abilityKind
         if (kind == DowAbilityKind.REMOVE_NOISE || kind == DowAbilityKind.DRAW_ITEM) location = DowBoard.POLICE
         if (kind == DowAbilityKind.CRISIS_STUDY) {
             s = s.copy(crisisDeck = s.crisisDeck.ifEmpty { DowContent.crises.take(3).map { it.id } })
+            if (def.id == "meryl_wolfe") {
+                val cards = uniqueItems.take(3).map { it.id }
+                s = s.copy(crisisContributions = listOf(com.example.games.deadofwinter.model.DowCrisisContribution(P1, cards)))
+            }
         }
         if (kind == DowAbilityKind.IMPROVEMENT) {
             val imp = s.colony.improvements.firstOrNull { !it.completed }
@@ -1389,7 +1394,24 @@ object DowDebugScenarios {
             wounds = 1,
             despair = 1,
         )
+        val otherHand = uniqueItems.take(3).map { it.id }
+        val equippedItem = uniqueItems.firstOrNull { it.equippable }?.id
+        val needsSharedNeighbor = def.id == "jamie_gilmour"
         s = withPlayer(s, P1) { it.copy(survivors = listOf(actor, ally)) }
+        s = withPlayer(s, BOT1) { bot ->
+            bot.copy(
+                hand = otherHand,
+                survivors = bot.survivors.mapIndexed { idx, sv ->
+                    when {
+                        idx == 0 && needsSharedNeighbor -> sv.copy(locationId = location)
+                        idx == 0 && def.id == "roberta_plum" && equippedItem != null ->
+                            sv.copy(equippedItemIds = listOf(equippedItem))
+                        else -> sv
+                    }
+                },
+            )
+        }
+        s = withPlayer(s, BOT2) { it.copy(hand = otherHand.take(2)) }
         val abilityHandCards = buildList {
             if (def.abilityNeedsCard) {
                 val eligible = DowContent.items.filter { item ->
@@ -1407,6 +1429,21 @@ object DowDebugScenarios {
         }
         if (def.id == "ruckus_burley") {
             s = withLocation(s, location) { loc -> loc.copy(zombies = 2, specialZombies = 0) }
+        }
+        if (def.id == "hawk_wheeler") {
+            s = withLocation(s, DowBoard.GAS) { loc -> loc.copy(zombies = 2, specialZombies = 0, barricades = 0) }
+            s = withLocation(s, DowBoard.HOSPITAL) { loc -> loc.copy(zombies = 0, specialZombies = 0, barricades = 0) }
+        }
+        if (def.id == "derek_yoshida" || def.id == "alfonso_ortega" || def.id == "ryu") {
+            s = s.copy(colony = s.colony.copy(food = max(2, s.colony.food)))
+        }
+        if (def.id == "roberta_plum" && equippedItem != null) {
+            // Ensure the target player has an item that can be transferred to Roberta.
+            s = withPlayer(s, BOT1) { bot ->
+                bot.copy(survivors = bot.survivors.mapIndexed { idx, sv ->
+                    if (idx == 0) sv.copy(equippedItemIds = listOf(equippedItem)) else sv
+                })
+            }
         }
         if (def.id == "scott_wheeler") {
             s = s.copy(colony = s.colony.copy(bullets = max(1, s.colony.bullets), food = max(1, s.colony.food)))
@@ -1441,7 +1478,14 @@ object DowDebugScenarios {
             }
             DowAbilityKind.REMOVE_NOISE -> withLocation(s, location) { loc -> loc.copy(noise = 3) }
             DowAbilityKind.DRAW_ITEM -> withLocation(s, location) { loc ->
-                loc.copy(itemDeck = loc.itemDeck.ifEmpty { uniqueItems.take(6).map { it.id } })
+                val deck = when (def.id) {
+                    "emma_han" -> listOf(uniqueItems.firstOrNull { it.id.contains("library_book") || it.name.contains("Manual", true) }?.id
+                        ?: loc.itemDeck.firstOrNull() ?: uniqueItems.first().id) + uniqueItems.take(5).map { it.id }
+                    "gabriel_diaz" -> listOf(uniqueItems.firstOrNull { it.kind == DowItemKind.SURVIVOR }?.id
+                        ?: loc.itemDeck.firstOrNull() ?: uniqueItems.first().id) + uniqueItems.take(5).map { it.id }
+                    else -> loc.itemDeck.ifEmpty { uniqueItems.take(6).map { it.id } }
+                }.distinct()
+                loc.copy(itemDeck = deck)
             }
             else -> s
         }
@@ -1458,22 +1502,30 @@ object DowDebugScenarios {
             )
         }
         val cost = def.abilityCost
-        val action = when (kind) {
-            DowAbilityKind.REROLL_DIE -> DowAction(
+        val action = when {
+            def.id == "fernanda_suarez" -> DowAction(
+                senderId = P1,
+                actionType = DowActionTypes.USE_ABILITY,
+                survivorId = ACTOR,
+                dieIndex = -1,
+                dieIndices = listOf(0, 1),
+                autoPick = false,
+            )
+            kind == DowAbilityKind.REROLL_DIE -> DowAction(
                 senderId = P1,
                 actionType = DowActionTypes.USE_ABILITY,
                 survivorId = ACTOR,
                 dieIndex = if (cost > 0) 0 else -1,
                 dieId = if (cost > 0) "debug_die_1" else "debug_die_0",
             )
-            DowAbilityKind.REROLL_DICE -> DowAction(
+            kind == DowAbilityKind.REROLL_DICE -> DowAction(
                 senderId = P1,
                 actionType = DowActionTypes.USE_ABILITY,
                 survivorId = ACTOR,
                 dieIndex = if (cost > 0) 0 else -1,
                 dieIndices = if (cost > 0) listOf(1) else listOf(0, 1),
             )
-            DowAbilityKind.HEAL_WOUND, DowAbilityKind.REMOVE_DESPAIR, DowAbilityKind.ATTACK_NO_EXPOSURE -> DowAction(
+            kind == DowAbilityKind.HEAL_WOUND || kind == DowAbilityKind.REMOVE_DESPAIR || kind == DowAbilityKind.ATTACK_NO_EXPOSURE -> DowAction(
                 senderId = P1,
                 actionType = DowActionTypes.USE_ABILITY,
                 survivorId = ACTOR,
@@ -1608,6 +1660,13 @@ object DowDebugScenarios {
                 debugSurvivor("alexis_grey", "crisis_s0", DowBoard.COLONY_ID, true),
                 debugSurvivor("mike_cho", "crisis_s1", DowBoard.COLONY_ID),
             ))
+        }
+        // Keep bot seats neutral so passive morale-prevention survivors cannot mask a fixture's penalty.
+        s = withPlayer(s, BOT1) { bot ->
+            bot.copy(survivors = listOf(debugSurvivor("mike_cho", "crisis_b1_0", DowBoard.COLONY_ID, true)))
+        }
+        s = withPlayer(s, BOT2) { bot ->
+            bot.copy(survivors = listOf(debugSurvivor("mike_cho", "crisis_b2_0", DowBoard.COLONY_ID, true)))
         }
         s = s.copy(
             phase = DowPhase.COLONY_PHASE.name,

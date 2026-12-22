@@ -89,12 +89,14 @@ import com.example.games.deadofwinter.model.DowPhase
 import com.example.games.deadofwinter.ui.DowStrings
 import com.example.games.deadofwinter.ui.components.DowAbilityCardPickerDialog
 import com.example.games.deadofwinter.ui.components.DowAbilityDicePickerDialog
+import com.example.games.deadofwinter.ui.components.DowSearchBonusPromptDialog
 import com.example.games.deadofwinter.ui.components.DowActionStoryOverlay
 import com.example.games.deadofwinter.ui.components.DowActionFocusPulse
 import com.example.games.deadofwinter.ui.components.DowArchiveDialog
 import com.example.games.deadofwinter.ui.components.DowArchiveTab
 import com.example.games.deadofwinter.ui.components.DowBetrayerSecretPanel
 import com.example.games.deadofwinter.ui.components.DowBiteSpreadDialog
+import com.example.games.deadofwinter.ui.components.DowBiteSpreadNotice
 import com.example.games.deadofwinter.ui.components.DowBoardFxEvent
 import com.example.games.deadofwinter.ui.components.DowBoardFxKind
 import com.example.games.deadofwinter.ui.components.DowBotActionStageBanner
@@ -127,6 +129,7 @@ import com.example.games.deadofwinter.ui.components.DowSearchDialog
 import com.example.games.deadofwinter.ui.components.DowSnowboundTownMap
 import com.example.games.deadofwinter.ui.components.DowStarvationPenaltyOverlay
 import com.example.games.deadofwinter.ui.components.DowSurvivorDetailSheet
+import com.example.games.deadofwinter.ui.components.DowSnowLogSheet
 import com.example.games.deadofwinter.ui.components.DowStoryObjectiveDialog
 import com.example.games.deadofwinter.ui.components.DowSecretObjectiveDialog
 import com.example.games.deadofwinter.ui.components.DowVictoryOverlay
@@ -184,6 +187,7 @@ fun DowMatchWorkspaceScreen(
     var showLeaveConfirm by rememberSaveable { mutableStateOf(false) }
     var showMatchMenu by rememberSaveable { mutableStateOf(false) }
     var showCrisisResolutionLog by rememberSaveable { mutableStateOf(false) }
+    var showSnowLog by rememberSaveable { mutableStateOf(false) }
     var showArchive by rememberSaveable { mutableStateOf(false) }
     var showRivalsSheet by rememberSaveable { mutableStateOf(false) }
     var showStoryObjective by rememberSaveable { mutableStateOf(false) }
@@ -191,6 +195,7 @@ fun DowMatchWorkspaceScreen(
     var showDebugPanel by rememberSaveable { mutableStateOf(false) }
     var debugInitialTab by rememberSaveable { mutableStateOf("STATE") }
     var showCrossroadsDrawer by rememberSaveable { mutableStateOf(false) }
+    var showCrossroadsEvent by rememberSaveable { mutableStateOf(false) }
     var showBetrayerPanel by rememberSaveable { mutableStateOf(false) }
     var manualCrisisOverlayOpen by rememberSaveable { mutableStateOf(false) }
     var manualExileOverlayOpen by rememberSaveable { mutableStateOf(false) }
@@ -201,6 +206,7 @@ fun DowMatchWorkspaceScreen(
     BackHandler(enabled = !showLeaveConfirm) {
         when {
             showDebugPanel -> showDebugPanel = false
+            showSnowLog -> showSnowLog = false
             showSecretObjective -> showSecretObjective = false
             showMatchMenu -> showMatchMenu = false
             showRivalsSheet -> showRivalsSheet = false
@@ -288,7 +294,12 @@ fun DowMatchWorkspaceScreen(
         }
     }
     LaunchedEffect(state.activeCrossroads?.cardId) {
-        if (state.activeCrossroads != null) showCrossroadsDrawer = false
+        if (state.activeCrossroads != null) {
+            showCrossroadsDrawer = false
+            showCrossroadsEvent = true
+        } else {
+            showCrossroadsEvent = false
+        }
     }
     LaunchedEffect(viewer?.id, state.revision, uiState.selectedSurvivorId) {
         val currentValid = viewer?.survivorById(uiState.selectedSurvivorId)?.isAlive() == true
@@ -363,7 +374,6 @@ fun DowMatchWorkspaceScreen(
     }
 
     var rollToastVisible by remember { mutableStateOf(false) }
-    var exposureRollEvent by remember { mutableStateOf<DowExposureRollEvent?>(null) }
     LaunchedEffect(state.revision, uiState.lastRolls) {
         if (uiState.lastRolls.isNotEmpty()) {
             rollToastVisible = true
@@ -373,34 +383,26 @@ fun DowMatchWorkspaceScreen(
             rollToastVisible = false
         }
     }
-    LaunchedEffect(state.revision, uiState.lastRolls) {
-        val exposureRoll = uiState.lastRolls.lastOrNull {
-            it.label == "Exposure" && !it.face.isNullOrBlank()
-        }
-        if (exposureRoll != null) {
-            val storyType = uiState.actionStories.lastOrNull()?.actionType
-            val attackStory = storyType == DowActionTypes.ATTACK_ZOMBIE ||
-                storyType == DowActionTypes.ATTACK_SURVIVOR ||
-                storyType == DowActionTypes.ATTACK_BANDIT ||
-                storyType == DowActionTypes.CHOOSE_BITE_SPREAD
-            // Attack sequence: the attack story popup appears first, then the 1-second d12 roll.
-            if (attackStory && uiState.animationsEnabled) delay(650L)
-            exposureRollEvent = DowExposureRollEvent(
-                id = state.revision.toLong() * 1_000L +
-                    (exposureRoll.face?.hashCode()?.and(0xFFF) ?: 0),
-                roll = exposureRoll,
-            )
-        } else if (uiState.lastRolls.isEmpty()) {
-            exposureRollEvent = null
-        }
+    // The d12 is owned by the story flow: it plays only after its action's 7-second story ends,
+    // so it can never roll out of context while bots are acting or another story is queued.
+    val activeExposureRoll = uiState.activeExposureRoll
+    val exposureRollEvent = activeExposureRoll?.let { event ->
+        DowExposureRollEvent(
+            id = event.id,
+            roll = event.roll,
+            contextEn = event.contextEn,
+            contextFa = event.contextFa,
+        )
     }
     val exposureRollOverlayVisible = exposureRollEvent != null
     val activeActionStory = uiState.actionStories.firstOrNull()
+    val storyStageActive = activeActionStory != null || exposureRollEvent != null
     val actionStoryVisible = activeActionStory != null &&
+        exposureRollEvent == null &&
         uiState.privacyCurtainForPlayerId == null &&
         !state.isOver()
 
-    val narrationBlockedByModal = state.activeCrossroads?.playerId == viewer?.id ||
+    val narrationBlockedByModal = state.activeCrossroads != null ||
         state.activePanic != null ||
         state.pendingSearch?.playerId == viewer?.id ||
         state.pendingExile != null ||
@@ -417,16 +419,20 @@ fun DowMatchWorkspaceScreen(
         uiState.crisisBoardOverlayRound != null ||
         uiState.lastExileVerdict != null ||
         uiState.moraleTargetedExilePrompt != null ||
-        showMatchMenu || showStoryObjective || showSecretObjective || showArchive || showCrisisResolutionLog
+        showMatchMenu || showStoryObjective || showSecretObjective || showArchive || showCrisisResolutionLog ||
+        showSnowLog
 
     LaunchedEffect(narrationBlockedByModal) {
         if (narrationBlockedByModal) viewModel.clearBotActionNotices()
+    }
+    LaunchedEffect(storyStageActive) {
+        if (storyStageActive) activeBoardFx = null
     }
     val inspectionPaused = inspectedLocationId != null || detailSurvivorId != null ||
         exposureRollOverlayVisible || showDebugPanel || manualCrisisOverlayOpen ||
         manualPanicOverlayOpen || manualExileOverlayOpen || showCrossroadsDrawer ||
         showRivalsSheet || showBetrayerPanel || showMatchMenu || showStoryObjective || showSecretObjective ||
-        showArchive || showCrisisResolutionLog || showLeaveConfirm
+        showArchive || showCrisisResolutionLog || showSnowLog || showLeaveConfirm
     DisposableEffect(inspectionPaused) {
         viewModel.setPresentationPaused(inspectionPaused)
         onDispose { viewModel.setPresentationPaused(false) }
@@ -435,10 +441,12 @@ fun DowMatchWorkspaceScreen(
     val showWorkspaceOverlays = !narrationBlockedByModal &&
         uiState.privacyCurtainForPlayerId == null &&
         !state.isOver()
+    // While the 7s story card or the d12 roll owns the stage, no secondary box may sit under it.
+    val showFloatingBoxes = showWorkspaceOverlays && !storyStageActive
     val tickerVisible = uiState.animationsEnabled &&
         uiState.botActionNotices.isNotEmpty() &&
-        showWorkspaceOverlays
-    val botStageVisible = showWorkspaceOverlays &&
+        showFloatingBoxes
+    val botStageVisible = showFloatingBoxes &&
         (uiState.activeBotBeat != null || (uiState.isBotThinking && activePlayer?.isBot == true))
 
     val activeDotColor = when (state.phaseEnum()) {
@@ -466,6 +474,7 @@ fun DowMatchWorkspaceScreen(
                 onOpenChat = { onSetRoomChatOpen(true) },
                 onOpenCrisis = { manualCrisisOverlayOpen = true },
                 onOpenCrisisLog = { showCrisisResolutionLog = true },
+                onOpenSnowLog = { showSnowLog = true },
                 onOpenPanic = { manualPanicOverlayOpen = true },
                 onOpenCrossroads = { showCrossroadsDrawer = true },
                 onOpenRivals = { showRivalsSheet = true },
@@ -521,7 +530,7 @@ fun DowMatchWorkspaceScreen(
                         highlightedLocationIds = uiState.activeBotBeat?.highlightedLocationIds().orEmpty(),
                         focusedLocationId = focusedLocationId,
                         focusedGateIndex = focusedGateIndex,
-                        boardFxEvent = if (showWorkspaceOverlays) activeBoardFx else null,
+                        boardFxEvent = if (showFloatingBoxes) activeBoardFx else null,
                         strings = strings,
                         onTapLocation = { locId ->
                             DowDebug.log(DowDebugCategory.UI, "Map location tapped", "loc=$locId focused=$focusedLocationId gate=$focusedGateIndex")
@@ -657,8 +666,21 @@ fun DowMatchWorkspaceScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         horizontalAlignment = Alignment.Start,
                     ) {
+                        val activeBite = state.pendingBite
+                        if (activeBite != null && showFloatingBoxes) {
+                            val biteTargetId = activeBite.waitingForPlayerId ?: activeBite.targetPlayerId
+                            if (biteTargetId != viewer?.id) {
+                                DowBiteSpreadNotice(
+                                    pendingBite = activeBite,
+                                    state = state,
+                                    strings = strings,
+                                    modifier = Modifier.widthIn(max = 300.dp),
+                                )
+                            }
+                        }
                         AnimatedVisibility(
-                            visible = uiState.bannerMessage != null && !showMatchMenu && !showLeaveConfirm,
+                            visible = uiState.bannerMessage != null && !showMatchMenu && !showLeaveConfirm &&
+                                !storyStageActive,
                             enter = fadeIn(tween(150, easing = DowMotionEaseOut)) +
                                 slideInVertically(tween(180, easing = DowMotionEaseOut)) { -it / 2 },
                             exit = fadeOut(tween(130, easing = DowMotionEaseOut)) +
@@ -737,7 +759,6 @@ fun DowMatchWorkspaceScreen(
                                 animationsEnabled = uiState.animationsEnabled,
                                 strings = strings,
                                 onSkipBeat = viewModel::skipActiveBotBeat,
-                                onToggleAnimations = viewModel::setAnimationsEnabled,
                                 modifier = Modifier.widthIn(max = 280.dp),
                             )
                         }
@@ -757,7 +778,7 @@ fun DowMatchWorkspaceScreen(
 
                         AnimatedVisibility(
                             visible = focus != null && !focus.ownAction && uiState.animationsEnabled &&
-                                state.settings.actionFocusEnabled && showWorkspaceOverlays && !tickerVisible,
+                                state.settings.actionFocusEnabled && showFloatingBoxes && !tickerVisible,
                             enter = fadeIn(tween(durationMillis = 160, easing = DowMotionEaseOut)),
                             exit = fadeOut(tween(durationMillis = 120, easing = DowMotionEaseOut)),
                         ) {
@@ -783,7 +804,7 @@ fun DowMatchWorkspaceScreen(
                         }
 
                         AnimatedVisibility(
-                            visible = showWorkspaceOverlays && rollToastVisible && uiState.lastRolls.isNotEmpty(),
+                            visible = showFloatingBoxes && rollToastVisible && uiState.lastRolls.isNotEmpty(),
                             enter = fadeIn(tween(150, easing = DowMotionEaseOut)) +
                                 slideInVertically(tween(180, easing = DowMotionEaseOut)) { -it / 2 },
                             exit = fadeOut(tween(140, easing = DowMotionEaseOut)) +
@@ -925,7 +946,10 @@ fun DowMatchWorkspaceScreen(
             event = exposureRollEvent?.takeIf { uiState.privacyCurtainForPlayerId == null },
             strings = strings,
             animationsEnabled = uiState.animationsEnabled,
-            onFinished = { exposureRollEvent = null },
+            onFinished = {
+                val finishedId = activeExposureRoll?.id
+                if (finishedId != null) viewModel.consumeActiveExposureRoll(finishedId)
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .zIndex(60f),
@@ -997,7 +1021,9 @@ fun DowMatchWorkspaceScreen(
 
     val pendingBite = state.pendingBite
     val biteActorId = pendingBite?.let { it.waitingForPlayerId ?: it.targetPlayerId }
-    if (pendingBite != null && uiState.privacyCurtainForPlayerId == null && biteActorId == viewer?.id) {
+    if (pendingBite != null && uiState.privacyCurtainForPlayerId == null &&
+        biteActorId == viewer?.id && !storyStageActive && state.activeCrossroads == null
+    ) {
         DowBiteSpreadDialog(
             pendingBite = pendingBite,
             state = state,
@@ -1014,7 +1040,10 @@ fun DowMatchWorkspaceScreen(
             selectedSurvivorId = selectedSurvivor?.instanceId,
             canReadWatchCard = canReadWatchCard,
             strings = strings,
-            onOpenTriggeredModal = { showCrossroadsDrawer = false },
+            onOpenTriggeredModal = {
+                showCrossroadsDrawer = false
+                showCrossroadsEvent = true
+            },
             onDismiss = { showCrossroadsDrawer = false },
         )
     }
@@ -1023,13 +1052,29 @@ fun DowMatchWorkspaceScreen(
     val crossroadsCard = state.activeCrossroadsCard()
     if (activeCrossroads != null && crossroadsCard != null && uiState.privacyCurtainForPlayerId == null &&
         uiState.colonyReport == null && !showCrossroadsDrawer && viewer != null && !viewer.isBot &&
-        activeCrossroads.playerId == viewer.id
+        showCrossroadsEvent && !storyStageActive
     ) {
+        val isVoteCard = state.crossroadsIsVote(activeCrossroads)
+        val waitingForVote = state.crossroadsWaitingFor(activeCrossroads)
+        val viewerHasVoted = activeCrossroads.votes.containsKey(viewer.id)
+        val viewerMustAct = if (isVoteCard) viewer.id in waitingForVote else activeCrossroads.playerId == viewer.id
+        val viewerCanClick = viewerMustAct && (!isVoteCard || !viewerHasVoted)
         DowCrossroadsEventModal(
             card = crossroadsCard,
             triggeredByAction = activeCrossroads.triggeredByAction,
             strings = strings,
             onChooseOption = viewModel::resolveCrossroads,
+            canAct = viewerMustAct,
+            isVote = isVoteCard,
+            hasVoted = viewerHasVoted,
+            viewerVoteOption = activeCrossroads.votes[viewer.id],
+            votes = activeCrossroads.votes,
+            waitingFor = waitingForVote,
+            players = state.players,
+            chooserName = state.playerById(activeCrossroads.playerId)?.name,
+            onDismiss = if (viewerCanClick) null else {
+                { showCrossroadsEvent = false }
+            },
         )
     }
 
@@ -1226,6 +1271,17 @@ fun DowMatchWorkspaceScreen(
             )
             add(
                 GuildMenuActionItem(
+                    id = "dow_snow_log",
+                    title = strings.t("Snow Log", "دفتر برف"),
+                    subtitle = strings.t("All player actions filtered by category & player", "همه اقدام‌های بازیکنان با فیلتر دسته و بازیکن"),
+                    icon = Icons.Default.History,
+                    badgeText = state.log.size.takeIf { it > 0 }?.let { strings.digit(it.coerceAtMost(99)) },
+                    accent = DeadOfWinterPalette.GlacierIce,
+                    onClick = { showSnowLog = true },
+                ),
+            )
+            add(
+                GuildMenuActionItem(
                     id = "dow_crossroads",
                     title = strings.crossroads,
                     subtitle = strings.t("Open the wax-sealed Crossroads watch deck", "گشودن دسته کارت‌های دوراهی"),
@@ -1250,11 +1306,17 @@ fun DowMatchWorkspaceScreen(
             add(
                 GuildMenuActionItem(
                     id = "dow_animations_toggle",
-                    title = strings.t("Bot & Colony Animations", "انیمیشن ربات‌ها و مرحله کلنی"),
+                    title = strings.t("Fast Mode & Animations", "حالت سریع و انیمیشن‌ها"),
                     subtitle = if (uiState.animationsEnabled) {
-                        strings.t("On — watch bot actions & step-by-step Colony Phase", "فعال — نمایش انیمیشن ربات‌ها و مرحله کلنی گام‌به‌گام")
+                        strings.t(
+                            "On — 7s story popups, 2s d12 rolls & Colony phase steps play",
+                            "فعال — پاپ‌آپ داستان ۷ ثانیه‌ای، تاس d12 دو ثانیه‌ای و مراحل کلنی نمایش داده می‌شوند",
+                        )
                     } else {
-                        strings.t("Off — fast bot turns & compact Colony summary", "خاموش — نوبت سریع ربات‌ها و خلاصه کوتاه کلنی")
+                        strings.t(
+                            "Fast Mode — skip story popups, d12 rolls & bot animations",
+                            "حالت سریع — پاپ‌آپ داستان، تاس d12 و انیمیشن ربات‌ها رد می‌شوند",
+                        )
                     },
                     icon = Icons.Default.FastForward,
                     accent = BurnishedGold,
@@ -1316,6 +1378,15 @@ fun DowMatchWorkspaceScreen(
         )
     }
 
+    if (showSnowLog && uiState.privacyCurtainForPlayerId == null) {
+        DowSnowLogSheet(
+            state = state,
+            viewerId = viewer?.id,
+            strings = strings,
+            onDismiss = { showSnowLog = false },
+        )
+    }
+
     val cardPickerSurvivor = uiState.abilityCardPickerSurvivorId?.let { viewer?.survivorById(it) }
     val cardPickerDef = cardPickerSurvivor?.let { DowContent.survivorById(it.cardId) }
     if (cardPickerSurvivor != null && cardPickerDef != null && viewer != null &&
@@ -1342,6 +1413,7 @@ fun DowMatchWorkspaceScreen(
             .orEmpty()
             .filter { !it.spent }
             .map { it.rank }
+        val isFernanda = pickerDef.id == "fernanda_suarez"
         DowAbilityDicePickerDialog(
             survivorName = if (strings.isPersian) pickerDef.nameFa else pickerDef.name,
             dice = pickerDice,
@@ -1350,6 +1422,30 @@ fun DowMatchWorkspaceScreen(
             onToggleDie = viewModel::toggleAbilityDie,
             onConfirm = viewModel::confirmAbilityDice,
             onDismiss = viewModel::dismissAbilityDicePicker,
+            requiredCount = if (isFernanda) 2 else null,
+            titleOverride = if (isFernanda) strings.t("Raise morale", "افزایش روحیه") else null,
+            instructionOverride = if (isFernanda) {
+                strings.t(
+                    "Choose exactly 2 unused action dice to raise colony morale by 1. Fernanda can do this once per game.",
+                    "دقیقاً ۲ تاس اقدام استفاده‌نشده انتخاب کنید تا روحیه کلنی ۱ بالا برود. فرناندا این کار را یک بار در تمام بازی انجام می‌دهد.",
+                )
+            } else null,
+        )
+    }
+
+    val searchPromptSurvivor = uiState.searchBonusPromptSurvivorId?.let { viewer?.survivorById(it) }
+    val searchPromptDef = searchPromptSurvivor?.let { DowContent.survivorById(it.cardId) }
+    if (searchPromptSurvivor != null && searchPromptDef != null && viewer != null &&
+        uiState.privacyCurtainForPlayerId == null
+    ) {
+        DowSearchBonusPromptDialog(
+            survivorName = if (strings.isPersian) searchPromptDef.nameFa else searchPromptDef.name,
+            abilityLabel = uiState.searchBonusPromptLabel,
+            extraCards = uiState.searchBonusPromptCards,
+            strings = strings,
+            onUseBonus = { viewModel.confirmSearchBonus(true) },
+            onSaveBonus = { viewModel.confirmSearchBonus(false) },
+            onDismiss = viewModel::dismissSearchBonusPrompt,
         )
     }
 

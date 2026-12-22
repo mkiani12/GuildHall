@@ -52,6 +52,9 @@ fun DowAbilityDicePickerDialog(
     onToggleDie: (Int) -> Unit,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    requiredCount: Int? = null,
+    titleOverride: String? = null,
+    instructionOverride: String? = null,
 ) {
     val selected = selectedIndices.toSet()
     GuildEdgeToEdgeDialog(
@@ -104,13 +107,20 @@ fun DowAbilityDicePickerDialog(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = strings.t("Reroll action dice", "دوباره‌ریختن تاس‌های اقدام"),
+                                text = titleOverride ?: strings.t("Reroll action dice", "دوباره‌ریختن تاس‌های اقدام"),
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black),
                                 color = DeadOfWinterPalette.WeatheredInk,
                             )
                             Text(
-                                text = "$survivorName · " +
-                                    strings.t("choose one or more unused dice", "یک یا چند تاس استفاده‌نشده را انتخاب کنید"),
+                                text = if (requiredCount != null) {
+                                    "$survivorName · " + strings.t(
+                                        "choose exactly ${strings.digit(requiredCount)} unused dice",
+                                        "دقیقاً ${strings.digit(requiredCount)} تاس استفاده‌نشده را انتخاب کنید",
+                                    )
+                                } else {
+                                    "$survivorName · " +
+                                        strings.t("choose one or more unused dice", "یک یا چند تاس استفاده‌نشده را انتخاب کنید")
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = DeadOfWinterPalette.WeatheredInkMuted,
                             )
@@ -118,7 +128,7 @@ fun DowAbilityDicePickerDialog(
                     }
 
                     Text(
-                        text = strings.t(
+                        text = instructionOverride ?: strings.t(
                             "The chosen dice are rerolled together and you must keep the second result.",
                             "تاس‌های انتخاب‌شده با هم دوباره ریخته می‌شوند و باید نتیجه دوم را نگه دارید.",
                         ),
@@ -165,17 +175,24 @@ fun DowAbilityDicePickerDialog(
                         }
                         Button(
                             onClick = onConfirm,
-                            enabled = selected.isNotEmpty(),
+                            enabled = if (requiredCount != null) selected.size == requiredCount else selected.isNotEmpty(),
                             colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("dow_ability_dice_confirm"),
                         ) {
                             Text(
-                                text = strings.t(
-                                    "Reroll ${strings.digit(selected.size)}",
-                                    "دوباره‌ریزی ${strings.digit(selected.size)}",
-                                ),
+                                text = if (requiredCount != null) {
+                                    strings.t(
+                                        "Spend ${strings.digit(selected.size)}",
+                                        "خرج ${strings.digit(selected.size)}",
+                                    )
+                                } else {
+                                    strings.t(
+                                        "Reroll ${strings.digit(selected.size)}",
+                                        "دوباره‌ریزی ${strings.digit(selected.size)}",
+                                    )
+                                },
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                             )

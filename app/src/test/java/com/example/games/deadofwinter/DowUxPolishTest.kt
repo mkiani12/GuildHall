@@ -43,6 +43,7 @@ import com.example.games.deadofwinter.viewmodel.DowSessionViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -609,7 +610,7 @@ class DowUxPolishTest {
     }
 
     @Test
-    fun crossroadsLogsStayPrivateToTheActivePlayer() {
+    fun crossroadsTriggersResolutionsAndDecisionsArePubliclyRecorded() {
         val state = DowEngine.createNewMatch(
             seats = listOf(
                 LobbySeat("p1", "Aria", 0, host = true),
@@ -617,7 +618,7 @@ class DowUxPolishTest {
             ),
             mode = GameMode.PASS_AND_PLAY,
             settings = DowGameSettings(randomSeed = 5L, crossroadsEnabled = true),
-            sessionId = "dow_crossroads_private",
+            sessionId = "dow_crossroads_public",
         )
         val activeId = state.players.first().id
         val triggered = DowEngine.drawOrEvaluateCrossroadsWatch(
@@ -627,7 +628,8 @@ class DowUxPolishTest {
         assertTrue(triggered.accepted)
         assertEquals("christmas", triggered.state.activeCrossroads?.cardId)
         val triggerLog = triggered.state.log.last { it.category == "CROSSROADS" }
-        assertEquals("Trigger text must be private to its owner", activeId, triggerLog.privateToPlayerId)
+        assertNull("Other players must be aware of the triggered Crossroads card", triggerLog.privateToPlayerId)
+        assertTrue(triggerLog.summary.contains("Christmas"))
 
         val resolved = DowEngine.applyAction(
             triggered.state,
@@ -640,6 +642,12 @@ class DowUxPolishTest {
         )
         assertTrue(resolved.accepted)
         val resolveLog = resolved.state.log.last { it.category == "CROSSROADS" }
-        assertEquals("Resolution text must stay private", activeId, resolveLog.privateToPlayerId)
+        assertNull("Resolved Crossroads decisions must be visible to everyone", resolveLog.privateToPlayerId)
+        val record = resolved.state.crossroadsHistory.lastOrNull()
+        assertNotNull("Resolved Crossroads decisions must persist for review", record)
+        assertEquals("christmas", record!!.cardId)
+        assertEquals(0, record.optionIndex)
+        assertFalse(record.viaVote)
+        assertTrue(record.optionLabelEn.isNotBlank())
     }
 }

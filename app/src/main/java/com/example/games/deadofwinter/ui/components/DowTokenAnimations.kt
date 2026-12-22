@@ -88,6 +88,7 @@ import com.example.core.theme.DeadOfWinterPalette
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.games.deadofwinter.data.DowContent
+import com.example.games.deadofwinter.model.isAbilitySpent
 import com.example.games.deadofwinter.model.DowSurvivorDef
 import com.example.games.deadofwinter.model.DowSurvivorState
 import com.example.games.deadofwinter.ui.DowStrings
@@ -691,6 +692,7 @@ fun DowSurvivorAbilityTooltipCard(
 
     val modeLabel = when {
         !def.isManualAbility -> strings.passive
+        def.id == "fernanda_suarez" -> "${strings.active} · ${strings.t("2 dice", "۲ تاس")}"
         def.abilityCost > 0 -> "${strings.active} · ${strings.t("Die", "تاس")} ${strings.digit(def.abilityCost)}+"
         else -> "${strings.active} · ${strings.t("Free", "رایگان")}"
     }
@@ -745,7 +747,7 @@ fun DowSurvivorAbilityTooltipCard(
                     shape = RoundedCornerShape(999.dp),
                     color = if (!def.isManualAbility) {
                         DeadOfWinterPalette.GlacierIceDeep.copy(alpha = 0.16f)
-                    } else if (survivor.abilityUsedThisRound) {
+                    } else if (def.isAbilitySpent(survivor)) {
                         DeadOfWinterPalette.WeatheredInkMuted.copy(alpha = 0.16f)
                     } else {
                         BurnishedGold.copy(alpha = 0.22f)
@@ -753,7 +755,7 @@ fun DowSurvivorAbilityTooltipCard(
                     border = BorderStroke(1.dp, if (!def.isManualAbility) DeadOfWinterPalette.GlacierIceDeep else BurnishedGold),
                 ) {
                     Text(
-                        text = if (def.isManualAbility && survivor.abilityUsedThisRound) {
+                        text = if (def.isManualAbility && def.isAbilitySpent(survivor)) {
                             strings.t("Used", "مصرف‌شده")
                         } else {
                             modeLabel

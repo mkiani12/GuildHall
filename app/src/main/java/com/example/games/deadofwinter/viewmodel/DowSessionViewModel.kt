@@ -80,6 +80,15 @@ data class DowMatchCompletionSummary(
     val onlineRoomCode: String? = null,
 )
 
+/** One exposure-die cinematic occurrence tied to the story of the action that rolled it. */
+@androidx.compose.runtime.Immutable
+data class DowExposureRollState(
+    val id: Long,
+    val roll: DowDiceRoll,
+    val contextEn: String = "",
+    val contextFa: String = "",
+)
+
 data class DowUiState(
     val localPlayerId: String = "dow_local",
     val localDisplayName: String = "Survivor",
@@ -110,6 +119,12 @@ data class DowUiState(
     /** Survivor whose ability is waiting for the player to choose a card from hand. */
     val abilityCardPickerSurvivorId: String? = null,
     val abilityCardPickerDieIndex: Int = -1,
+    /** Optional once-per-round search specialist prompt (e.g. Jenny Clark). */
+    val searchBonusPromptSurvivorId: String? = null,
+    val searchBonusPromptDieIndex: Int = -1,
+    val searchBonusPromptNoise: Int = 0,
+    val searchBonusPromptCards: Int = 0,
+    val searchBonusPromptLabel: String = "",
     /** Private Crisis-deck intel just revealed to the local player by a CRISIS_STUDY ability. */
     val crisisIntelReveal: List<String> = emptyList(),
     val isBotThinking: Boolean = false,
@@ -132,6 +147,10 @@ data class DowUiState(
     val botActionNoticeBeatsMs: List<Long> = emptyList(),
     /** Queued 7-second story moments for every accepted action by any player. */
     val actionStories: List<DowActionStory> = emptyList(),
+    /** d12 exposure cinematic currently playing before the front story's result card. */
+    val activeExposureRoll: DowExposureRollState? = null,
+    /** Remaining d12 rolls for the front story when an action rolled exposure more than once. */
+    val pendingExposureRolls: List<DowExposureRollState> = emptyList(),
     val savedLocalMatch: SavedLocalMatchSummary? = null,
     val preparationStageEnabled: Boolean = false,
     val activePreparation: GamePreparationState? = null,
@@ -171,6 +190,9 @@ object DowBotPacing {
 
     /** Full length of one action scene: the 900ms motion plus the extra reading second. */
     const val ACTION_ANIMATION_MS = 1_900L
+
+    /** Visible "bot is planning a move…" beat before each animated bot action. */
+    const val BOT_THINKING_MS = 2_000L
 
     /** Pure helper: [beatMs] for one accepted action, with each board change counted separately. */
     fun beatMs(
@@ -576,6 +598,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 abilityDicePickerIndices = emptyList(),
                 abilityCardPickerSurvivorId = null,
                 abilityCardPickerDieIndex = -1,
+                searchBonusPromptSurvivorId = null,
+                searchBonusPromptDieIndex = -1,
+                searchBonusPromptNoise = 0,
+                searchBonusPromptCards = 0,
+                searchBonusPromptLabel = "",
                 colonyReport = null,
                 presentationPaused = false,
                 colonyPhaseSequence = null,
@@ -590,6 +617,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 botActionNotices = emptyList(),
                 botActionNoticeBeatsMs = emptyList(),
                 actionStories = emptyList(),
+                activeExposureRoll = null,
+                pendingExposureRolls = emptyList(),
                 isBotThinking = false,
             )
         }
@@ -645,6 +674,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 botActionNotices = if (enabled) state.botActionNotices else emptyList(),
                 botActionNoticeBeatsMs = if (enabled) state.botActionNoticeBeatsMs else emptyList(),
                 actionStories = if (enabled) state.actionStories else emptyList(),
+                activeExposureRoll = if (enabled) state.activeExposureRoll else null,
+                pendingExposureRolls = if (enabled) state.pendingExposureRolls else emptyList(),
             )
         }
         nextBotActionDelayMs = null
@@ -765,18 +796,84 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         )
     }
 
-    /** Dismisses the currently displayed 7-second action story (auto-called when its timer ends). */
-    fun consumeActionStory(id: Long) = _uiState.update { state ->
-        if (state.actionStories.firstOrNull()?.id == id) {
-            state.copy(actionStories = state.actionStories.drop(1))
-        } else {
-            state.copy(actionStories = state.actionStories.filterNot { it.id == id })
+    private fun exposureContextEn(story: DowActionStory, rollIndex: Int, rollCount: Int): String {
+        val name = story.survivorNameEn ?: story.actorName
+        val location = story.toLocationId?.takeIf { it.isNotBlank() }?.let { DowBoard.nameFor(it, false) }
+        val base = listOfNotNull(story.labelEn, name, location)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString(" · ")
+        return if (rollCount > 1) "$base · Roll ${rollIndex + 1}/$rollCount" else base
+    }
+
+    private fun exposureContextFa(story: DowActionStory, rollIndex: Int, rollCount: Int): String {
+        val name = story.survivorNameFa ?: story.actorName
+        val location = story.toLocationId?.takeIf { it.isNotBlank() }?.let { DowBoard.nameFor(it, true) }
+        val base = listOfNotNull(story.labelFa, name, location)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString(" · ")
+        return if (rollCount > 1) "$base · تاس ${rollIndex + 1} از $rollCount" else base
+    }
+
+    /**
+     * Handles one story card phase:
+     * - PRE_ROLL (4 s, spoiler-free): switches the same story to RESULT (hidden while rolling) and
+     *   starts the exposure d12 roll(s) from the engine outcome, per the rulebook's roll-after-action order.
+     * - RESULT: removes the story card; bots then resume after their 2-second thinking beat.
+     */
+    fun consumeActionStory(id: Long) {
+        _uiState.update { state ->
+            val story = state.actionStories.firstOrNull { it.id == id } ?: return@update state
+            if (story.phase == DowStoryPhase.PRE_ROLL && story.exposureRolls.isNotEmpty()) {
+                val updatedStories = state.actionStories.map {
+                    if (it.id == id) it.copy(phase = DowStoryPhase.RESULT) else it
+                }
+                val rollCount = story.exposureRolls.size
+                val rollStates = story.exposureRolls.mapIndexed { index, roll ->
+                    DowExposureRollState(
+                        id = story.id * 100L + index,
+                        roll = roll,
+                        contextEn = exposureContextEn(story, index, rollCount),
+                        contextFa = exposureContextFa(story, index, rollCount),
+                    )
+                }
+                val combined = state.pendingExposureRolls + rollStates
+                val active = state.activeExposureRoll ?: combined.first()
+                val pending = if (state.activeExposureRoll == null) combined.drop(1) else combined
+                return@update state.copy(
+                    actionStories = updatedStories,
+                    activeExposureRoll = active,
+                    pendingExposureRolls = pending,
+                )
+            }
+            val remaining = if (state.actionStories.firstOrNull()?.id == id) {
+                state.actionStories.drop(1)
+            } else {
+                state.actionStories.filterNot { it.id == id }
+            }
+            state.copy(actionStories = remaining)
         }
+        maybeScheduleBotTurn()
+    }
+
+    /** Clears the active d12 cinematic (or chains the next exposure roll) before the story shows. */
+    fun consumeActiveExposureRoll(id: Long) {
+        _uiState.update { state ->
+            if (state.activeExposureRoll?.id != id) return@update state
+            val next = state.pendingExposureRolls.firstOrNull()
+            state.copy(
+                activeExposureRoll = next,
+                pendingExposureRolls = if (next != null) state.pendingExposureRolls.drop(1) else emptyList(),
+            )
+        }
+        maybeScheduleBotTurn()
     }
 
     /** Tap-to-skip control for the active story popup. */
-    fun skipActiveActionStory() = _uiState.update { state ->
-        state.copy(actionStories = state.actionStories.drop(1))
+    fun skipActiveActionStory() {
+        val id = _uiState.value.actionStories.firstOrNull()?.id ?: return
+        consumeActionStory(id)
     }
     // -----------------------------------------------------------------------
     // Debug Mode (dev builds): scenario injection + autoplay
@@ -819,6 +916,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 abilityDicePickerIndices = emptyList(),
                 abilityCardPickerSurvivorId = null,
                 abilityCardPickerDieIndex = -1,
+                searchBonusPromptSurvivorId = null,
+                searchBonusPromptDieIndex = -1,
+                searchBonusPromptNoise = 0,
+                searchBonusPromptCards = 0,
+                searchBonusPromptLabel = "",
                 colonyReport = null,
                 colonyPhaseSequence = null,
                 activeBotBeat = null,
@@ -834,6 +936,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 botActionNotices = emptyList(),
                 botActionNoticeBeatsMs = emptyList(),
                 actionStories = emptyList(),
+                activeExposureRoll = null,
+                pendingExposureRolls = emptyList(),
                 isBotThinking = false,
             )
         }
@@ -888,6 +992,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 botActionNotices = emptyList(),
                 botActionNoticeBeatsMs = emptyList(),
                 actionStories = emptyList(),
+                activeExposureRoll = null,
+                pendingExposureRolls = emptyList(),
                 lastRolls = emptyList(),
                 searchReveal = emptyList(),
                 crisisBoardOverlayRound = null,
@@ -1087,20 +1193,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun search(noise: Int = 0) {
-        val (match, viewer) = viewerForDieChoice() ?: return
         val survivor = selectedSurvivor() ?: return
-        val required = DowEngine.effectiveSearch(match, viewer, survivor)
-        val die = requireSelectedDie(required, "Search") ?: return
-        sendLocalAction(
-            DowAction(
-                senderId = localActorId(),
-                actionType = DowActionTypes.SEARCH,
-                survivorId = survivor.instanceId,
-                dieIndex = die,
-                noise = noise,
-                autoPick = false,
-            ),
-        )
+        startSearch(survivor.instanceId, noise)
     }
 
     fun searchWithSurvivor(survivorId: String, noise: Int = 0) {
@@ -1109,10 +1203,28 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             return
         }
         _uiState.update { it.copy(selectedSurvivorId = survivorId) }
+        startSearch(survivorId, noise)
+    }
+
+    private fun startSearch(survivorId: String, noise: Int) {
         val (match, viewer) = viewerForDieChoice() ?: return
         val survivor = viewer.survivorById(survivorId) ?: return
         val required = DowEngine.effectiveSearch(match, viewer, survivor)
         val die = requireSelectedDie(required, "Search") ?: return
+        val offer = DowEngine.searchExtraOffer(match, viewer, survivor)
+        if (offer != null) {
+            _uiState.update {
+                it.copy(
+                    selectedSurvivorId = survivorId,
+                    searchBonusPromptSurvivorId = survivorId,
+                    searchBonusPromptDieIndex = die,
+                    searchBonusPromptNoise = noise,
+                    searchBonusPromptCards = offer.first,
+                    searchBonusPromptLabel = offer.second,
+                )
+            }
+            return
+        }
         sendLocalAction(
             DowAction(
                 senderId = localActorId(),
@@ -1122,6 +1234,44 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 noise = noise,
                 autoPick = false,
             ),
+        )
+    }
+
+    /** Player chose whether to spend the optional once-per-round search specialist bonus now. */
+    fun confirmSearchBonus(useBonus: Boolean) {
+        val state = _uiState.value
+        val survivorId = state.searchBonusPromptSurvivorId ?: return
+        val die = state.searchBonusPromptDieIndex
+        val noise = state.searchBonusPromptNoise
+        _uiState.update {
+            it.copy(
+                searchBonusPromptSurvivorId = null,
+                searchBonusPromptDieIndex = -1,
+                searchBonusPromptNoise = 0,
+                searchBonusPromptCards = 0,
+                searchBonusPromptLabel = "",
+            )
+        }
+        sendLocalAction(
+            DowAction(
+                senderId = localActorId(),
+                actionType = DowActionTypes.SEARCH,
+                survivorId = survivorId,
+                dieIndex = die,
+                noise = noise,
+                useAbilityBonus = useBonus,
+                autoPick = false,
+            ),
+        )
+    }
+
+    fun dismissSearchBonusPrompt() = _uiState.update {
+        it.copy(
+            searchBonusPromptSurvivorId = null,
+            searchBonusPromptDieIndex = -1,
+            searchBonusPromptNoise = 0,
+            searchBonusPromptCards = 0,
+            searchBonusPromptLabel = "",
         )
     }
 
@@ -1306,7 +1456,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         val def = survivor?.let { DowContent.survivorById(it.cardId) }
         // James Meyers rerolls one OR MORE dice: open a multi-select picker instead of
         // dispatching the ability with whatever single die happened to be armed.
-        if (def?.abilityKind == DowAbilityKind.REROLL_DICE) {
+        if (def?.abilityKind == DowAbilityKind.REROLL_DICE || def?.id == "fernanda_suarez") {
             openAbilityDicePicker(survivorId, def.name)
             return
         }
@@ -1363,6 +1513,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             it.copy(
                 abilityCardPickerSurvivorId = null,
                 abilityCardPickerDieIndex = -1,
+                searchBonusPromptSurvivorId = null,
+                searchBonusPromptDieIndex = -1,
+                searchBonusPromptNoise = 0,
+                searchBonusPromptCards = 0,
+                searchBonusPromptLabel = "",
             )
         }
         sendLocalAction(
@@ -1393,8 +1548,13 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun openAbilityDicePicker(survivorId: String, abilityName: String) {
         val viewer = viewerForDieChoice()?.second ?: return
-        if (viewer.unusedDice.isEmpty()) {
-            showBanner("$abilityName: no unused action dice to reroll.")
+        val def = viewer.survivorById(survivorId)?.let { DowContent.survivorById(it.cardId) }
+        val needed = if (def?.id == "fernanda_suarez") 2 else 1
+        if (viewer.unusedDice.size < needed) {
+            showBanner(
+                if (needed == 2) "$abilityName: choose 2 unused action dice."
+                else "$abilityName: no unused action dice to reroll.",
+            )
             return
         }
         val preselected = _uiState.value.selectedDieIndex
@@ -1430,7 +1590,14 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         val state = _uiState.value
         val survivorId = state.abilityDicePickerSurvivorId ?: return
         val indices = state.abilityDicePickerIndices.distinct().sorted()
-        if (indices.isEmpty()) {
+        val viewer = viewerForDieChoice()?.second
+        val def = viewer?.survivorById(survivorId)?.let { DowContent.survivorById(it.cardId) }
+        if (def?.id == "fernanda_suarez") {
+            if (indices.size != 2) {
+                showBanner("Fernanda Suarez must spend exactly 2 unused action dice.")
+                return
+            }
+        } else if (indices.isEmpty()) {
             showBanner("Choose at least one unused action die to reroll.")
             return
         }
@@ -1707,6 +1874,35 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                         humanCount > 1 && it != _uiState.value.viewingPlayerId
                     }
                 }
+            } else if (next.pendingBite != null) {
+                // Pass the device to the human controller who must choose Kill or Roll Exposure.
+                val pendingBite = next.pendingBite
+                val target = next.playerById(pendingBite.waitingForPlayerId ?: pendingBite.targetPlayerId)
+                if (target != null && !target.isBot) {
+                    viewer = target.id
+                    curtain = target.id.takeIf { humanCount > 1 && it != _uiState.value.viewingPlayerId }
+                }
+            } else if (previous?.pendingBite != null) {
+                val active = next.activePlayer()
+                if (active != null && !active.isBot) {
+                    viewer = active.id
+                    curtain = active.id.takeIf { humanCount > 1 && it != _uiState.value.viewingPlayerId }
+                }
+            }
+            val activeCrossroads = next.activeCrossroads
+            if (activeCrossroads != null && next.crossroadsIsVote(activeCrossroads)) {
+                val waitingHuman = next.crossroadsWaitingFor(activeCrossroads)
+                    .firstOrNull { next.playerById(it)?.isBot == false }
+                if (waitingHuman != null) {
+                    viewer = waitingHuman
+                    curtain = waitingHuman.takeIf { humanCount > 1 && it != _uiState.value.viewingPlayerId }
+                }
+            } else if (previous?.activeCrossroads != null && activeCrossroads == null) {
+                val active = next.activePlayer()
+                if (active != null && !active.isBot) {
+                    viewer = active.id
+                    curtain = active.id.takeIf { humanCount > 1 && it != _uiState.value.viewingPlayerId }
+                }
             }
         }
         val newRoundCrisisRevealed = next.currentCrisisId != null && !next.isOver() &&
@@ -1756,8 +1952,12 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         } else {
             null
         }
-        // Universal 7-second story moment for every accepted action (local human, bot, remote).
-        val actionStory = if (animationsEnabled && sourceAction != null && !next.isOver()) {
+        // Intermediate Crossroads ballots are logged and recorded; the full story card plays once
+        // the table vote resolves so it doesn't cover the voting modal.
+        val isIntermediateCrossroadsVote = sourceAction?.actionType == DowActionTypes.RESOLVE_CROSSROADS &&
+            next.activeCrossroads != null
+        // Universal story moment for every accepted action (local human, bot, remote).
+        val actionStory = if (animationsEnabled && sourceAction != null && !next.isOver() && !isIntermediateCrossroadsVote) {
             DowActionFeedback.storyFor(
                 sequence = ++actionStorySequence,
                 previous = previous,
@@ -1807,7 +2007,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         val focus = if (
             animationsEnabled && next.settings.actionFocusEnabled &&
             sourceAction != null &&
-            !(autoCrossroads.changed && next.activeCrossroads != null)
+            !(autoCrossroads.changed && next.activeCrossroads != null) &&
+            !isIntermediateCrossroadsVote
         ) {
             DowActionFeedback.focusFor(++focusSequence, previous, next, sourceAction)
                 ?.copy(ownAction = actedByViewer)
@@ -1844,6 +2045,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 abilityDicePickerIndices = emptyList(),
                 abilityCardPickerSurvivorId = null,
                 abilityCardPickerDieIndex = -1,
+                searchBonusPromptSurvivorId = null,
+                searchBonusPromptDieIndex = -1,
+                searchBonusPromptNoise = 0,
+                searchBonusPromptCards = 0,
+                searchBonusPromptLabel = "",
                 lastRolls = outcome.rolls,
                 searchReveal = outcome.searchCards,
                 crisisIntelReveal = if (revealedIntel.isNotEmpty()) revealedIntel else it.crisisIntelReveal,
@@ -2131,10 +2337,15 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         val pendingBiteBot = pendingBitePlayer != null && state.playerById(pendingBitePlayer)?.isBot == true
         val botCanVoteExileNow = DowPacingDirector.canBotCastExileVoteNow(state)
         val isColonyPhase = state.phaseEnum() == DowPhase.COLONY_PHASE
+        val crossroadsBotVotePending = state.activeCrossroads?.let { active ->
+            state.crossroadsIsVote(active) &&
+                state.crossroadsWaitingFor(active).any { state.playerById(it)?.isBot == true }
+        } == true
 
         val shouldRun = botCanVoteExileNow ||
             pendingBiteBot ||
             isColonyPhase ||
+            crossroadsBotVotePending ||
             (state.pendingExile == null && state.activePlayer()?.isBot == true)
         if (!shouldRun) {
             if (ui.isBotThinking) _uiState.update { it.copy(isBotThinking = false) }
@@ -2148,10 +2359,6 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         }
 
         botTurnJob = viewModelScope.launch {
-            val hadVisibleAction = _uiState.value.botActionNotices.isNotEmpty() || _uiState.value.actionFocus != null
-            // Human reading beat: the delay belongs to the bot action that just resolved
-            // (plain / board-changing / Crossroads), not a fixed blur. Before the first bot
-            // action of a match, start from the base or focus-off fast beat.
             // Wait for the visible action and any human decision before changing the board.
             _uiState.first { !DowPresentationGate.blocksBots(it) }
             _uiState.update { it.copy(isBotThinking = true) }
@@ -2159,8 +2366,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             delay(if (!_uiState.value.animationsEnabled) waitMs else when {
                 decisionState?.pendingExile != null -> 1_800L
                 decisionState?.activeCrossroads != null || decisionState?.activePanic != null -> 2_600L
-                hadVisibleAction -> 220L // The action already had its full on-screen reading beat.
-                else -> nextBotActionDelayMs ?: waitMs
+                isColonyPhase -> 700L
+                else -> DowBotPacing.BOT_THINKING_MS
             })
             _uiState.first { !DowPresentationGate.blocksBots(it) }
             val latest = _uiState.value.gameState ?: return@launch
@@ -2891,6 +3098,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 abilityDicePickerIndices = emptyList(),
                 abilityCardPickerSurvivorId = null,
                 abilityCardPickerDieIndex = -1,
+                searchBonusPromptSurvivorId = null,
+                searchBonusPromptDieIndex = -1,
+                searchBonusPromptNoise = 0,
+                searchBonusPromptCards = 0,
+                searchBonusPromptLabel = "",
                 colonyReport = null,
                 colonyPhaseSequence = null,
                 activeBotBeat = null,
@@ -2904,6 +3116,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 botActionNotices = emptyList(),
                 botActionNoticeBeatsMs = emptyList(),
                 actionStories = emptyList(),
+                activeExposureRoll = null,
+                pendingExposureRolls = emptyList(),
                 isBotThinking = false,
             )
         }
@@ -2963,6 +3177,11 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 abilityDicePickerIndices = emptyList(),
                 abilityCardPickerSurvivorId = null,
                 abilityCardPickerDieIndex = -1,
+                searchBonusPromptSurvivorId = null,
+                searchBonusPromptDieIndex = -1,
+                searchBonusPromptNoise = 0,
+                searchBonusPromptCards = 0,
+                searchBonusPromptLabel = "",
                 colonyReport = null,
                 colonyPhaseSequence = null,
                 activeBotBeat = null,
@@ -2976,6 +3195,8 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 botActionNotices = emptyList(),
                 botActionNoticeBeatsMs = emptyList(),
                 actionStories = emptyList(),
+                activeExposureRoll = null,
+                pendingExposureRolls = emptyList(),
                 isBotThinking = false,
             )
         }
