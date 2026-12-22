@@ -105,6 +105,7 @@ import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.engine.DowCrossroadsEngine
 import com.example.games.deadofwinter.model.DowCrossroadsDef
 import com.example.games.deadofwinter.model.DowGameState
+import com.example.games.deadofwinter.model.DowPlayerState
 import com.example.games.deadofwinter.ui.DowStrings
 
 /**
@@ -670,7 +671,11 @@ fun DowCrossroadsDeckDrawer(
 
                             // 2. Primary Interactive Action Row (Trigger Modal / Draw Watch Card)
                             when {
-                                hasActiveEvent && canReadWatchCard -> {
+                                hasActiveEvent -> {
+                                    val activeCard = state.activeCrossroadsCard()
+                                    val voteNote = if (state.activeCrossroads?.let { state.crossroadsIsVote(it) } == true) {
+                                        strings.t(" (Table Vote)", " (رأی‌گیری میز)")
+                                    } else ""
                                     BeveledLacquerCtaButton(
                                         onClick = {
                                             haptics.milestoneConfirm()
@@ -685,19 +690,20 @@ fun DowCrossroadsDeckDrawer(
                                         Icon(Icons.Default.Warning, contentDescription = null, tint = BurnishedGoldBright, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(8.dp))
                                         Text(
-                                            text = strings.t("Unfold Triggered Crossroads Event", "گشودن رویداد فعال چهارراه"),
+                                            text = if (activeCard != null) {
+                                                strings.t(
+                                                    "View Crossroads: ${activeCard.titleEn}$voteNote",
+                                                    "مشاهده چهارراه: ${activeCard.titleFa}$voteNote",
+                                                )
+                                            } else {
+                                                strings.t("View Triggered Crossroads Event", "مشاهده رویداد فعال چهارراه")
+                                            },
                                             color = IvoryCardSurface,
                                             fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                }
-                                hasActiveEvent -> {
-                                    ParchmentNoticeBox(
-                                        text = strings.t(
-                                            "A Crossroads event is unfolding for $activePlayerName. Its full text stays sealed on this view.",
-                                            "یک رویداد چهارراه برای $activePlayerName در حال باز شدن است. متن کامل آن در این نما مهروموم می‌ماند.",
-                                        ),
-                                    )
                                 }
                                 armedCard == null -> {
                                     ParchmentNoticeBox(
@@ -771,7 +777,7 @@ fun DowCrossroadsDeckDrawer(
                                     )
                                 }
 
-                                if (state.crossroadsDiscard.isEmpty()) {
+                                if (state.crossroadsHistory.isEmpty() && state.crossroadsDiscard.isEmpty()) {
                                     Text(
                                         text = strings.t(
                                             "No Crossroads stories have interrupted the Colony yet. Take actions like Moving, Searching, or Cleaning Waste to risk triggering the armed card.",
@@ -780,6 +786,83 @@ fun DowCrossroadsDeckDrawer(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = DeadOfWinterPalette.WeatheredInkMuted,
                                     )
+                                } else if (state.crossroadsHistory.isNotEmpty()) {
+                                    state.crossroadsHistory.takeLast(8).reversed().forEach { record ->
+                                        val def = DowContent.crossroadsById(record.cardId)
+                                        val title = if (strings.isPersian) def?.titleFa ?: record.cardId else def?.titleEn ?: record.cardId
+                                        val optionLetter = if (record.optionIndex == 0) "A" else "B"
+                                        val optionLabel = if (strings.isPersian) record.optionLabelFa else record.optionLabelEn
+                                        val resultText = if (strings.isPersian) record.resultFa else record.resultEn
+                                        val voteLine = if (record.viaVote) {
+                                            record.votes.entries.joinToString(" · ") { (voterId, choice) ->
+                                                val voterName = record.voterNames[voterId] ?: voterId
+                                                "$voterName: ${if (choice == 0) "A" else "B"}"
+                                            }
+                                        } else {
+                                            ""
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = DeadOfWinterPalette.SnowdriftPaperEdge.copy(alpha = 0.8f),
+                                            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.55f)),
+                                            modifier = Modifier.testTag("dow_crossroads_history_${record.id}"),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.Top,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.CheckCircle,
+                                                    contentDescription = null,
+                                                    tint = ImperialJade,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = title,
+                                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                        color = DeadOfWinterPalette.WeatheredInk,
+                                                    )
+                                                    Text(
+                                                        text = if (record.viaVote) {
+                                                            strings.t(
+                                                                "Table vote · Option $optionLetter ($optionLabel) won · $record.actorName",
+                                                                "رأی میز · گزینه $optionLetter ($optionLabel) برنده شد · ${record.actorName}",
+                                                            )
+                                                        } else {
+                                                            strings.t(
+                                                                "${record.actorName} chose Option $optionLetter ($optionLabel)",
+                                                                "${record.actorName} گزینه $optionLetter ($optionLabel) را انتخاب کرد",
+                                                            )
+                                                        },
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                        color = DeadOfWinterPalette.BiohazardCrimson,
+                                                    )
+                                                    if (resultText.isNotBlank()) {
+                                                        Text(
+                                                            text = resultText,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = DeadOfWinterPalette.WeatheredInkMuted,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                    if (voteLine.isNotBlank()) {
+                                                        Text(
+                                                            text = strings.t("Votes: $voteLine", "آراء: $voteLine"),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = DeadOfWinterPalette.WeatheredInkMuted,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 } else {
                                     state.crossroadsDiscard.takeLast(6).reversed().forEach { resolvedId ->
                                         val def = DowContent.crossroadsById(resolvedId)
@@ -842,6 +925,15 @@ fun DowCrossroadsEventModal(
     triggeredByAction: String,
     strings: DowStrings,
     onChooseOption: (Int) -> Unit,
+    canAct: Boolean = true,
+    isVote: Boolean = card.vote,
+    hasVoted: Boolean = false,
+    viewerVoteOption: Int? = null,
+    votes: Map<String, Int> = emptyMap(),
+    waitingFor: List<String> = emptyList(),
+    players: List<DowPlayerState> = emptyList(),
+    chooserName: String? = null,
+    onDismiss: (() -> Unit)? = null,
 ) {
     val haptics = rememberBoardHaptics()
     var revealed by remember(card.id) { mutableStateOf(false) }
@@ -852,11 +944,14 @@ fun DowCrossroadsEventModal(
     val title = if (strings.isPersian) card.titleFa else card.titleEn
     val trigger = if (strings.isPersian) card.triggerFa else card.triggerEn
     val narrative = if (strings.isPersian) card.narrativeFa else card.narrativeEn
+    val canClickOptions = canAct && (!isVote || !hasVoted)
+    val waitingNames = waitingFor.mapNotNull { id -> players.firstOrNull { it.id == id }?.name }
+    val votedNames = votes.keys.mapNotNull { id -> players.firstOrNull { it.id == id }?.name }
 
     GuildEdgeToEdgeDialog(
-        onDismissRequest = {},
-        dismissOnBackPress = false,
-        dismissOnClickOutside = false,
+        onDismissRequest = { onDismiss?.invoke() },
+        dismissOnBackPress = onDismiss != null,
+        dismissOnClickOutside = onDismiss != null,
     ) {
         AnimatedVisibility(
             visible = revealed,
@@ -1044,8 +1139,84 @@ fun DowCrossroadsEventModal(
 
                             BrassOrnamentDivider()
 
+                            if (isVote) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (hasVoted) {
+                                        ImperialJade.copy(alpha = 0.14f)
+                                    } else {
+                                        DeadOfWinterPalette.CrossroadsHeaderAmber.copy(alpha = 0.16f)
+                                    },
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (hasVoted) ImperialJade else DeadOfWinterPalette.CrossroadsHeaderAmber,
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("dow_crossroads_vote_status"),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Text(
+                                            text = when {
+                                                hasVoted -> strings.t(
+                                                    "Your vote is sealed${viewerVoteOption?.let { " — Option ${if (it == 0) "A" else "B"}" } ?: ""}.",
+                                                    "رأی شما ثبت شد${viewerVoteOption?.let { " — گزینه ${if (it == 0) "A" else "B"}" } ?: ""}.",
+                                                )
+                                                canAct -> strings.t(
+                                                    "Table vote in progress — every player casts one ballot. Choose an option below to vote.",
+                                                    "رأی‌گیری میز در جریان است — هر بازیکن یک رأی می‌دهد. برای رأی دادن یکی از گزینه‌های زیر را انتخاب کنید.",
+                                                )
+                                                else -> strings.t(
+                                                    "The table is voting on this Crossroads. You can watch the card and its options; only eligible players cast ballots.",
+                                                    "میز درباره این چهارراه رأی می‌دهد. می‌توانید کارت و گزینه‌هایش را ببینید؛ فقط بازیکنان واجد شرایط رأی می‌دهند.",
+                                                )
+                                            },
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = DeadOfWinterPalette.WeatheredInk,
+                                        )
+                                        if (votedNames.isNotEmpty() || waitingNames.isNotEmpty()) {
+                                            Text(
+                                                text = strings.t(
+                                                    "Voted: ${votedNames.joinToString(", ").ifBlank { "—" }} · Waiting: ${waitingNames.joinToString(", ").ifBlank { "—" }}",
+                                                    "رأی داده‌اند: ${votedNames.joinToString("، ").ifBlank { "—" }} · در انتظار: ${waitingNames.joinToString("، ").ifBlank { "—" }}",
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = DeadOfWinterPalette.WeatheredInkMuted,
+                                            )
+                                        }
+                                    }
+                                }
+                            } else if (!canAct) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = DeadOfWinterPalette.SnowdriftPaperEdge.copy(alpha = 0.9f),
+                                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("dow_crossroads_readonly_notice"),
+                                ) {
+                                    Text(
+                                        text = strings.t(
+                                            "Only ${chooserName ?: "the active player"} chooses the path. You can view the card, options, and resolved decision anytime.",
+                                            "فقط ${chooserName ?: "بازیکن فعال"} مسیر را انتخاب می‌کند. می‌توانید کارت، گزینه‌ها و تصمیم نهایی را هر زمان ببینید.",
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = DeadOfWinterPalette.WeatheredInk,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    )
+                                }
+                            }
+
                             Text(
-                                text = strings.t("CHOOSE YOUR PATH", "مسیر خود را انتخاب کنید"),
+                                text = when {
+                                    isVote && canAct && !hasVoted -> strings.t("CAST YOUR VOTE", "رأی خود را ثبت کنید")
+                                    isVote -> strings.t("TABLE VOTE OPTIONS", "گزینه‌های رأی‌گیری")
+                                    canAct -> strings.t("CHOOSE YOUR PATH", "مسیر خود را انتخاب کنید")
+                                    else -> strings.t("EVENT OPTIONS", "گزینه‌های رویداد")
+                                },
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.ExtraBold,
                                     letterSpacing = 0.8.sp,
@@ -1058,19 +1229,29 @@ fun DowCrossroadsEventModal(
                                 val label = if (strings.isPersian) option.labelFa else option.labelEn
                                 val result = if (strings.isPersian) option.resultFa else option.resultEn
                                 val optionLetter = if (index == 0) "A" else "B"
+                                val isMyVote = viewerVoteOption == index
+                                val voteCount = votes.values.count { it == index }
 
                                 Surface(
                                     onClick = {
                                         haptics.milestoneConfirm()
                                         onChooseOption(index)
                                     },
+                                    enabled = canClickOptions,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = 64.dp)
                                         .testTag("dow_crossroads_option_$index"),
                                     shape = RoundedCornerShape(14.dp),
-                                    color = DeadOfWinterPalette.SnowdriftPaperEdge,
-                                    border = BorderStroke(1.6.dp, BurnishedGold),
+                                    color = if (isMyVote) {
+                                        ImperialJade.copy(alpha = 0.16f)
+                                    } else {
+                                        DeadOfWinterPalette.SnowdriftPaperEdge
+                                    },
+                                    border = BorderStroke(
+                                        if (isMyVote) 2.2.dp else 1.6.dp,
+                                        if (isMyVote) ImperialJade else BurnishedGold,
+                                    ),
                                     shadowElevation = 3.dp,
                                 ) {
                                     Column(
@@ -1100,6 +1281,34 @@ fun DowCrossroadsEventModal(
                                                 color = DeadOfWinterPalette.BiohazardCrimson,
                                                 modifier = Modifier.weight(1f),
                                             )
+                                            if (isVote && voteCount > 0) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = ImperialJade.copy(alpha = 0.16f),
+                                                    border = BorderStroke(0.8.dp, ImperialJade),
+                                                ) {
+                                                    Text(
+                                                        text = strings.t("$voteCount vote${if (voteCount == 1) "" else "s"}", "${strings.digit(voteCount)} رأی"),
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                        color = ImperialJade,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                            if (isMyVote) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = ImperialJade.copy(alpha = 0.18f),
+                                                    border = BorderStroke(0.8.dp, ImperialJade),
+                                                ) {
+                                                    Text(
+                                                        text = strings.t("YOUR VOTE", "رأی شما"),
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
+                                                        color = ImperialJade,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
                                         }
 
                                         Text(

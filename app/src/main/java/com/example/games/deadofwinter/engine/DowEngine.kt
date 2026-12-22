@@ -344,6 +344,11 @@ object DowEngine {
             if (action.actionType != DowActionTypes.RESOLVE_CROSSROADS) {
                 return reject(state, "A crossroads card is waiting for your choice.")
             }
+            val card = DowContent.crossroadsById(active.cardId)
+                ?: return reject(state, "The crossroads card is missing.")
+            if (card.vote) {
+                return handleCastCrossroadsVote(state, active, card, action, random)
+            }
             if (action.senderId != active.playerId) {
                 return reject(state, "Only the active player can resolve this crossroads.")
             }
@@ -597,6 +602,9 @@ object DowEngine {
                 return reject(state, "That fuel card is no longer in your hand.")
             }
         }
+        if (survivor.cardId == "huang_fen" && fuelId == null) {
+            return reject(state, "Huang Fen can only move when a Fuel card is played for that movement.")
+        }
         if (fuelId != null) {
             player = player.copy(
                 hand = player.hand - fuelId,
@@ -612,8 +620,15 @@ object DowEngine {
             player = player.copy(freeMoves = player.freeMoves - 1)
             s = replacePlayer(s, player)
             noExposure = true
-        } else if (hasPassiveAbility(s, player, DowAbilityKind.MOVE_NO_EXPOSURE, survivor)) {
+        } else if (hasPassiveAbility(s, player, DowAbilityKind.MOVE_NO_EXPOSURE, survivor) || survivor.cardId == "rodney_smith") {
             noExposure = true
+        } else if (survivor.cardId == "fatima_maktabi_rhodes" && action.cardIds.isNotEmpty()) {
+            val banish = action.cardIds.first()
+            if (banish !in player.hand) return reject(state, "That card is not in your hand to remove from the game.")
+            player = player.copy(hand = player.hand - banish)
+            s = replacePlayer(s, player)
+            noExposure = true
+            s = log(s, "${player.name} removes a card from the game so Fatima can slip away unseen.", "ABILITY", actorPlayerId = player.id)
         }
 
         s = updateSurvivor(s, player.id, survivor.instanceId) {
@@ -634,6 +649,12 @@ object DowEngine {
         }
         if (!noExposure && !ericEscort) {
             s = resolveExposureInto(s, player.id, survivor.instanceId, DowExposureCause.MOVE, random, null, rolls)
+        }
+        if (usedFuel && fuelId != null) {
+            val fuelItem = DowContent.itemById(fuelId)
+            if (fuelItem != null) {
+                s = maybeReturnPlayedCard(s, player.id, fuelId, fuelItem, random)
+            }
         }
         s = triggerCrossroads(
             s,
@@ -662,6 +683,28 @@ object DowEngine {
         val zombiesHere = if (locationId == DowBoard.COLONY_ID) state.colony.entranceZombies.sum() else
             (location?.zombies ?: 0) + (location?.specialZombies ?: 0)
         if (zombiesHere <= 0) return reject(state, "There is no zombie at that location.")
+        val rolls = mutableListOf<DowDiceRoll>()
+        val fatherHere = state.allSurvivors().any {
+            it.second.cardId == "father_fitzpatrick" && !it.second.isDead && it.second.locationId == locationId
+        }
+        if (fatherHere) {
+            val prayer = random.nextInt(1, 7)
+            rolls += DowDiceRoll(label = "Combat Prayer", values = listOf(prayer), dieKind = "d6", sides = 6, rank = prayer)
+            if (prayer >= 4) {
+                var skipped = log(
+                    state,
+                    "Father Fitzpatrick prays ($prayer): combat at ${DowBoard.nameFor(locationId, false)} is skipped.",
+                    "ABILITY",
+                    actorPlayerId = active.id,
+                )
+                skipNoiseForGiggles(skipped, survivor, locationId)?.let { skipped = it }
+                return DowActionOutcome(
+                    state = skipped,
+                    rolls = rolls,
+                    newLogEntries = skipped.log.takeLast(2),
+                )
+            }
+        }
         val required = effectiveAttack(state, active, survivor)
         val spent = takeDie(state, active.id, action.dieIndex, required, action.dieId, autoPick = false)
             ?: return reject(state, "You need an action die of $required or higher.")
@@ -684,8 +727,14 @@ object DowEngine {
             "${player.name} attacks a ${if (special) "Raxxon subject" else "zombie"} at ${DowBoard.nameFor(locationId, false)} with a $dieValue.",
             "ATTACK",
         )
+        if (survivor.cardId == "marcus_johnson") {
+            s = log(s, "Marcus Johnson adds +2 combat strength in combat (instead of +1).", "ABILITY", actorPlayerId = player.id)
+        }
 
-        val rolls = mutableListOf<DowDiceRoll>()
+        if (survivor.cardId == "giggles") {
+            s = addNoiseAtLocation(s, locationId, 1)
+            s = log(s, "Giggles' attack draws attention (noise +1).", "ABILITY")
+        }
         val gearPreventsExposure = survivor.equippedItemIds.any { id -> DowContent.itemById(id)?.attackNoExposure == true }
         if (!gearPreventsExposure && !hasPassiveAbility(s, player, DowAbilityKind.ATTACK_NO_EXPOSURE, survivor)) {
             s = resolveExposureInto(s, player.id, survivor.instanceId, DowExposureCause.ATTACK_ZOMBIE, random, null, rolls)
@@ -728,6 +777,23 @@ object DowEngine {
         val target = targetPlayer.survivorById(action.targetSurvivorId)?.takeIf { !it.isDead }
             ?: return reject(state, "Choose a target survivor.")
         if (target.locationId != attacker.locationId) return reject(state, "The target must share a location.")
+        val attackRolls = mutableListOf<DowDiceRoll>()
+        val fatherHere = state.allSurvivors().any {
+            it.second.cardId == "father_fitzpatrick" && !it.second.isDead && it.second.locationId == attacker.locationId
+        }
+        if (fatherHere) {
+            val prayer = random.nextInt(1, 7)
+            attackRolls += DowDiceRoll(label = "Combat Prayer", values = listOf(prayer), dieKind = "d6", sides = 6, rank = prayer)
+            if (prayer >= 4) {
+                val skipped = log(
+                    state,
+                    "Father Fitzpatrick prays ($prayer): combat at ${DowBoard.nameFor(attacker.locationId, false)} is skipped.",
+                    "ABILITY",
+                    actorPlayerId = active.id,
+                )
+                return DowActionOutcome(state = skipped, rolls = attackRolls, newLogEntries = skipped.log.takeLast(2))
+            }
+        }
         val required = effectiveAttack(state, active, attacker)
         val spent = takeDie(state, active.id, action.dieIndex, required, action.dieId, autoPick = false)
             ?: return reject(state, "You need an action die of $required or higher.")
@@ -737,6 +803,13 @@ object DowEngine {
         player = player.copy(stats = player.stats.copy(betrayalActions = player.stats.betrayalActions + 1))
         s = replacePlayer(s, player)
         s = log(s, "${player.name} attacks ${targetPlayer.name}'s survivor. A quiet, ugly act.", "BETRAYAL")
+        if (attacker.cardId == "marcus_johnson") {
+            s = log(s, "Marcus Johnson adds +2 combat strength in combat (instead of +1).", "ABILITY", actorPlayerId = player.id)
+        }
+        if (attacker.cardId == "giggles") {
+            s = addNoiseAtLocation(s, attacker.locationId, 1)
+            s = log(s, "Giggles' attack draws attention (noise +1).", "ABILITY")
+        }
 
         if (dieValue <= effectiveAttack(s, targetPlayer, target)) {
             s = addWoundToSurvivor(s, targetPlayer.id, target.instanceId, 1, random, attackerId = active.id)
@@ -767,6 +840,7 @@ object DowEngine {
         )
         return DowActionOutcome(
             state = s,
+            rolls = attackRolls,
             gameEnded = s.isOver(),
             triggeredCrossroadsId = s.activeCrossroads?.cardId,
             newLogEntries = s.log.takeLast(4),
@@ -781,7 +855,7 @@ object DowEngine {
         val location = state.locations[locationId] ?: return reject(state, "This location cannot be searched.")
         if (!(DowBoard.locationById(locationId)?.searchable ?: true)) return reject(state, "This location cannot be searched.")
         if (location.itemDeck.isEmpty()) return reject(state, "The search deck at this location is empty.")
-        if (DowContent.survivorById(survivor.cardId)?.id == "danica_walker" && location.zombies > 0) {
+        if (DowContent.survivorById(survivor.cardId)?.id == "danica_walker" && (location.zombies + location.specialZombies) > 0) {
             return reject(state, "Danica cannot search while she shares a location with zombies.")
         }
         val required = effectiveSearch(state, active, survivor)
@@ -789,13 +863,19 @@ object DowEngine {
             ?: return reject(state, "You need an action die of $required or higher.")
         var s = spent.first
         val playerBefore = s.playerById(active.id)!!
-        val extraResult = applySearchSpecialistExtra(s, playerBefore, survivor)
+        val extraResult = applySearchSpecialistExtra(s, playerBefore, survivor, action.useAbilityBonus)
         val extraCards = extraResult.count
         s = extraResult.state
         val player = s.playerById(active.id)!!
         val drawCount = (1 + extraCards).coerceAtMost(location.itemDeck.size)
+        var searchLocation = s.locations[locationId] ?: location
+        if (survivor.cardId == "giggles" && searchLocation.noise < MAX_LOCATION_NOISE) {
+            searchLocation = searchLocation.copy(noise = searchLocation.noise + 1)
+            s = s.copy(locations = s.locations + (locationId to searchLocation))
+            s = log(s, "Giggles' search makes noise at ${DowBoard.nameFor(locationId, false)}.", "ABILITY")
+        }
         s = drawSearchCards(
-            s, player, survivor, location, drawCount, 0,
+            s, player, survivor, searchLocation, drawCount, 0,
             abilityExtraCount = if (extraCards > 0) extraCards else 0,
             abilitySurvivorId = if (extraCards > 0) survivor.instanceId else null,
         )
@@ -845,6 +925,9 @@ object DowEngine {
         }
         val player = state.playerById(pending.playerId)
             ?: return reject(state, "The searching player is gone.")
+        if (player.survivorById(pending.survivorId)?.cardId == "kodiak_colby") {
+            return reject(state, "Kodiak Colby cannot use noise tokens while searching.")
+        }
         val revealed = location.itemDeck.first()
         val updatedLocation = location.copy(
             itemDeck = location.itemDeck.drop(1),
@@ -877,35 +960,93 @@ object DowEngine {
     )
 
     /**
-     * Applies a SEARCH_EXTRA survivor's extra reveal at their specialist location. Once-per-round
-     * abilities (Alexis, Andrew, Arthur, Blue, Carla, Janet, Jenny, etc.) are consumed here so a
-     * second search in the same round does not silently repeat the bonus.
+     * Applies extra search reveals. Specialist bonuses are optional and are only consumed when
+     * the searching player explicitly opts in ([requested] = true). Huang Fen's friendly aura is
+     * automatic; John Price copies the best unused SEARCH_EXTRA ability of a neighbor.
      */
     private fun applySearchSpecialistExtra(
         state: DowGameState,
         player: DowPlayerState,
         survivor: DowSurvivorState,
+        requested: Boolean,
+    ): SearchExtraApplication = searchExtraSources(state, player, survivor, requested, consume = true)
+
+    /** Public offer for the search confirmation UI: how many extra cards and whose ability. */
+    fun searchExtraOffer(state: DowGameState, player: DowPlayerState, survivor: DowSurvivorState): Pair<Int, String>? {
+        val result = searchExtraSources(state, player, survivor, requested = true, consume = false)
+        return if (result.count > 0) result.count to result.abilityName else null
+    }
+
+    private fun searchExtraSources(
+        state: DowGameState,
+        player: DowPlayerState,
+        survivor: DowSurvivorState,
+        requested: Boolean,
+        consume: Boolean,
     ): SearchExtraApplication {
         val def = DowContent.survivorById(survivor.cardId)
-            ?: return SearchExtraApplication(0, state, "")
-        if (def.abilityKind != DowAbilityKind.SEARCH_EXTRA || def.abilityValue <= 0) {
-            return SearchExtraApplication(0, state, def.name)
-        }
-        if (!hasPassiveAbility(state, player, DowAbilityKind.SEARCH_EXTRA, survivor, requireLocation = true)) {
-            return SearchExtraApplication(0, state, def.name)
-        }
-        if (def.abilityOncePerRound && survivor.abilityUsedThisRound) {
-            return SearchExtraApplication(0, state, def.name)
-        }
         var s = state
-        if (def.abilityOncePerRound) {
-            s = updateSurvivor(s, player.id, survivor.instanceId) { it.copy(abilityUsedThisRound = true) }
-            val updated = s.playerById(player.id)
-            if (updated != null) {
-                s = replacePlayer(s, updated.copy(stats = updated.stats.copy(abilitiesUsed = updated.stats.abilitiesUsed + 1)))
+        var total = 0
+        val names = mutableListOf<String>()
+        if (requested && def != null && def.abilityKind == DowAbilityKind.SEARCH_EXTRA && def.abilityValue > 0) {
+            val available = hasPassiveAbility(state, player, DowAbilityKind.SEARCH_EXTRA, survivor, requireLocation = true) &&
+                !(def.abilityOncePerRound && survivor.abilityUsedThisRound)
+            if (available) {
+                total += def.abilityValue
+                names += def.name
+                if (consume && def.abilityOncePerRound) {
+                    s = updateSurvivor(s, player.id, survivor.instanceId) { it.copy(abilityUsedThisRound = true) }
+                    val updated = s.playerById(player.id)
+                    if (updated != null) {
+                        s = replacePlayer(s, updated.copy(stats = updated.stats.copy(abilitiesUsed = updated.stats.abilitiesUsed + 1)))
+                    }
+                }
             }
         }
-        return SearchExtraApplication(def.abilityValue.coerceAtLeast(0), s, def.name)
+        if (requested && survivor.cardId == "john_price" && survivor.locationId != DowBoard.COLONY_ID) {
+            val neighbor = s.allSurvivors()
+                .filter { (_, sv) ->
+                    sv.instanceId != survivor.instanceId && !sv.isDead && sv.locationId == survivor.locationId
+                }
+                .mapNotNull { (owner, sv) ->
+                    val copied = DowContent.survivorById(sv.cardId) ?: return@mapNotNull null
+                    if (copied.abilityKind != DowAbilityKind.SEARCH_EXTRA || copied.abilityValue <= 0) return@mapNotNull null
+                    if (copied.abilityOncePerRound && sv.abilityUsedThisRound) return@mapNotNull null
+                    val locationTag = copied.tags.firstOrNull()?.let { tag ->
+                        when (tag) {
+                            "LIBRARY" -> DowBoard.LIBRARY
+                            "SCHOOL" -> DowBoard.SCHOOL
+                            "GROCERY" -> DowBoard.GROCERY
+                            "GAS" -> DowBoard.GAS
+                            "POLICE" -> DowBoard.POLICE
+                            "HOSPITAL" -> DowBoard.HOSPITAL
+                            "RAXXON" -> DowBoard.RAXXON
+                            else -> null
+                        }
+                    }
+                    if (locationTag != null && survivor.locationId != locationTag) return@mapNotNull null
+                    Triple(owner, sv, copied)
+                }
+                .maxByOrNull { it.third.abilityValue }
+            if (neighbor != null) {
+                val (owner, sourceSv, copied) = neighbor
+                total += copied.abilityValue
+                names += "${copied.name} (copied by John Price)"
+                if (consume && copied.abilityOncePerRound) {
+                    s = updateSurvivor(s, owner.id, sourceSv.instanceId) { it.copy(abilityUsedThisRound = true) }
+                }
+            }
+        }
+        if (survivor.locationId != DowBoard.COLONY_ID) {
+            val huang = player.livingSurvivors().firstOrNull {
+                it.cardId == "huang_fen" && it.locationId == survivor.locationId && it.instanceId != survivor.instanceId
+            }
+            if (huang != null) {
+                total += 1
+                names += "Huang Fen's guidance"
+            }
+        }
+        return SearchExtraApplication(total.coerceAtLeast(0), s, names.joinToString(" + "))
     }
 
     private fun drawSearchCards(
@@ -1186,6 +1327,7 @@ object DowEngine {
         s = applyItemEffect(s, player, item, action, random)
         s = addToWaste(s, itemId, player.isExiled)
         s = log(s, "${player.name} plays ${item.name}.", "CARD")
+        s = maybeReturnPlayedCard(s, player.id, itemId, item, random)
         val playedSymbols = buildList {
             addAll(item.symbols)
             if (item.kind == DowItemKind.FOOD && DowSymbol.FOOD !in item.symbols) add(DowSymbol.FOOD)
@@ -1353,11 +1495,26 @@ object DowEngine {
                 else "This survivor's ability triggers automatically and is not manually activated.",
             )
         }
-        if (definition.abilityOncePerRound && survivor.abilityUsedThisRound) {
+        if (definition.id == "fernanda_suarez") {
+            if (survivor.abilityUsedThisGame) return reject(state, "Fernanda's once-per-game ability has already been used.")
+        } else if (definition.abilityOncePerRound && survivor.abilityUsedThisRound) {
             return reject(state, "That ability has already been used this round.")
         }
         if (!abilityCanChange(state, active, survivor, definition)) {
             return reject(state, "That ability would have no effect right now.")
+        }
+        var fernandaIndices: List<Int> = emptyList()
+        if (definition.id == "fernanda_suarez") {
+            if (state.colony.morale >= 10) return reject(state, "Morale is already at maximum.")
+            val unspent = diceFor(active).filter { !it.spent }
+            fernandaIndices = when {
+                action.dieIndices.isNotEmpty() -> action.dieIndices.distinct()
+                action.dieIndex >= 0 && action.secondDieIndex >= 0 -> listOf(action.dieIndex, action.secondDieIndex)
+                else -> emptyList()
+            }
+            if (fernandaIndices.size != 2 || fernandaIndices.any { it !in unspent.indices }) {
+                return reject(state, "Fernanda must spend exactly 2 unused action dice.")
+            }
         }
         var chosenAbilityCardId: String? = null
         if (definition.abilityNeedsCard) {
@@ -1428,7 +1585,14 @@ object DowEngine {
         }
         var s = state
         val abilityRolls = mutableListOf<DowDiceRoll>()
-        if (definition.abilityCost > 0) {
+        if (definition.id == "fernanda_suarez") {
+            val current = s.playerById(active.id)!!
+            val dice = diceFor(current)
+            val unspent = dice.filter { !it.spent }
+            val ids = fernandaIndices.mapNotNull { unspent.getOrNull(it)?.id }.toSet()
+            val updated = dice.map { if (it.id in ids && !it.spent) it.copy(spent = true) else it }
+            s = replacePlayer(s, withDice(current, updated))
+        } else if (definition.abilityCost > 0) {
             val spent = takeDie(s, active.id, action.dieIndex, definition.abilityCost, action.dieId, autoPick = false)
                 ?: return reject(state, "You need an action die of ${definition.abilityCost} or higher.")
             s = spent.first
@@ -1456,7 +1620,15 @@ object DowEngine {
                     "bev_russell" -> s = killZombiesAt(s, DowBoard.COLONY_ID, 2)
                     "thomas_heart" -> s = killZombiesAt(s, DowBoard.COLONY_ID, 2)
                     "maria_lopez" -> s = killZombiesAt(s, DowBoard.SCHOOL, 1)
-                    "rosa_rodriguez" -> s = killZombiesAt(s, locationId, 1)
+                    "rosa_rodriguez" -> {
+                        val loc = s.locations[locationId]
+                        if (loc != null && (loc.zombies + loc.specialZombies) > 0) {
+                            s = killZombiesAt(s, locationId, 1)
+                        } else if (loc != null && loc.bandits > 0) {
+                            s = s.copy(locations = s.locations + (locationId to loc.copy(bandits = loc.bandits - 1)))
+                            s = log(s, "${player.name} kills a bandit at ${DowBoard.nameFor(locationId, false)} with Rosa Rodriguez's ability.", "ABILITY", actorPlayerId = player.id)
+                        }
+                    }
                     "enforcer_the" -> {
                         s = killZombiesAt(s, locationId, 3)
                         s.locations[locationId]?.let { l ->
@@ -1470,12 +1642,25 @@ object DowEngine {
                     }
                     "rich_sommer" -> {
                         val roll = random.nextInt(1, 7)
-                        abilityRolls += DowDiceRoll(label = "Ability Die", values = listOf(roll))
-                        s = log(s, "Rich Sommer rolls $roll for his ability.", "ABILITY")
-                        if (roll >= 4) s = killZombiesAt(s, locationId, 3)
+                        abilityRolls += DowDiceRoll(label = "Ability Die", values = listOf(roll), dieKind = "d6", sides = 6, rank = roll)
+                        s = log(s, "Rich Sommer rolls $roll for his ability.", "ABILITY", actorPlayerId = player.id)
+                        if (roll >= 4) {
+                            s = killZombiesAt(s, locationId, 3)
+                        } else {
+                            s = addWoundToSurvivor(s, player.id, survivor.instanceId, 1, random)
+                            s = log(s, "Rich Sommer rolled $roll (3 or less) and takes 1 wound.", "ABILITY", actorPlayerId = player.id)
+                        }
                     }
                     "kevin_jackson" -> {
-                        val targetLoc = action.locationId?.takeIf { it == DowBoard.COLONY_ID || s.locations[it] != null } ?: locationId
+                        fun hasTargetAt(st: DowGameState, locId: String): Boolean =
+                            if (locId == DowBoard.COLONY_ID) st.colony.entranceZombies.sum() > 0
+                            else st.locations[locId]?.let { it.zombies + it.specialZombies + it.bandits > 0 } ?: false
+                        val targetLoc = action.locationId
+                            ?.takeIf { it == DowBoard.COLONY_ID || s.locations[it] != null }
+                            ?.takeIf { hasTargetAt(s, it) }
+                            ?: locationId.takeIf { hasTargetAt(s, it) }
+                            ?: (listOf(DowBoard.COLONY_ID) + s.locations.keys).firstOrNull { hasTargetAt(s, it) }
+                            ?: locationId
                         if (targetLoc == DowBoard.COLONY_ID) {
                             s = killZombiesAt(s, DowBoard.COLONY_ID, 1)
                         } else {
@@ -1489,14 +1674,19 @@ object DowEngine {
                                     s = s.copy(locations = s.locations + (targetLoc to loc.copy(bandits = loc.bandits - 1)))
                             }
                         }
+                        s = log(s, "${player.name} snipes a target at ${DowBoard.nameFor(targetLoc, false)} with Kevin Jackson's ability.", "ABILITY", actorPlayerId = player.id)
                     }
                     "anita_wallace" -> {
+                        val livingHere = s.allSurvivors().filter { !it.second.isDead && it.second.locationId == locationId }
                         val woundTarget = action.targetSurvivorId?.let { id ->
-                            s.allSurvivors().firstOrNull { it.second.instanceId == id && !it.second.isDead && it.second.locationId == locationId }
-                        }
+                            livingHere.firstOrNull { it.second.instanceId == id }
+                        } ?: if (zombiesAt(s, locationId) <= 0) {
+                            livingHere.firstOrNull { it.second.instanceId != survivor.instanceId } ?: livingHere.firstOrNull()
+                        } else null
                         if (woundTarget != null) {
                             val (owner, target) = woundTarget
                             s = addWoundToSurvivor(s, owner.id, target.instanceId, 1, random)
+                            s = log(s, "${player.name} uses Anita Wallace's ability to place 1 wound on ${DowContent.survivorById(target.cardId)?.name ?: "a survivor"}.", "ABILITY", actorPlayerId = player.id)
                         } else {
                             s = killZombiesAt(s, locationId, 1)
                         }
@@ -1516,69 +1706,155 @@ object DowEngine {
                 s
             }
             DowAbilityKind.HEAL_WOUND -> {
-                val targetEntry = action.targetSurvivorId?.let { targetId ->
-                    s.allSurvivors().firstOrNull {
-                        it.second.instanceId == targetId && !it.second.isDead && it.second.locationId == locationId &&
-                            (it.second.wounds > 0 || it.second.frostbite > 0)
+                if (definition.id == "derek_yoshida") {
+                    if (s.colony.food < 1) return reject(state, "Derek's remedy needs 1 food.")
+                    val owner = s.playerById(active.id)!!
+                    val target = action.targetSurvivorId?.let { id ->
+                        owner.survivorById(id)?.takeIf { !it.isDead && it.totalWounds() > 0 }
+                    } ?: owner.livingSurvivors().firstOrNull { it.totalWounds() > 0 }
+                    if (target != null) {
+                        s = removeOneWoundToken(s, owner.id, target.instanceId, action.optionIndex)
+                        s = s.copy(colony = s.colony.copy(food = (s.colony.food - 1).coerceAtLeast(0)))
+                        s = log(s, "${owner.name} spends 1 food for Derek Yoshida's care to heal ${DowContent.survivorById(target.cardId)?.name ?: "a survivor"}.", "ABILITY", actorPlayerId = owner.id)
                     }
-                } ?: s.allSurvivors().firstOrNull {
-                    !it.second.isDead && it.second.locationId == locationId && (it.second.wounds > 0 || it.second.frostbite > 0)
+                } else if (definition.id == "gia_najjar") {
+                    val targetEntry = action.targetSurvivorId?.let { id ->
+                        s.allSurvivors().firstOrNull {
+                            it.second.instanceId == id && !it.second.isDead &&
+                                it.second.locationId == DowBoard.COLONY_ID && it.second.totalWounds() > 0
+                        }
+                    } ?: s.allSurvivors().firstOrNull {
+                        !it.second.isDead && it.second.locationId == DowBoard.COLONY_ID && it.second.totalWounds() > 0
+                    }
+                    if (targetEntry != null) {
+                        val (owner, target) = targetEntry
+                        s = removeOneWoundToken(s, owner.id, target.instanceId, action.optionIndex)
+                        s = log(s, "${player.name} uses Gia Najjar's ability to treat ${DowContent.survivorById(target.cardId)?.name ?: "a survivor"} at the colony.", "ABILITY", actorPlayerId = player.id)
+                    }
+                } else if (definition.id == "olivia_brown") {
+                    val targetEntry = action.targetSurvivorId?.let { id ->
+                        s.allSurvivors().firstOrNull {
+                            it.second.instanceId == id && !it.second.isDead &&
+                                it.second.locationId == locationId && it.second.totalWounds() > 0
+                        }
+                    } ?: s.allSurvivors().firstOrNull {
+                        !it.second.isDead && it.second.locationId == locationId && it.second.totalWounds() > 0
+                    }
+                    if (targetEntry != null) {
+                        val (owner, target) = targetEntry
+                        s = removeOneWoundToken(s, owner.id, target.instanceId, action.optionIndex)
+                        s = log(s, "${player.name} uses Olivia Brown's ability to treat ${DowContent.survivorById(target.cardId)?.name ?: "a survivor"}.", "ABILITY", actorPlayerId = player.id)
+                    }
+                } else {
+                    val targetEntry = action.targetSurvivorId?.let { id ->
+                        s.allSurvivors().firstOrNull {
+                            it.second.instanceId == id && !it.second.isDead &&
+                                it.second.locationId == locationId && it.second.totalWounds() > 0
+                        }
+                    } ?: s.allSurvivors().firstOrNull {
+                        !it.second.isDead && it.second.locationId == locationId && it.second.totalWounds() > 0
+                    }
+                    if (targetEntry != null) {
+                        val (owner, target) = targetEntry
+                        s = removeOneWoundToken(s, owner.id, target.instanceId, action.optionIndex)
+                    }
                 }
-                if (targetEntry != null) {
+                s
+            }
+            DowAbilityKind.REMOVE_DESPAIR -> {
+                var next = s
+                if (definition.id == "cole_winters") {
+                    val targetEntry = action.targetSurvivorId?.let { targetId ->
+                        next.allSurvivors().firstOrNull { it.second.instanceId == targetId && !it.second.isDead && it.second.locationId == locationId && it.second.totalWounds() > 0 }
+                    } ?: next.allSurvivors().firstOrNull { it.second.locationId == locationId && !it.second.isDead && it.second.totalWounds() > 0 }
+                        ?: (next.playerById(player.id)!! to survivor)
                     val (owner, target) = targetEntry
-                    s = s.copy(
-                        players = s.players.map { p ->
+                    next = next.copy(
+                        players = next.players.map { p ->
                             if (p.id != owner.id) p else p.copy(
                                 survivors = p.survivors.map { sv ->
-                                    if (sv.instanceId != target.instanceId) sv
-                                    else if (sv.frostbite > 0) sv.copy(frostbite = sv.frostbite - 1)
-                                    else sv.copy(wounds = (sv.wounds - 1).coerceAtLeast(0))
+                                    if (sv.instanceId == target.instanceId) sv.copy(wounds = 0, frostbite = 0, despair = 0) else sv
                                 },
                             )
                         },
                     )
+                    next = log(next, "${player.name} uses Cole Winters' ability to clear all wound and despair tokens from ${DowContent.survivorById(target.cardId)?.name ?: "a survivor"}.", "ABILITY", actorPlayerId = player.id)
+                } else if (definition.id == "father_fitzpatrick") {
+                    val targetEntry = action.targetSurvivorId?.let { targetId ->
+                        next.allSurvivors().firstOrNull { it.second.instanceId == targetId && !it.second.isDead && it.second.locationId == locationId && it.second.despair > 0 }
+                    } ?: next.allSurvivors().firstOrNull { it.second.locationId == locationId && !it.second.isDead && it.second.despair > 0 }
+                    if (targetEntry != null) {
+                        val (owner, target) = targetEntry
+                        next = updateSurvivor(next, owner.id, target.instanceId) { it.copy(despair = (it.despair - 1).coerceAtLeast(0)) }
+                        next = log(next, "${player.name} uses Father Fitzpatrick's ability to remove 1 despair from ${DowContent.survivorById(target.cardId)?.name ?: "a survivor"}.", "ABILITY", actorPlayerId = player.id)
+                    }
+                } else {
+                    val target = player.survivorById(action.targetSurvivorId)
+                        ?: player.survivors.firstOrNull { !it.isDead && it.despair > 0 }
+                    if (target != null) next = updateSurvivor(next, player.id, target.instanceId) { it.copy(despair = (it.despair - 1).coerceAtLeast(0)) }
                 }
-                s
-            }
-            DowAbilityKind.REMOVE_DESPAIR -> if (definition.id == "cole_winters") {
-                val targetEntry = action.targetSurvivorId?.let { targetId ->
-                    s.allSurvivors().firstOrNull { it.second.instanceId == targetId && !it.second.isDead && it.second.locationId == locationId }
-                } ?: s.allSurvivors().firstOrNull { it.second.locationId == locationId && !it.second.isDead && it.second.totalWounds() > 0 }
-                    ?: (player to survivor)
-                val (owner, target) = targetEntry
-                s.copy(
-                    players = s.players.map { p ->
-                        if (p.id != owner.id) p else p.copy(
-                            survivors = p.survivors.map { sv ->
-                                if (sv.instanceId == target.instanceId) sv.copy(wounds = 0, frostbite = 0, despair = 0) else sv
-                            },
-                        )
-                    },
-                )
-            } else {
-                val target = player.survivorById(action.targetSurvivorId)
-                    ?: player.survivors.firstOrNull { !it.isDead && it.despair > 0 }
-                if (target != null) updateSurvivor(s, player.id, target.instanceId) { it.copy(despair = (it.despair - 1).coerceAtLeast(0)) } else s
+                next
             }
             DowAbilityKind.ATTACK_NO_EXPOSURE -> if (definition.id == "ruckus_burley") killZombiesAt(s, locationId, 1) else s
             DowAbilityKind.GAIN_FOOD -> if (definition.id == "scott_wheeler") {
                 val col = s.colony
-                when {
-                    col.bullets > 0 -> s.copy(colony = col.copy(bullets = col.bullets - 1, food = col.food + 1))
-                    col.food > 0 -> s.copy(colony = col.copy(food = col.food - 1, bullets = col.bullets + 1))
-                    else -> s
+                val bulletToFood = when (action.optionIndex) {
+                    0 -> true
+                    1 -> false
+                    else -> col.bullets > 0
+                }
+                if (bulletToFood) {
+                    if (col.bullets <= 0) return reject(state, "Scott Wheeler needs a bullet to exchange for food.")
+                    s.copy(colony = col.copy(bullets = col.bullets - 1, food = col.food + 1))
+                } else {
+                    if (col.food <= 0) return reject(state, "Scott Wheeler needs food to exchange for a bullet.")
+                    s.copy(colony = col.copy(food = col.food - 1, bullets = col.bullets + 1))
                 }
             } else {
-                s.copy(colony = s.colony.copy(food = s.colony.food + definition.abilityValue))
+                s.copy(colony = s.colony.copy(food = s.colony.food + definition.abilityValue.coerceAtLeast(1)))
             }
-            DowAbilityKind.GAIN_MORALE -> changeMorale(s, 1, "${definition.name}'s hope")
+            DowAbilityKind.GAIN_MORALE -> changeMorale(s, definition.abilityValue.coerceAtLeast(1), "${definition.name}'s hope")
             DowAbilityKind.SACRIFICE_MORALE -> {
-                val removed = s.playerById(player.id)!!.copy(survivors = s.playerById(player.id)!!.survivors.map {
-                    if (it.instanceId == survivor.instanceId) it.copy(isDead = true) else it
-                })
-                replacePlayer(s, removed).let { changeMorale(it, 1, "A sacrifice") }
+                val now = s.playerById(player.id)!!
+                val wasLeader = now.survivorById(survivor.instanceId)?.isLeader == true
+                val nextSurvivors = now.survivors.map { if (it.instanceId == survivor.instanceId) it.copy(isDead = true, isLeader = false) else it }
+                val nextLeader = if (wasLeader) nextSurvivors.firstOrNull { !it.isDead }?.instanceId else null
+                val updatedSurvivors = if (nextLeader != null) nextSurvivors.map { if (it.instanceId == nextLeader) it.copy(isLeader = true) else it } else nextSurvivors
+                s = replacePlayer(s, now.copy(survivors = updatedSurvivors))
+                s = changeMorale(s, 1, "A sacrifice")
+                s = log(s, "Forest Plum is removed from the game to raise the colony's spirits.", "ABILITY", actorPlayerId = player.id)
+                s
             }
-            DowAbilityKind.EXTRA_MOVE -> updateSurvivor(s, player.id, survivor.instanceId) { it.copy(movedThisTurn = false) }
+            DowAbilityKind.EXTRA_MOVE -> {
+                if (definition.id == "rodney_smith" &&
+                    (action.optionIndex == 1 || (action.optionIndex < 0 && !survivor.movedThisTurn))
+                ) {
+                    val locId = locationId
+                    val zombiesHere = if (locId == DowBoard.COLONY_ID) s.colony.entranceZombies.sum()
+                        else (s.locations[locId]?.zombies ?: 0) + (s.locations[locId]?.specialZombies ?: 0)
+                    if (zombiesHere <= 0) return reject(state, "Rodney has no zombie at his location to apprehend.")
+                    val spent = takeDie(s, active.id, -1, 1, null, autoPick = true)
+                        ?: return reject(state, "Apprehending requires an unused action die.")
+                    s = spent.first
+                    if (locId == DowBoard.COLONY_ID) {
+                        s = killZombiesAt(s, DowBoard.COLONY_ID, 1)
+                    } else {
+                        val loc = s.locations.getValue(locId)
+                        s = if (loc.specialZombies > 0) s.copy(locations = s.locations + (locId to loc.copy(specialZombies = loc.specialZombies - 1)))
+                            else s.copy(locations = s.locations + (locId to loc.copy(zombies = (loc.zombies - 1).coerceAtLeast(0))))
+                    }
+                    s = log(s, "${player.name} apprehends a zombie at ${DowBoard.nameFor(locId, false)}, removing it from the game, and rolls exposure twice.", "ABILITY", actorPlayerId = player.id)
+                    repeat(2) {
+                        val current = s.playerById(player.id)?.survivorById(survivor.instanceId)
+                        if (current != null && !current.isDead && s.pendingBite == null && !s.isOver()) {
+                            s = resolveExposureInto(s, player.id, survivor.instanceId, DowExposureCause.ATTACK_ZOMBIE, random, null, abilityRolls)
+                        }
+                    }
+                    s
+                } else {
+                    updateSurvivor(s, player.id, survivor.instanceId) { it.copy(movedThisTurn = false) }
+                }
+            }
             DowAbilityKind.REROLL_DIE -> {
                 val dice = diceFor(player)
                 val unspent = dice.filter { !it.spent }
@@ -1640,7 +1916,6 @@ object DowEngine {
                         if (old.id in targets) {
                             val kind = DowDiceSystem.kind(old.kindId)
                             val face = kind.faces[random.nextInt(kind.faces.size)]
-                            // The second result is kept: there is no second reroll and no undo.
                             old.copy(faceId = face.id, rank = face.rank)
                         } else {
                             old
@@ -1650,20 +1925,196 @@ object DowEngine {
                     replacePlayer(s, withDice(player, rerolled))
                 }
             }
-            DowAbilityKind.DRAW_ITEM -> if (locationId != DowBoard.COLONY_ID) drawItemIntoHand(s, player.id, locationId) else s
-            DowAbilityKind.CRISIS_STUDY -> {
-                val intel = s.crisisDeck.take(definition.abilityValue).filter { DowContent.crisisById(it) != null }
-                if (intel.isEmpty()) {
-                    s
-                } else {
-                    s = log(s, "${player.name} looks at the top ${intel.size} card(s) of the Crisis deck.", "ABILITY")
-                    replacePlayer(
-                        s,
-                        s.playerById(player.id)!!.copy(privateIntel = s.playerById(player.id)!!.privateIntel + intel),
-                    )
+            DowAbilityKind.DRAW_ITEM -> when (definition.id) {
+                "sophie_robinson" -> {
+                    val candidate = action.locationId
+                        ?.takeIf { it != DowBoard.COLONY_ID && s.locations[it]?.itemDeck?.isNotEmpty() == true }
+                        ?: locationId.takeIf { it != DowBoard.COLONY_ID && s.locations[it]?.itemDeck?.isNotEmpty() == true }
+                        ?: s.locations.entries.firstOrNull { it.value.itemDeck.isNotEmpty() }?.key
+                    if (candidate == null) {
+                        s
+                    } else {
+                        val topId = s.locations.getValue(candidate).itemDeck.first()
+                        val topName = DowContent.itemById(topId)?.name ?: topId
+                        var next = log(
+                            s,
+                            "${player.name} uses Sophie Robinson's ability to look at the top card of ${DowBoard.nameFor(candidate, false)}. It stays on top.",
+                            "ABILITY",
+                            actorPlayerId = player.id,
+                        )
+                        next = log(
+                            next,
+                            "Sophie Robinson saw $topName on top of ${DowBoard.nameFor(candidate, false)} (card left in place).",
+                            "ABILITY",
+                            privateToPlayerId = player.id,
+                            actorPlayerId = player.id,
+                        )
+                        next
+                    }
+                }
+                "emma_han" -> {
+                    val loc = s.locations[locationId]
+                    if (loc == null || locationId == DowBoard.COLONY_ID || loc.itemDeck.isEmpty()) {
+                        s
+                    } else {
+                        val revealed = loc.itemDeck.take(4)
+                        val rest = loc.itemDeck.drop(4)
+                        val bookId = revealed.firstOrNull { isBookCard(DowContent.itemById(it)) }
+                        val returned = if (bookId != null) revealed - bookId else revealed
+                        val shuffled = (returned + rest).shuffled(random)
+                        var next = s.copy(locations = s.locations + (locationId to loc.copy(itemDeck = shuffled)))
+                        val names = revealed.joinToString(", ") { DowContent.itemById(it)?.name ?: it }
+                        next = log(next, "${player.name} uses Emma Han's ability to reveal the top ${revealed.size} card(s) at ${DowBoard.nameFor(locationId, false)}: $names.", "ABILITY", actorPlayerId = player.id)
+                        if (bookId != null) {
+                            val now = next.playerById(player.id)!!
+                            next = replacePlayer(next, now.copy(hand = now.hand + bookId, stats = now.stats.copy(itemsFound = now.stats.itemsFound + 1)))
+                            next = log(next, "Emma Han keeps ${DowContent.itemById(bookId)?.name ?: bookId}; the other revealed cards are shuffled back.", "ABILITY", actorPlayerId = player.id)
+                        } else {
+                            next = log(next, "No book card was revealed; all cards are shuffled back into the deck.", "ABILITY", actorPlayerId = player.id)
+                        }
+                        next
+                    }
+                }
+                "gabriel_diaz" -> {
+                    val loc = s.locations[locationId]
+                    if (loc == null || locationId == DowBoard.COLONY_ID || loc.itemDeck.isEmpty()) {
+                        s
+                    } else {
+                        val revealed = loc.itemDeck.take(4)
+                        val rest = loc.itemDeck.drop(4)
+                        val outsiderId = revealed.firstOrNull { isOutsiderCard(DowContent.itemById(it)) }
+                        val returned = if (outsiderId != null) revealed - outsiderId else revealed
+                        val shuffled = (returned + rest).shuffled(random)
+                        var next = s.copy(locations = s.locations + (locationId to loc.copy(itemDeck = shuffled)))
+                        val names = revealed.joinToString(", ") { DowContent.itemById(it)?.name ?: it }
+                        next = log(next, "${player.name} uses Gabriel Diaz's ability to reveal the top ${revealed.size} card(s) at ${DowBoard.nameFor(locationId, false)}: $names.", "ABILITY", actorPlayerId = player.id)
+                        if (outsiderId != null) {
+                            val now = next.playerById(player.id)!!
+                            next = replacePlayer(next, now.copy(hand = now.hand + outsiderId, stats = now.stats.copy(itemsFound = now.stats.itemsFound + 1)))
+                            next = log(next, "Gabriel Diaz takes ${DowContent.itemById(outsiderId)?.name ?: outsiderId}; the other cards are shuffled back.", "ABILITY", actorPlayerId = player.id)
+                        } else {
+                            next = log(next, "No outsider card was revealed; all cards are shuffled back into the deck.", "ABILITY", actorPlayerId = player.id)
+                        }
+                        next
+                    }
+                }
+                "alfonso_ortega" -> {
+                    val owner = s.playerById(player.id)!!
+                    val targetSurv = action.targetSurvivorId?.let { id ->
+                        owner.survivorById(id)?.takeIf { !it.isDead && it.locationId == DowBoard.COLONY_ID }
+                    } ?: owner.livingSurvivors().firstOrNull { it.locationId == DowBoard.COLONY_ID }
+                    val candidateLocations = s.locations.keys.filter { it != DowBoard.COLONY_ID && s.locations.getValue(it).itemDeck.isNotEmpty() }
+                    val targetLoc = action.locationId?.takeIf { it in candidateLocations }
+                        ?: candidateLocations.firstOrNull { loc ->
+                            s.locations.getValue(loc).itemDeck.any { id ->
+                                val item = DowContent.itemById(id)
+                                item != null && (item.kind == DowItemKind.WEAPON || DowSymbol.WEAPON in item.symbols)
+                            }
+                        } ?: candidateLocations.firstOrNull()
+                    if (targetSurv == null || targetLoc == null || s.colony.food < 2) {
+                        s
+                    } else {
+                        var next = s.copy(colony = s.colony.copy(food = s.colony.food - 2))
+                        val loc = next.locations.getValue(targetLoc)
+                        val deck = loc.itemDeck.toMutableList()
+                        val weaponIndex = deck.indexOfFirst { id ->
+                            val item = DowContent.itemById(id)
+                            item != null && (item.kind == DowItemKind.WEAPON || DowSymbol.WEAPON in item.symbols)
+                        }
+                        if (weaponIndex >= 0) {
+                            val weaponId = deck.removeAt(weaponIndex)
+                            next = next.copy(locations = next.locations + (targetLoc to loc.copy(itemDeck = deck)))
+                            next = updateSurvivor(next, owner.id, targetSurv.instanceId) {
+                                it.copy(equippedItemIds = it.equippedItemIds + weaponId)
+                            }
+                            next = log(next, "${owner.name} spends 2 food and Alfonso Ortega finds ${DowContent.itemById(weaponId)?.name ?: weaponId} in ${DowBoard.nameFor(targetLoc, false)}, equipping it to ${DowContent.survivorById(targetSurv.cardId)?.name ?: "a colony survivor"}.", "ABILITY", actorPlayerId = owner.id)
+                        } else {
+                            next = log(next, "${owner.name} spends 2 food; Alfonso Ortega searches ${DowBoard.nameFor(targetLoc, false)} but finds no weapon.", "ABILITY", actorPlayerId = owner.id)
+                        }
+                        next
+                    }
+                }
+                else -> if (locationId != DowBoard.COLONY_ID) drawItemIntoHand(s, player.id, locationId) else s
+            }
+            DowAbilityKind.CRISIS_STUDY -> when (definition.id) {
+                "meryl_wolfe" -> {
+                    val flat = s.crisisContributions.flatMap { it.itemIds }
+                    if (flat.isEmpty()) {
+                        s
+                    } else {
+                        val shuffled = flat.shuffled(random)
+                        val names = shuffled.joinToString(", ") { DowContent.itemById(it)?.name ?: it }
+                        var next = log(s, "${player.name} uses Meryl Wolfe's ability to shuffle and inspect crisis contributions: $names.", "ABILITY", privateToPlayerId = player.id, actorPlayerId = player.id)
+                        val chosen = action.itemId?.takeIf { it in shuffled } ?: shuffled.first()
+                        var removed = false
+                        val updatedContribs = next.crisisContributions.mapNotNull { contribution ->
+                            if (!removed && chosen in contribution.itemIds) {
+                                removed = true
+                                val left = contribution.itemIds.toMutableList().also { it.remove(chosen) }
+                                if (left.isEmpty()) null else contribution.copy(itemIds = left)
+                            } else contribution
+                        }
+                        next = next.copy(crisisContributions = updatedContribs)
+                        val now = next.playerById(player.id)!!
+                        next = replacePlayer(next, now.copy(hand = now.hand + chosen, stats = now.stats.copy(itemsFound = now.stats.itemsFound + 1)))
+                        next = log(next, "${player.name} takes ${DowContent.itemById(chosen)?.name ?: chosen} from the crisis contributions into hand.", "ABILITY", actorPlayerId = player.id)
+                        next
+                    }
+                }
+                "talia_jones" -> {
+                    val top = s.crisisDeck.take(definition.abilityValue.coerceAtLeast(1))
+                    if (top.isEmpty()) {
+                        s
+                    } else {
+                        val reordered = if (action.optionIndex == 1 && top.size >= 2) top.reversed() else top
+                        var next = if (reordered != top) s.copy(crisisDeck = reordered + s.crisisDeck.drop(top.size)) else s
+                        val names = reordered.mapNotNull { DowContent.crisisById(it)?.titleEn ?: it }.joinToString(", ")
+                        next = log(next, "${player.name} uses Talia Jones' ability to look at the top ${top.size} card(s) of the Crisis deck: $names.", "ABILITY", privateToPlayerId = player.id, actorPlayerId = player.id)
+                        if (reordered != top) {
+                            next = log(next, "Talia Jones reorders the top Crisis cards.", "ABILITY", actorPlayerId = player.id)
+                        }
+                        val now = next.playerById(player.id)!!
+                        next = replacePlayer(next, now.copy(privateIntel = now.privateIntel + reordered))
+                        next
+                    }
+                }
+                else -> {
+                    val intel = s.crisisDeck.take(definition.abilityValue).filter { DowContent.crisisById(it) != null }
+                    if (intel.isEmpty()) {
+                        s
+                    } else {
+                        s = log(s, "${player.name} looks at the top ${intel.size} card(s) of the Crisis deck.", "ABILITY")
+                        replacePlayer(
+                            s,
+                            s.playerById(player.id)!!.copy(privateIntel = s.playerById(player.id)!!.privateIntel + intel),
+                        )
+                    }
                 }
             }
-            DowAbilityKind.REMOVE_NOISE -> if (locationId != DowBoard.COLONY_ID) {
+            DowAbilityKind.REMOVE_NOISE -> if (definition.id == "elijah_jordan") {
+                val source = s.locations[locationId]
+                if (source == null || source.noise <= 0 || locationId == DowBoard.COLONY_ID) {
+                    s
+                } else {
+                    val noiseCount = source.noise
+                    val targetLoc = action.locationId
+                        ?.takeIf { it != locationId && it != DowBoard.COLONY_ID && s.locations[it]?.let { loc -> loc.noise + noiseCount <= MAX_LOCATION_NOISE } == true }
+                        ?: s.locations.keys.firstOrNull { key ->
+                            key != locationId && key != DowBoard.COLONY_ID &&
+                                s.locations.getValue(key).noise + noiseCount <= MAX_LOCATION_NOISE
+                        }
+                    if (targetLoc == null) {
+                        s
+                    } else {
+                        val dest = s.locations.getValue(targetLoc)
+                        s = s.copy(
+                            locations = s.locations + (locationId to source.copy(noise = 0)) +
+                                (targetLoc to dest.copy(noise = dest.noise + noiseCount)),
+                        )
+                        log(s, "${player.name} uses Elijah Jordan's ability to move $noiseCount noise token(s) from ${DowBoard.nameFor(locationId, false)} to ${DowBoard.nameFor(targetLoc, false)}.", "ABILITY", actorPlayerId = player.id)
+                    }
+                }
+            } else if (locationId != DowBoard.COLONY_ID) {
                 s.locations[locationId]?.let { l ->
                     s.copy(locations = s.locations + (locationId to l.copy(noise = (l.noise - definition.abilityValue).coerceAtLeast(0))))
                 } ?: s
@@ -1673,6 +2124,126 @@ object DowEngine {
                 s.copy(colony = s.colony.copy(waste = s.colony.waste.drop(count)))
             }
             DowAbilityKind.IMPROVEMENT -> advanceFirstImprovement(s)
+            DowAbilityKind.INSPECT_HAND -> if (definition.id == "annaleigh_chan") {
+                val others = s.players.filter { it.id != active.id && !it.isEliminated && it.hand.isNotEmpty() }
+                if (others.isEmpty()) {
+                    s
+                } else {
+                    var next = s
+                    others.forEach { target ->
+                        val cardId = target.hand.randomOrNull(random)
+                        if (cardId != null) {
+                            val name = DowContent.itemById(cardId)?.name ?: cardId
+                            next = log(next, "Annaleigh Chan randomly checks ${target.name}'s hand and sees $name.", "ABILITY", privateToPlayerId = player.id, actorPlayerId = player.id)
+                        }
+                    }
+                    log(next, "${player.name} uses Annaleigh Chan's ability to check the other hands.", "ABILITY", actorPlayerId = player.id)
+                }
+            } else {
+                val eligible = s.players.filter { target ->
+                    target.id != active.id && !target.isEliminated && target.hand.isNotEmpty() &&
+                        target.livingSurvivors().any { it.locationId == locationId }
+                }
+                val target = action.targetPlayerId?.let { id -> eligible.firstOrNull { it.id == id } } ?: eligible.firstOrNull()
+                if (target == null) {
+                    s
+                } else {
+                    val names = target.hand.joinToString(", ") { DowContent.itemById(it)?.name ?: it }
+                    log(s, "Jamie Gilmour looks at ${target.name}'s hand: $names.", "ABILITY", privateToPlayerId = player.id, actorPlayerId = player.id)
+                }
+            }
+            DowAbilityKind.STEAL_CARD -> {
+                val eligible = s.players.filter { it.id != active.id && !it.isEliminated && !it.isExiled && it.hand.isNotEmpty() }
+                val target = action.targetPlayerId?.let { id -> eligible.firstOrNull { it.id == id } }
+                    ?: if (definition.id == "gray_beard") eligible.randomOrNull(random) else eligible.firstOrNull()
+                if (target == null) {
+                    s
+                } else {
+                    val victim = s.playerById(target.id)!!
+                    if (definition.id == "charlotte_ross") {
+                        val handNames = victim.hand.joinToString(", ") { DowContent.itemById(it)?.name ?: it }
+                        s = log(s, "Charlotte Ross looks at ${victim.name}'s hand: $handNames.", "ABILITY", privateToPlayerId = player.id, actorPlayerId = player.id)
+                    }
+                    val chosenId = if (definition.id == "charlotte_ross") {
+                        action.itemId?.takeIf { it in victim.hand } ?: victim.hand.firstOrNull()
+                    } else {
+                        victim.hand.randomOrNull(random)
+                    }
+                    if (chosenId == null) {
+                        s
+                    } else {
+                        val victimAfter = victim.copy(hand = victim.hand - chosenId)
+                        var next = replacePlayer(s, victimAfter)
+                        val taker = next.playerById(player.id)!!
+                        next = replacePlayer(next, taker.copy(hand = taker.hand + chosenId, stats = taker.stats.copy(itemsFound = taker.stats.itemsFound + 1)))
+                        log(next, "${player.name} takes ${DowContent.itemById(chosenId)?.name ?: chosenId} from ${victim.name}'s hand with ${definition.name}'s ability.", "ABILITY", actorPlayerId = player.id)
+                    }
+                }
+            }
+            DowAbilityKind.MOVE_ZOMBIES -> {
+                val sourceId = action.locationId
+                    ?.takeIf { it != DowBoard.COLONY_ID && (s.locations[it]?.zombies ?: 0) > 0 }
+                    ?: s.locations.entries.firstOrNull { it.key != DowBoard.COLONY_ID && it.value.zombies > 0 }?.key
+                if (sourceId == null) {
+                    s
+                } else {
+                    fun destHasSpace(state: DowGameState, locId: String, moving: Int): Boolean {
+                        if (locId == DowBoard.COLONY_ID || locId == sourceId) return false
+                        val loc = state.locations[locId] ?: return false
+                        if (destinationIsFull(state, locId)) return false
+                        return loc.zombies + loc.specialZombies + loc.barricades + moving <= 3
+                    }
+                    val maxMove = action.amount.takeIf { it in 1..2 } ?: 2
+                    val requestedDest = action.destinationId?.takeIf { it != DowBoard.COLONY_ID && it != sourceId && s.locations[it] != null }
+                    val destId = requestedDest?.takeIf { destHasSpace(s, it, 1) }
+                        ?: s.locations.keys.firstOrNull { destHasSpace(s, it, 1) }
+                    if (destId == null) {
+                        return reject(state, "Hawk Wheeler needs another non-colony location with entrance and survivor room.")
+                    } else {
+                        val source = s.locations.getValue(sourceId)
+                        val dest = s.locations.getValue(destId)
+                        val room = (3 - (dest.zombies + dest.specialZombies + dest.barricades)).coerceAtLeast(0)
+                        val moved = min(maxMove, min(source.zombies, room))
+                        if (moved <= 0) {
+                            return reject(state, "Hawk Wheeler needs at least 1 zombie and 1 empty destination entrance space.")
+                        } else {
+                            var next = s.copy(
+                                locations = s.locations +
+                                    (sourceId to source.copy(zombies = source.zombies - moved)) +
+                                    (destId to dest.copy(zombies = dest.zombies + moved)),
+                            )
+                            next = updateSurvivor(next, player.id, survivor.instanceId) {
+                                it.copy(locationId = destId, movedThisTurn = true)
+                            }
+                            next = log(next, "${player.name} uses Hawk Wheeler's ability to move $moved zombie(s) from ${DowBoard.nameFor(sourceId, false)} to ${DowBoard.nameFor(destId, false)}, then Hawk rides there.", "ABILITY", actorPlayerId = player.id)
+                            next = resolveExposureInto(next, player.id, survivor.instanceId, DowExposureCause.MOVE, random, null, abilityRolls)
+                            next
+                        }
+                    }
+                }
+            }
+            DowAbilityKind.GIFT_EXCHANGE -> {
+                val owner = s.playerById(player.id)!!
+                val junkId = action.itemId?.takeIf { it in owner.hand && DowContent.itemById(it)?.kind == DowItemKind.JUNK }
+                    ?: owner.hand.firstOrNull { DowContent.itemById(it)?.kind == DowItemKind.JUNK }
+                val eligible = s.players.filter { target ->
+                    target.id != owner.id && !target.isEliminated && !target.isExiled &&
+                        target.livingSurvivors().any { it.equippedItemIds.isNotEmpty() }
+                }
+                val target = action.targetPlayerId?.let { id -> eligible.firstOrNull { it.id == id } } ?: eligible.firstOrNull()
+                if (junkId == null || target == null) {
+                    s
+                } else {
+                    val holder = target.livingSurvivors().firstOrNull { it.equippedItemIds.isNotEmpty() }!!
+                    val itemId = holder.equippedItemIds.first()
+                    var next = replacePlayer(s, owner.copy(hand = owner.hand - junkId))
+                    val targetNow = next.playerById(target.id)!!
+                    next = replacePlayer(next, targetNow.copy(hand = targetNow.hand + junkId))
+                    next = updateSurvivor(next, target.id, holder.instanceId) { it.copy(equippedItemIds = it.equippedItemIds - itemId) }
+                    next = updateSurvivor(next, owner.id, survivor.instanceId) { it.copy(equippedItemIds = it.equippedItemIds + itemId) }
+                    log(next, "${owner.name} gives Junk to ${target.name} and Roberta Plum takes ${DowContent.itemById(itemId)?.name ?: itemId} in the gift exchange.", "ABILITY", actorPlayerId = owner.id)
+                }
+            }
             DowAbilityKind.FLAVOR, DowAbilityKind.MOVE_NO_EXPOSURE,
             DowAbilityKind.BITE_TO_WOUND, DowAbilityKind.BITE_SPREAD_IMMUNE, DowAbilityKind.BITE_SPREAD_IGNORED,
             DowAbilityKind.EXPOSURE_FACE_OVERRIDE, DowAbilityKind.SEARCH_EXTRA,
@@ -1680,14 +2251,22 @@ object DowEngine {
             DowAbilityKind.BANDIT_HUNTER, DowAbilityKind.RAXXON_SPECIALIST, DowAbilityKind.FROSTBITE_TO_WOUND,
             DowAbilityKind.NONE -> s
         }
-        s = updateSurvivor(s, player.id, survivor.instanceId) { it.copy(abilityUsedThisRound = true) }
-        s = replacePlayer(s, s.playerById(player.id)!!.let { it.copy(stats = it.stats.copy(abilitiesUsed = it.stats.abilitiesUsed + 1)) })
-        s = log(s, "${player.name} uses ${definition.name}'s ability.", "ABILITY")
+        val actorAfter = s.playerById(player.id) ?: return reject(s, "The acting player is gone.")
+        val marksRound = definition.abilityOncePerRound
+        val marksGame = definition.id == "fernanda_suarez"
+        s = updateSurvivor(s, actorAfter.id, survivor.instanceId) {
+            it.copy(
+                abilityUsedThisRound = it.abilityUsedThisRound || marksRound,
+                abilityUsedThisGame = it.abilityUsedThisGame || marksGame,
+            )
+        }
+        s = replacePlayer(s, s.playerById(actorAfter.id)!!.let { it.copy(stats = it.stats.copy(abilitiesUsed = it.stats.abilitiesUsed + 1)) })
+        s = log(s, "${actorAfter.name} uses ${definition.name}'s ability.", "ABILITY", actorPlayerId = actorAfter.id)
         return DowActionOutcome(
             state = s,
             rolls = abilityRolls,
             gameEnded = s.isOver(),
-            newLogEntries = s.log.takeLast(3),
+            newLogEntries = s.log.takeLast(4),
         )
     }
 
@@ -2475,7 +3054,33 @@ object DowEngine {
                 )
             }
         }
-        val rolled = state.copy(players = players, nextDieSeq = dieSeq)
+        var rolled = state.copy(players = players, nextDieSeq = dieSeq)
+        val nadia = rolled.allSurvivors().firstOrNull { it.second.cardId == "nadia_rivers" && !it.second.isDead }
+        if (nadia != null && !rolled.isOver()) {
+            val nadiaRoll = random.nextInt(1, 7)
+            val owner = nadia.first
+            val eligible = if (owner.isExiled) setOf(owner.id) else rolledPlayersIds(rolled)
+            var updatedPlayers = rolled.players
+            eligible.forEach { pid ->
+                val p = updatedPlayers.firstOrNull { it.id == pid } ?: return@forEach
+                val dice = diceFor(p)
+                val lowest = dice.withIndex().filter { !it.value.spent }.minByOrNull { it.value.rank } ?: return@forEach
+                if (nadiaRoll > lowest.value.rank) {
+                    val old = lowest.value
+                    val face = DowDiceSystem.kind(old.kindId).faces.firstOrNull { it.rank == nadiaRoll } ?: return@forEach
+                    val newDice = dice.toMutableList().also { it[lowest.index] = old.copy(faceId = face.id, rank = nadiaRoll) }
+                    val newP = withDice(p, newDice)
+                    updatedPlayers = updatedPlayers.map { if (it.id == pid) newP else it }
+                }
+            }
+            rolled = rolled.copy(players = updatedPlayers)
+            rolled = log(
+                rolled,
+                "Nadia Rivers' ability rolls $nadiaRoll: ${if (owner.isExiled) "${owner.name} (Nadia's controller)" else "all players"} may set one unused die to $nadiaRoll.",
+                "ABILITY",
+                actorPlayerId = owner.id,
+            )
+        }
         DowDebug.log(
             com.example.games.deadofwinter.debug.DowDebugCategory.DICE,
             "Action dice rolled for round ${state.round}",
@@ -2483,6 +3088,9 @@ object DowEngine {
         )
         return rolled
     }
+
+    private fun rolledPlayersIds(state: DowGameState): Set<String> =
+        state.players.filter { !it.isEliminated }.map { it.id }.toSet()
 
     private fun resolveColonyPhase(state: DowGameState, random: Random): DowActionOutcome {
         var s = state
@@ -2554,7 +3162,8 @@ object DowEngine {
         if (s.isOver()) return DowActionOutcome(state = s, gameEnded = true)
 
         // 1. Pay food (1 food per 2 survivors in the Colony, rounded up, minus completed food-discount improvements).
-        val mouthsToFeed = s.survivorsAt(DowBoard.COLONY_ID).size + s.colony.inCareCount()
+        val mouthsToFeed = s.survivorsAt(DowBoard.COLONY_ID).count { it.second.cardId != "kodiak_colby" } +
+            s.colony.inCareCount()
         val foodAvailableBefore = s.colony.food
         val foodNeeded = requiredFood(s)
         var starvationMoraleLost = 0
@@ -2719,11 +3328,18 @@ object DowEngine {
         frames += s
         completedSteps = 4
         // 4. Add zombies.
-        val colonyOccupants = s.survivorsAt(DowBoard.COLONY_ID).size + s.colony.inCareCount()
+        val colonyOccupants = s.survivorsAt(DowBoard.COLONY_ID).count { it.second.cardId != "kodiak_colby" } +
+            s.colony.inCareCount()
         var colonyZombies = ceil(colonyOccupants / 2.0).toInt()
         s.colony.improvements.filter { it.completed }.forEach { improvement ->
             val def = DowModules.improvementById(improvement.improvementId)
             if (def?.effect == "ZOMBIE_REDUCTION") colonyZombies = max(0, colonyZombies - def.value)
+        }
+        if (s.allSurvivors().any { it.second.cardId == "rocco_bellini" && !it.second.isDead } &&
+            s.colony.inCareCount() > 0
+        ) {
+            colonyZombies = max(0, colonyZombies - 2)
+            s = log(s, "Rocco Bellini's presence shelters the helpless; 2 fewer zombies reach the colony.", "ABILITY")
         }
         val colonyZombiesBefore = s.colony.entranceZombies.sum()
         val locZombiesBefore = s.locations.mapValues { (_, loc) -> loc.zombies + loc.specialZombies }
@@ -2731,7 +3347,7 @@ object DowEngine {
         repeat(colonyZombies) { s = addZombieToColony(s, random) }
         s.locations.keys.toList().forEach { locId ->
             val location = s.locations.getValue(locId)
-            val living = s.survivorsAt(locId).size + location.bandits
+            val living = s.survivorsAt(locId).count { it.second.cardId != "kodiak_colby" } + location.bandits
             repeat(living) { s = addZombieToLocation(s, locId, random) }
             repeat(location.noise) {
                 val roll = random.nextInt(1, 7)
@@ -2970,6 +3586,7 @@ object DowEngine {
         random: Random,
         kindOverride: String?,
         rolls: MutableList<DowDiceRoll>,
+        kdRerollUsed: Boolean = false,
     ): DowGameState {
         var s = state
         val player = s.playerById(playerId) ?: return s
@@ -2987,8 +3604,30 @@ object DowEngine {
             "EXPOSURE",
             key = "EXPOSURE_FACE",
             args = listOf(kind.id, face.id, face.symbol.name),
+            actorPlayerId = playerId,
         )
 
+        if (face.symbol == DowDieSymbol.BITTEN && !kdRerollUsed &&
+            (cause == DowExposureCause.ATTACK_ZOMBIE || cause == DowExposureCause.MOVE)
+        ) {
+            val kdHere = s.allSurvivors().any { (_, sv) ->
+                sv.cardId == "kd_james" && !sv.isDead && sv.locationId == survivor.locationId
+            }
+            val bittenPlayer = s.playerById(playerId)
+            val medicineId = bittenPlayer?.hand?.firstOrNull { DowContent.itemById(it)?.kind == DowItemKind.MEDICINE }
+            if (kdHere && bittenPlayer != null && medicineId != null) {
+                val medicineName = DowContent.itemById(medicineId)?.name ?: medicineId
+                var next = replacePlayer(s, bittenPlayer.copy(hand = bittenPlayer.hand - medicineId))
+                next = addToWaste(next, medicineId, bittenPlayer.isExiled)
+                next = log(
+                    next,
+                    "KD James immediately plays $medicineName without its effect so ${bittenPlayer.name} rerolls the Bite.",
+                    "ABILITY",
+                    actorPlayerId = bittenPlayer.id,
+                )
+                return resolveExposureInto(next, playerId, survivorId, cause, random, kindOverride, rolls, kdRerollUsed = true)
+            }
+        }
         val definition = DowContent.survivorById(s.playerById(playerId)?.survivorById(survivorId)?.cardId)
         val symbol = effectiveExposureSymbol(definition, cause, face.symbol)
         return when (symbol) {
@@ -3010,9 +3649,16 @@ object DowEngine {
                     addWoundToSurvivor(s, playerId, survivorId, 1, random)
                 } else {
                     val locationId = survivor.locationId
-                    s = killSurvivor(s, playerId, survivorId, random)
                     val spreadKind = DowDiceSystem.spreadKindFor(s.diceProfile, kind.id)
-                    s = spreadBiteAuto(s, locationId, spreadKind, 1, random, rolls)
+                    // The bite spreads to the lowest-influence survivor that shared the bitten
+                    // survivor's location (the destination when bitten immediately after travelling).
+                    // Capture candidates before resolve death draws any replacement survivor.
+                    val candidates = biteSpreadCandidates(s, locationId)
+                        .filter { it.second.instanceId != survivorId }
+                    s = killSurvivor(s, playerId, survivorId, random)
+                    if (!s.isOver()) {
+                        s = startBiteSpreadPending(s, locationId, survivorId, spreadKind, candidates)
+                    }
                     s
                 }
             }
@@ -3057,55 +3703,47 @@ object DowEngine {
     fun canReceiveSpreadBite(survivor: DowSurvivorState): Boolean =
         DowDiceSystem.canReceiveSpread(DowContent.survivorById(survivor.cardId))
 
-    /** Auto-resolves the chain: a blank stops it; any other face kills and continues. */
-    private fun spreadBiteAuto(
+    /**
+     * Rulebook "Spreading a Bite Effect": when a bitten survivor dies, the bite spreads to the
+     * lowest-influence survivor that shared that location. That survivor's controller must choose:
+     *  - Option 1: kill the survivor — the chain stops without rolling;
+     *  - Option 2: roll the exposure die again — blank saves them and stops the chain, any other
+     *    face kills them and the choice passes to the next-lowest-influence survivor.
+     */
+    private fun startBiteSpreadPending(
         state: DowGameState,
         locationId: String,
-        kindId: String,
-        startDepth: Int,
-        random: Random,
-        rolls: MutableList<DowDiceRoll>,
+        sourceSurvivorId: String,
+        sourceKindId: String,
+        precomputedCandidates: List<Pair<DowPlayerState, DowSurvivorState>>? = null,
     ): DowGameState {
-        var s = state
-        val cap = s.survivorsAt(locationId).count { canReceiveSpreadBite(it.second) }
-        var depth = startDepth
-        var resolved = 0
-        while (!s.isOver() && resolved < cap) {
-            val next = biteSpreadCandidates(s, locationId).firstOrNull() ?: return s
-            val kind = DowDiceSystem.kind(kindId)
-            val face = kind.faces[random.nextInt(kind.faces.size)]
-            val recorded = recordDieRoll(
-                state = s,
-                kind = kind,
-                face = face,
-                label = "Bite spread",
-                survivorId = next.second.instanceId,
-                playerId = next.first.id,
-                spreadDepth = depth,
-                targetSurvivorId = next.second.instanceId,
-            )
-            s = recorded.first
-            rolls += recorded.second
-            if (face.symbol == DowDieSymbol.BLANK) {
-                return log(
-                    s,
-                    "The chain stops here. ${DowBoard.nameFor(locationId, false)} goes quiet.",
-                    "BITE",
-                    key = "BITE_CHAIN_STOP",
-                    args = listOf(next.second.instanceId),
-                )
-            }
-            s = killSurvivor(s, next.first.id, next.second.instanceId, random)
-            s = log(
-                s,
-                "The bite spreads. ${DowContent.survivorById(next.second.cardId)?.name ?: "A survivor"} does not come back.",
-                "BITE",
-                key = "BITE_SPREAD",
-                args = listOf(next.second.instanceId, depth.toString()),
-            )
-            depth++
-            resolved++
-        }
+        if (state.pendingBite != null || state.isOver()) return state
+        val candidates = precomputedCandidates
+            ?: biteSpreadCandidates(state, locationId).filter { it.second.instanceId != sourceSurvivorId }
+        val next = candidates.firstOrNull { (player, survivor) ->
+            val current = state.playerById(player.id)?.survivorById(survivor.instanceId)
+            current != null && !current.isDead
+        } ?: return state
+        val pending = DowPendingBite(
+            locationId = locationId,
+            sourceSurvivorId = sourceSurvivorId,
+            sourceKindId = sourceKindId,
+            targetPlayerId = next.first.id,
+            targetSurvivorId = next.second.instanceId,
+            depth = 1,
+            waitingForPlayerId = next.first.id,
+        )
+        var s = state.copy(pendingBite = pending)
+        val targetName = DowContent.survivorById(next.second.cardId)?.name ?: "A survivor"
+        s = log(
+            s,
+            "The bite spreads at ${DowBoard.nameFor(locationId, false)} to $targetName. " +
+                "${next.first.name} must choose: Kill to stop the chain, or Roll Exposure (blank saves them; any other face kills and spreads again).",
+            "BITE",
+            key = "BITE_SPREAD_DECISION",
+            args = listOf(next.second.instanceId, next.first.id, locationId),
+            actorPlayerId = next.first.id,
+        )
         return s
     }
 
@@ -3114,20 +3752,9 @@ object DowEngine {
         val player = state.playerById(playerId) ?: return state
         val survivor = player.survivorById(survivorId) ?: return state
         val locationId = survivor.locationId
-        val next = biteSpreadCandidates(state, locationId)
-            .firstOrNull { it.second.instanceId != survivorId } ?: return state
         val exposureKind = exposureKindFor(state, survivor, DowExposureCause.MOVE)
-        return state.copy(
-            pendingBite = DowPendingBite(
-                locationId = locationId,
-                sourceSurvivorId = survivorId,
-                sourceKindId = DowDiceSystem.spreadKindFor(state.diceProfile, exposureKind),
-                targetPlayerId = next.first.id,
-                targetSurvivorId = next.second.instanceId,
-                depth = 1,
-                waitingForPlayerId = next.first.id,
-            ),
-        )
+        val spreadKind = DowDiceSystem.spreadKindFor(state.diceProfile, exposureKind)
+        return startBiteSpreadPending(state, locationId, survivorId, spreadKind)
     }
 
     /**
@@ -3141,13 +3768,17 @@ object DowEngine {
         val rng: Random = random ?: ownRng!!
         when (choice) {
             DowBiteChoice.KILL -> {
+                val targetName = DowContent.survivorById(
+                    s.playerById(pending.targetPlayerId)?.survivorById(pending.targetSurvivorId)?.cardId,
+                )?.name ?: "The bitten survivor"
                 s = killSurvivor(s, pending.targetPlayerId, pending.targetSurvivorId, rng)
                 s = log(
                     s,
-                    "The bitten survivor does not roll. The chain stops here.",
+                    "${s.playerById(pending.targetPlayerId)?.name ?: "The controller"} chooses to sacrifice $targetName. The bite chain stops.",
                     "BITE",
                     key = "BITE_CHAIN_STOP",
                     args = listOf(pending.targetSurvivorId),
+                    actorPlayerId = pending.targetPlayerId,
                 )
                 s = s.copy(pendingBite = null)
             }
@@ -3166,28 +3797,42 @@ object DowEngine {
                 )
                 s = recorded.first
                 if (face.symbol == DowDieSymbol.BLANK) {
+                    val savedName = DowContent.survivorById(
+                        s.playerById(pending.targetPlayerId)?.survivorById(pending.targetSurvivorId)?.cardId,
+                    )?.name ?: "The bitten survivor"
                     s = log(
                         s,
-                        "The chain stops here. The bitten survivor lives.",
+                        "The bite roll is blank. $savedName survives and the chain stops at ${DowBoard.nameFor(pending.locationId, false)}.",
                         "BITE",
                         key = "BITE_CHAIN_STOP",
                         args = listOf(pending.targetSurvivorId),
+                        actorPlayerId = pending.targetPlayerId,
                     )
                     s = s.copy(pendingBite = null)
                 } else {
+                    val candidates = biteSpreadCandidates(s, pending.locationId)
+                        .filter { it.second.instanceId != pending.targetSurvivorId }
+                    val deadName = DowContent.survivorById(
+                        s.playerById(pending.targetPlayerId)?.survivorById(pending.targetSurvivorId)?.cardId,
+                    )?.name ?: "The bitten survivor"
                     s = killSurvivor(s, pending.targetPlayerId, pending.targetSurvivorId, rng)
                     s = log(
                         s,
-                        "The bite spreads. The choice passes to the next survivor.",
+                        "The bite roll is ${face.labelEn.lowercase()}. $deadName is killed and the bite spreads again.",
                         "BITE",
                         key = "BITE_SPREAD",
                         args = listOf(pending.targetSurvivorId, pending.depth.toString()),
+                        actorPlayerId = pending.targetPlayerId,
                     )
-                    val next = biteSpreadCandidates(s, pending.locationId).firstOrNull()
-                    s = if (next == null) {
+                    val next = candidates.firstOrNull { (player, survivor) ->
+                        val current = s.playerById(player.id)?.survivorById(survivor.instanceId)
+                        current != null && !current.isDead
+                    }
+                    s = if (next == null || s.isOver()) {
                         s.copy(pendingBite = null)
                     } else {
-                        s.copy(
+                        val nextName = DowContent.survivorById(next.second.cardId)?.name ?: "a survivor"
+                        val spreadState = s.copy(
                             pendingBite = pending.copy(
                                 sourceSurvivorId = pending.targetSurvivorId,
                                 targetPlayerId = next.first.id,
@@ -3195,6 +3840,14 @@ object DowEngine {
                                 depth = pending.depth + 1,
                                 waitingForPlayerId = next.first.id,
                             ),
+                        )
+                        log(
+                            spreadState,
+                            "The bite now threatens $nextName at ${DowBoard.nameFor(pending.locationId, false)}. ${next.first.name} must choose: Kill to stop the chain, or Roll Exposure.",
+                            "BITE",
+                            key = "BITE_SPREAD_DECISION",
+                            args = listOf(next.second.instanceId, next.first.id, pending.locationId),
+                            actorPlayerId = next.first.id,
                         )
                     }
                 }
@@ -3296,6 +3949,48 @@ object DowEngine {
         ) to roll
     }
 
+    private fun removeOneWoundToken(
+        state: DowGameState,
+        ownerId: String,
+        survivorId: String,
+        optionIndex: Int = -1,
+    ): DowGameState {
+        val player = state.playerById(ownerId) ?: return state
+        val survivor = player.survivorById(survivorId) ?: return state
+        if (survivor.isDead || survivor.totalWounds() <= 0) return state
+        fun heal(sv: DowSurvivorState, preferred: Int): DowSurvivorState = when {
+            preferred == 1 && sv.frostbite > 0 -> sv.copy(frostbite = sv.frostbite - 1)
+            preferred == 2 && sv.despair > 0 -> sv.copy(despair = (sv.despair - 1).coerceAtLeast(0))
+            preferred == 0 && sv.wounds > 0 -> sv.copy(wounds = sv.wounds - 1)
+            preferred == -1 && sv.wounds > 0 -> sv.copy(wounds = sv.wounds - 1)
+            preferred == -1 && sv.frostbite > 0 -> sv.copy(frostbite = sv.frostbite - 1)
+            preferred == -1 && sv.despair > 0 -> sv.copy(despair = (sv.despair - 1).coerceAtLeast(0))
+            preferred != -1 && sv.wounds > 0 -> sv.copy(wounds = sv.wounds - 1)
+            preferred != -1 && sv.frostbite > 0 -> sv.copy(frostbite = sv.frostbite - 1)
+            else -> sv.copy(despair = (sv.despair - 1).coerceAtLeast(0))
+        }
+        var s = updateSurvivor(state, ownerId, survivorId) { heal(it, optionIndex) }
+        val after = s.playerById(ownerId)
+        if (after != null) {
+            s = replacePlayer(s, after.copy(stats = after.stats.copy(woundsHealed = after.stats.woundsHealed + 1)))
+        }
+        return s
+    }
+
+    private fun isBookCard(item: DowItemDef?): Boolean {
+        if (item == null) return false
+        val name = item.name.lowercase()
+        return item.id.lowercase().contains("book") || name.contains("book") || name.contains("manual") ||
+            name.contains("journal") || name.contains("guide")
+    }
+
+    private fun isOutsiderCard(item: DowItemDef?): Boolean {
+        if (item == null) return false
+        val name = item.name.lowercase()
+        return item.kind == DowItemKind.SURVIVOR || name.contains("refugee") || name.contains("orphan") ||
+            name.contains("outsider") || item.id.lowercase().contains("outsider")
+    }
+
     private fun addWoundToSurvivor(
         state: DowGameState,
         playerId: String,
@@ -3311,6 +4006,19 @@ object DowEngine {
         if (survivor.isDead) return s
         s = updateSurvivor(s, playerId, survivorId) { it.copy(wounds = it.wounds + amount) }
         s = replacePlayer(s, s.playerById(playerId)!!.let { it.copy(stats = it.stats.copy(woundsTaken = it.stats.woundsTaken + amount)) })
+        if (survivor.cardId == "rohan_patil" && amount > 0) {
+            val rohanOwner = s.playerById(playerId)
+            val dice = rohanOwner?.let { diceFor(it) }.orEmpty()
+            val idx = dice.indices.filter { !dice[it].spent }.minByOrNull { dice[it].rank }
+            if (rohanOwner != null && idx != null) {
+                val old = dice[idx]
+                val kind = DowDiceSystem.kind(old.kindId)
+                val face = kind.faces[random.nextInt(kind.faces.size)]
+                val rerolled = dice.toMutableList().also { it[idx] = old.copy(faceId = face.id, rank = face.rank) }
+                s = replacePlayer(s, withDice(s.playerById(playerId)!!, rerolled))
+                s = log(s, "Rohan Patil is wounded and rerolls an action die (${old.rank} → ${face.rank}).", "ABILITY", actorPlayerId = playerId)
+            }
+        }
         val updated = s.playerById(playerId)?.survivorById(survivorId)
         if (!skipKill && updated != null && updated.totalWounds() >= updated.woundLimit.coerceAtLeast(1)) {
             s = killSurvivor(s, playerId, survivorId, random)
@@ -3350,7 +4058,12 @@ object DowEngine {
             }
         }
         s = replacePlayer(s, updatedPlayer)
-        s = log(s, "${DowContent.survivorById(survivor.cardId)?.name ?: "A survivor"} is killed at ${DowBoard.nameFor(locationId, false)}.", "DEATH")
+        s = log(
+            s,
+            "${DowContent.survivorById(survivor.cardId)?.name ?: "A survivor"} is killed at ${DowBoard.nameFor(locationId, false)}.",
+            "DEATH",
+            actorPlayerId = playerId,
+        )
 
         if (!player.isExiled && !player.isLoneWolf) {
             s = changeMorale(s, -1, "A survivor died")
@@ -3416,6 +4129,16 @@ object DowEngine {
     private fun addZombieToLocation(state: DowGameState, locationId: String, random: Random): DowGameState {
         if (locationId == DowBoard.COLONY_ID) return addZombieToColony(state, random)
         val location = state.locations[locationId] ?: return state
+        if (location.traps > 0) {
+            val trapped = state.copy(locations = state.locations + (locationId to location.copy(traps = location.traps - 1)))
+            return log(
+                trapped,
+                "An explosive trap detonates at ${DowBoard.nameFor(locationId, false)} and destroys the entering zombie.",
+                "ABILITY",
+                key = "TRAP_TRIGGER",
+                args = listOf(locationId),
+            )
+        }
         if (location.zombies + location.specialZombies + location.barricades < 3) {
             return state.copy(
                 locations = state.locations + (locationId to if (location.barricades > 0) {
@@ -3517,14 +4240,36 @@ object DowEngine {
         reasonFa: String? = null,
     ): DowGameState {
         if (delta == 0 || state.isOver()) return state
-        val before = state.colony.morale
+        var working = state
+        if (delta < 0) {
+            val kumar = state.allSurvivors().firstOrNull { (_, sv) ->
+                sv.cardId == "kumar_sen" && !sv.isDead && !sv.abilityUsedThisRound
+            }
+            if (kumar != null) {
+                val (owner, sv) = kumar
+                val rng = DowRng(state.rng.seed, state.rng.draws)
+                val roll = rng.nextInt(1, 7)
+                working = state.copy(rng = rng.snapshot())
+                working = updateSurvivor(working, owner.id, sv.instanceId) { it.copy(abilityUsedThisRound = true) }
+                working = log(working, "Kumar Sen rolls $roll to hold the colony together.", "ABILITY", actorPlayerId = owner.id)
+                if (roll >= 4) {
+                    return log(
+                        working,
+                        "Kumar Sen prevents the morale loss from $reason.",
+                        "MORALE",
+                        actorPlayerId = owner.id,
+                    )
+                }
+            }
+        }
+        val before = working.colony.morale
         val next = (before + delta).coerceIn(0, 10)
-        if (next == before) return state
+        if (next == before) return working
         val resolvedSource = source ?: inferMoraleSource(reason)
         val resolvedFa = reasonFa ?: translateMoraleReasonFa(reason, resolvedSource)
         val record = DowMoraleEventRecord(
-            id = "morale_r${state.round}_${state.nextLogSeq}_${state.moraleHistory.size}",
-            round = state.round,
+            id = "morale_r${working.round}_${working.nextLogSeq}_${working.moraleHistory.size}",
+            round = working.round,
             delta = next - before,
             moraleBefore = before,
             moraleAfter = next,
@@ -3533,9 +4278,9 @@ object DowEngine {
             reasonFa = resolvedFa,
         )
         var s = log(
-            state.copy(
-                colony = state.colony.copy(morale = next),
-                moraleHistory = (state.moraleHistory + record).takeLast(60),
+            working.copy(
+                colony = working.colony.copy(morale = next),
+                moraleHistory = (working.moraleHistory + record).takeLast(60),
             ),
             "$reason (${if (delta > 0) "+" else ""}$delta morale)",
             "MORALE",
@@ -3591,17 +4336,21 @@ object DowEngine {
             val eval = DowCrossroadsEngine.evaluateLiveBoardWatch(s, armedCard, selectedSurvivorId)
             if (eval.matched) {
                 s = s.copy(
-                    activeCrossroads = DowActiveCrossroads(
-                        cardId = armedCard.id,
+                    activeCrossroads = buildActiveCrossroads(
+                        state = s,
+                        card = armedCard,
                         playerId = active.id,
                         triggeredByAction = eval.criteria.triggerType.name,
                     ),
                 )
                 s = log(
                     s,
-                    "Crossroads triggered: ${armedCard.titleEn}. Choose your path.",
+                    if (armedCard.vote) {
+                        "Crossroads triggered: ${armedCard.titleEn} by ${active.name}. The table must vote on the outcome."
+                    } else {
+                        "Crossroads triggered: ${armedCard.titleEn} by ${active.name}. ${active.name} must choose the path."
+                    },
                     "CROSSROADS",
-                    privateToPlayerId = active.id,
                 )
             }
         }
@@ -3622,14 +4371,112 @@ object DowEngine {
         val card = DowContent.crossroadsById(cardId) ?: return state
         val eval = DowCrossroadsEngine.evaluateActionTrigger(state, card, context)
         if (!eval.matched) return state
-        var s = state.copy(activeCrossroads = DowActiveCrossroads(card.id, state.activePlayer()?.id ?: "", context.actionType))
+        val activePlayer = state.activePlayer()
+        val activePlayerId = activePlayer?.id ?: ""
+        var s = state.copy(
+            activeCrossroads = buildActiveCrossroads(
+                state = state,
+                card = card,
+                playerId = activePlayerId,
+                triggeredByAction = context.actionType,
+            ),
+        )
         s = log(
             s,
-            "Crossroads: ${card.titleEn}. Choose your path.",
+            if (card.vote) {
+                "Crossroads: ${card.titleEn} (triggered by ${context.actionType}). The table must vote on the outcome."
+            } else {
+                "Crossroads: ${card.titleEn} (triggered by ${context.actionType}). ${activePlayer?.name ?: "The active player"} must choose the path."
+            },
             "CROSSROADS",
-            privateToPlayerId = s.activePlayer()?.id,
         )
         return s
+    }
+
+    private fun buildActiveCrossroads(
+        state: DowGameState,
+        card: DowCrossroadsDef,
+        playerId: String,
+        triggeredByAction: String,
+    ): DowActiveCrossroads {
+        val voters = if (card.vote) {
+            state.players.filter { !it.isEliminated && !it.isExiled }.map { it.id }
+        } else {
+            emptyList()
+        }
+        return DowActiveCrossroads(
+            cardId = card.id,
+            playerId = playerId,
+            triggeredByAction = triggeredByAction,
+            waitingFor = voters,
+        )
+    }
+
+    private fun handleCastCrossroadsVote(
+        state: DowGameState,
+        active: DowActiveCrossroads,
+        card: DowCrossroadsDef,
+        action: DowAction,
+        random: Random,
+    ): DowActionOutcome {
+        val voter = state.playerById(action.senderId)
+            ?: return reject(state, "Only a player at the table may vote on this Crossroads.")
+        val waiting = state.crossroadsWaitingFor(active)
+        if (voter.id !in waiting) {
+            return reject(state, "You have already voted on this Crossroads.")
+        }
+        val optionIndex = action.optionIndex
+        if (optionIndex !in card.options.indices) {
+            return reject(state, "Choose one of the story options.")
+        }
+        val votes = active.votes + (voter.id to optionIndex)
+        val remaining = waiting - voter.id
+        var s = state.copy(
+            activeCrossroads = active.copy(votes = votes, waitingFor = remaining),
+        )
+        val honiahakaDouble = voter.livingSurvivors().any { it.cardId == "honiahaka" } &&
+            s.colony.inCareCount() >= 2
+        s = log(
+            s,
+            "${voter.name} cast a vote on Crossroads: ${card.titleEn}." +
+                if (honiahakaDouble) " Honiahaka's vote counts as 2 votes." else "",
+            "CROSSROADS",
+            actorPlayerId = voter.id,
+        )
+        if (remaining.isNotEmpty()) {
+            return DowActionOutcome(
+                state = s,
+                newLogEntries = s.log.takeLast(2),
+            )
+        }
+        // Tally the table vote; ties are broken by the first player's vote (matching Exile votes).
+        val counts = card.options.indices.associateWith { index ->
+            votes.entries.filter { it.value == index }.sumOf { (voterId, _) ->
+                val voter = s.playerById(voterId)
+                val doubleVote = voter != null &&
+                    voter.livingSurvivors().any { it.cardId == "honiahaka" } &&
+                    s.colony.inCareCount() >= 2
+                if (doubleVote) 2 else 1
+            }
+        }
+        val maxVotes = counts.values.maxOrNull() ?: 0
+        val tied = counts.filterValues { it == maxVotes }.keys.sorted()
+        val firstPlayerId = s.firstPlayer()?.id
+        val chosenIndex = if (tied.size == 1) {
+            tied.first()
+        } else {
+            votes[firstPlayerId]?.takeIf { it in tied } ?: tied.firstOrNull() ?: optionIndex
+        }
+        val voterNames = votes.keys.mapNotNull { id -> s.playerById(id)?.let { id to it.name } }.toMap()
+        return handleResolveCrossroads(
+            state = s,
+            optionIndex = chosenIndex,
+            survivorId = action.survivorId,
+            random = random,
+            votes = votes,
+            voterNames = voterNames,
+            viaVote = true,
+        )
     }
 
     private fun handleResolveCrossroads(
@@ -3637,6 +4484,9 @@ object DowEngine {
         optionIndex: Int,
         survivorId: String?,
         random: Random,
+        votes: Map<String, Int> = emptyMap(),
+        voterNames: Map<String, String> = emptyMap(),
+        viaVote: Boolean = false,
     ): DowActionOutcome {
         val active = state.activeCrossroads ?: return reject(state, "No crossroads is active.")
         val card = DowContent.crossroadsById(active.cardId) ?: return reject(state, "The crossroads card is missing.")
@@ -3644,12 +4494,42 @@ object DowEngine {
         var s = state.copy(activeCrossroads = null, drawnCrossroadsId = null, crossroadsDiscard = (state.crossroadsDiscard + card.id).takeLast(40))
         val player = s.playerById(active.playerId) ?: return reject(state, "The active player is gone.")
         val survivor = player.survivorById(survivorId) ?: player.livingSurvivors().firstOrNull()
-        s = log(
-            s,
-            "Crossroads resolved: ${option.labelEn}. ${option.resultEn}",
-            "CROSSROADS",
-            privateToPlayerId = active.playerId,
+        fun weightedCount(index: Int): Int = votes.entries.filter { it.value == index }.sumOf { (voterId, _) ->
+            val voter = s.playerById(voterId)
+            val doubleVote = voter != null && voter.livingSurvivors().any { it.cardId == "honiahaka" } &&
+                s.colony.inCareCount() >= 2
+            if (doubleVote) 2 else 1
+        }
+        val tallyText = if (viaVote) {
+            card.options.indices.joinToString(" · ") { index ->
+                val letter = if (index == 0) "A" else "B"
+                "$letter ${weightedCount(index)}"
+            }
+        } else {
+            ""
+        }
+        val resolutionTextEn = if (viaVote) {
+            "Crossroads vote resolved: ${card.titleEn} — option ${if (optionIndex == 0) "A" else "B"} (${option.labelEn}) won ($tallyText). ${option.resultEn}"
+        } else {
+            "${player.name} chose ${option.labelEn} for Crossroads ${card.titleEn}. ${option.resultEn}"
+        }
+        s = log(s, resolutionTextEn, "CROSSROADS", actorPlayerId = player.id)
+        val resolutionRecord = DowCrossroadsResolutionRecord(
+            id = "xr_${card.id}_${s.nextLogSeq}",
+            round = s.round,
+            cardId = card.id,
+            actorPlayerId = player.id,
+            actorName = player.name,
+            optionIndex = optionIndex,
+            optionLabelEn = option.labelEn,
+            optionLabelFa = option.labelFa,
+            resultEn = option.resultEn,
+            resultFa = option.resultFa,
+            viaVote = viaVote,
+            votes = votes,
+            voterNames = voterNames,
         )
+        s = s.copy(crossroadsHistory = (s.crossroadsHistory + resolutionRecord).takeLast(40))
         option.effects.forEach { effect ->
             s = applyCrossroadsEffect(s, player, survivor, effect, random)
         }
@@ -3918,6 +4798,10 @@ object DowEngine {
         DowGoalType.ZOMBIES_LOCATION -> state.colony.entranceZombies.sum()
     }
 
+    /** Combat-strength contribution. Warring Colonies standard is +1; Marcus adds +2. */
+    fun combatStrength(state: DowGameState, player: DowPlayerState, survivor: DowSurvivorState): Int =
+        if (survivor.cardId == "marcus_johnson" && !survivor.isDead) 2 else 1
+
     fun effectiveAttack(state: DowGameState, player: DowPlayerState, survivor: DowSurvivorState): Int {
         val base = DowContent.survivorById(survivor.cardId)?.attack ?: 6
         val bonus = survivor.equippedItemIds.sumOf { DowContent.itemById(it)?.attackBonus ?: 0 }
@@ -3952,6 +4836,29 @@ object DowEngine {
         requireLocation: Boolean = false,
     ): Boolean {
         val def = DowContent.survivorById(survivor.cardId) ?: return false
+        if (def.id == "john_price" && survivor.locationId != DowBoard.COLONY_ID) {
+            val copied = state.allSurvivors().filter { (_, sv) ->
+                sv.instanceId != survivor.instanceId && !sv.isDead && sv.locationId == survivor.locationId
+            }.any { (_, sv) ->
+                val other = DowContent.survivorById(sv.cardId) ?: return@any false
+                if (other.abilityKind != kind) return@any false
+                if (requireLocation && other.tags.isNotEmpty()) {
+                    val tag = other.tags.first()
+                    val expected = when (tag) {
+                        "LIBRARY" -> DowBoard.LIBRARY
+                        "SCHOOL" -> DowBoard.SCHOOL
+                        "GROCERY" -> DowBoard.GROCERY
+                        "GAS" -> DowBoard.GAS
+                        "POLICE" -> DowBoard.POLICE
+                        "HOSPITAL" -> DowBoard.HOSPITAL
+                        "RAXXON" -> DowBoard.RAXXON
+                        else -> survivor.locationId
+                    }
+                    survivor.locationId == expected
+                } else true
+            }
+            if (copied) return true
+        }
         if (def.abilityKind != kind) return false
         if (requireLocation && def.tags.isNotEmpty()) {
             val tag = def.tags.first()
@@ -3969,6 +4876,15 @@ object DowEngine {
         }
         return true
     }
+
+    /** Public pre-flight check shared by the bot AI and UI. */
+    fun abilityReady(
+        state: DowGameState,
+        player: DowPlayerState,
+        survivor: DowSurvivorState,
+        definition: DowSurvivorDef,
+    ): Boolean = definition.isManualAbility && !definition.isAbilitySpent(survivor) &&
+        abilityCanChange(state, player, survivor, definition)
 
     /** Pre-flight check so an ability cost is never charged for a no-op. */
     private fun abilityCardEligible(definition: DowSurvivorDef, item: DowItemDef): Boolean {
@@ -3990,6 +4906,10 @@ object DowEngine {
             val hasCard = player.hand.any { id -> DowContent.itemById(id)?.let { abilityCardEligible(definition, it) } == true }
             if (!hasCard) return false
         }
+        if (definition.id == "fernanda_suarez") {
+            if (survivor.abilityUsedThisGame || state.colony.morale >= 10) return false
+            return diceFor(player).count { !it.spent } >= 2
+        }
         val locationId = survivor.locationId
         val location = state.locations[locationId]
         val zombiesHere = if (locationId == DowBoard.COLONY_ID) {
@@ -4009,27 +4929,48 @@ object DowEngine {
             DowAbilityKind.KILL_ZOMBIES -> when (definition.id) {
                 "bev_russell" -> locationId == DowBoard.COLONY_ID && state.colony.inCareCount() > 0 && zombiesHere > 0
                 "maria_lopez" -> locationId == DowBoard.SCHOOL && zombiesHere > 0
-                "rosa_rodriguez", "enforcer_the" -> locationId != DowBoard.COLONY_ID && zombiesHere > 0
+                "rosa_rodriguez" -> locationId != DowBoard.COLONY_ID && (zombiesHere > 0 || (location?.bandits ?: 0) > 0)
+                "enforcer_the" -> locationId != DowBoard.COLONY_ID && zombiesHere > 0
                 "lily_mae" -> locationId != DowBoard.COLONY_ID && location != null && location.traps < 3
-                "kevin_jackson" -> zombiesHere > 0 || state.locations.values.any { it.zombies + it.specialZombies + it.bandits > 0 }
+                "kevin_jackson" -> state.colony.entranceZombies.sum() > 0 ||
+                    state.locations.values.any { it.zombies + it.specialZombies + it.bandits > 0 }
                 "anita_wallace" -> zombiesHere > 0 || state.allSurvivors().any { it.second.locationId == locationId && !it.second.isDead }
                 "thomas_heart" -> state.colony.entranceZombies.sum() > 0
                 else -> zombiesHere > 0
             }
-            DowAbilityKind.HEAL_WOUND -> state.allSurvivors().any {
-                !it.second.isDead && it.second.locationId == locationId && (it.second.wounds > 0 || it.second.frostbite > 0)
+            DowAbilityKind.HEAL_WOUND -> when (definition.id) {
+                "derek_yoshida" -> state.colony.food >= 1 && player.livingSurvivors().any { it.totalWounds() > 0 }
+                "gia_najjar" -> state.allSurvivors().any {
+                    !it.second.isDead && it.second.locationId == DowBoard.COLONY_ID && it.second.totalWounds() > 0
+                }
+                "olivia_brown" -> state.allSurvivors().any {
+                    !it.second.isDead && it.second.locationId == locationId && it.second.totalWounds() > 0
+                }
+                else -> state.allSurvivors().any {
+                    !it.second.isDead && it.second.locationId == locationId && it.second.totalWounds() > 0
+                }
             }
-            DowAbilityKind.REMOVE_DESPAIR ->
-                if (definition.id == "cole_winters") state.allSurvivors().any { it.second.locationId == locationId && !it.second.isDead && it.second.totalWounds() > 0 }
-                else player.survivors.any { !it.isDead && it.despair > 0 }
+            DowAbilityKind.REMOVE_DESPAIR -> when (definition.id) {
+                "cole_winters" -> state.allSurvivors().any {
+                    it.second.locationId == locationId && !it.second.isDead && it.second.totalWounds() > 0
+                }
+                "father_fitzpatrick" -> state.allSurvivors().any {
+                    it.second.locationId == locationId && !it.second.isDead && it.second.despair > 0
+                } && diceFor(player).any { !it.spent && it.rank >= (definition.abilityCost.coerceAtLeast(1)) }
+                else -> player.survivors.any { !it.isDead && it.despair > 0 }
+            }
             DowAbilityKind.ATTACK_NO_EXPOSURE ->
                 if (definition.id == "ruckus_burley") zombiesHere > 0 else true
             DowAbilityKind.GAIN_FOOD -> if (definition.id == "scott_wheeler") {
                 state.colony.bullets > 0 || state.colony.food > 0
             } else true
             DowAbilityKind.GAIN_MORALE -> state.colony.morale < 10
-            DowAbilityKind.SACRIFICE_MORALE -> true
-            DowAbilityKind.EXTRA_MOVE -> survivor.movedThisTurn
+            DowAbilityKind.SACRIFICE_MORALE -> !survivor.isDead && state.colony.morale < 10
+            DowAbilityKind.EXTRA_MOVE -> if (definition.id == "rodney_smith") {
+                survivor.movedThisTurn || zombiesHere > 0
+            } else {
+                survivor.movedThisTurn
+            }
             DowAbilityKind.REROLL_DIE -> {
                 val unspent = diceFor(player).filter { !it.spent }
                 when (definition.id) {
@@ -4039,19 +4980,67 @@ object DowEngine {
                 }
             }
             DowAbilityKind.REROLL_DICE -> diceFor(player).any { !it.spent }
-            DowAbilityKind.DRAW_ITEM -> locationId != DowBoard.COLONY_ID && (location?.itemDeck?.isNotEmpty() == true)
-            DowAbilityKind.CRISIS_STUDY -> state.crisisDeck.isNotEmpty()
-            DowAbilityKind.REMOVE_NOISE -> locationId != DowBoard.COLONY_ID && (location?.noise ?: 0) > 0
+            DowAbilityKind.DRAW_ITEM -> when (definition.id) {
+                "sophie_robinson" -> state.locations.values.any { it.itemDeck.isNotEmpty() }
+                "emma_han", "gabriel_diaz" -> locationId != DowBoard.COLONY_ID && (location?.itemDeck?.isNotEmpty() == true)
+                "alfonso_ortega" -> state.colony.food >= 2 &&
+                    player.livingSurvivors().any { it.locationId == DowBoard.COLONY_ID } &&
+                    state.locations.values.any { loc ->
+                        loc.itemDeck.any { id ->
+                            val item = DowContent.itemById(id)
+                            item != null && (item.kind == DowItemKind.WEAPON || DowSymbol.WEAPON in item.symbols)
+                        }
+                    }
+                else -> locationId != DowBoard.COLONY_ID && (location?.itemDeck?.isNotEmpty() == true)
+            }
+            DowAbilityKind.CRISIS_STUDY -> if (definition.id == "meryl_wolfe") {
+                state.crisisContributions.any { it.itemIds.isNotEmpty() }
+            } else {
+                state.crisisDeck.isNotEmpty()
+            }
+            DowAbilityKind.REMOVE_NOISE -> if (definition.id == "elijah_jordan") {
+                val noise = location?.noise ?: 0
+                locationId != DowBoard.COLONY_ID && noise > 0 && state.locations.keys.any { key ->
+                    key != locationId && key != DowBoard.COLONY_ID &&
+                        state.locations.getValue(key).noise + noise <= MAX_LOCATION_NOISE
+                }
+            } else {
+                locationId != DowBoard.COLONY_ID && (location?.noise ?: 0) > 0
+            }
             DowAbilityKind.CLEAN_WASTE_BONUS -> state.colony.waste.isNotEmpty()
             DowAbilityKind.IMPROVEMENT -> state.colony.improvements.any { !it.completed }
+            DowAbilityKind.INSPECT_HAND -> if (definition.id == "annaleigh_chan") {
+                state.players.any { it.id != player.id && !it.isEliminated && it.hand.isNotEmpty() }
+            } else {
+                state.players.any { target ->
+                    target.id != player.id && !target.isEliminated && target.hand.isNotEmpty() &&
+                        target.livingSurvivors().any { it.locationId == locationId }
+                }
+            }
+            DowAbilityKind.STEAL_CARD -> state.players.any {
+                it.id != player.id && !it.isEliminated && !it.isExiled && it.hand.isNotEmpty()
+            }
+            DowAbilityKind.MOVE_ZOMBIES -> state.locations.any { (srcId, src) ->
+                srcId != DowBoard.COLONY_ID && src.zombies > 0 && state.locations.any { (dstId, dst) ->
+                    dstId != srcId && dstId != DowBoard.COLONY_ID && !destinationIsFull(state, dstId) &&
+                        dst.zombies + dst.specialZombies + dst.barricades < 3
+                }
+            }
+            DowAbilityKind.GIFT_EXCHANGE -> player.hand.any { DowContent.itemById(it)?.kind == DowItemKind.JUNK } &&
+                state.players.any { target ->
+                    target.id != player.id && !target.isEliminated && !target.isExiled &&
+                        target.livingSurvivors().any { it.equippedItemIds.isNotEmpty() }
+                }
             else -> true
         }
     }
 
     /** Food the colony must pay tonight, including completed FOOD_DISCOUNT improvements. */
     fun requiredFood(state: DowGameState): Int {
-        val mouths = state.survivorsAt(DowBoard.COLONY_ID).size + state.colony.inCareCount()
+        val mouths = state.survivorsAt(DowBoard.COLONY_ID).count { it.second.cardId != "kodiak_colby" } +
+            state.colony.inCareCount()
         var required = ceil(mouths / 2.0).toInt()
+        if (state.allSurvivors().any { it.second.cardId == "rodney_smith" && !it.second.isDead }) required += 1
         state.colony.improvements.filter { it.completed }.forEach { improvement ->
             val def = DowModules.improvementById(improvement.improvementId)
             if (def?.effect == "FOOD_DISCOUNT") required = max(1, required - def.value)
@@ -4176,6 +5165,10 @@ object DowEngine {
         amount: Int,
         random: Random,
     ): DowGameState {
+        val recipient = state.playerById(playerId)?.survivorById(survivorId)
+        if (recipient?.cardId == "rohan_patil" && amount > 0) {
+            return log(state, "Rohan Patil ignores the despair token.", "ABILITY", actorPlayerId = playerId)
+        }
         var s = updateSurvivor(state, playerId, survivorId) { it.copy(despair = it.despair + amount) }
         s = replacePlayer(
             s,
@@ -4502,6 +5495,58 @@ object DowEngine {
         }?.takeIf { it.rank >= minimumRank }
     }
 
+
+    private fun addNoiseAtLocation(state: DowGameState, locationId: String, amount: Int): DowGameState {
+        if (locationId == DowBoard.COLONY_ID) {
+            return state.copy(colony = state.colony.copy(noise = (state.colony.noise + amount).coerceAtMost(6)))
+        }
+        val location = state.locations[locationId] ?: return state
+        return state.copy(
+            locations = state.locations + (locationId to location.copy(noise = (location.noise + amount).coerceAtMost(MAX_LOCATION_NOISE))),
+        )
+    }
+
+    private fun skipNoiseForGiggles(state: DowGameState, survivor: DowSurvivorState, locationId: String): DowGameState? {
+        if (survivor.cardId != "giggles") return null
+        var s = addNoiseAtLocation(state, locationId, 1)
+        return log(s, "Giggles' ruckus draws attention (noise +1).", "ABILITY")
+    }
+
+    /** Oscar Rios (fuel + leader, 3+) and George Coleman (any card + leader, 6) return a played card. */
+    private fun maybeReturnPlayedCard(
+        state: DowGameState,
+        playerId: String,
+        itemId: String,
+        item: DowItemDef,
+        random: Random,
+    ): DowGameState {
+        val player = state.playerById(playerId) ?: return state
+        if (player.isExiled) return state
+        val leader = player.leader()?.let { DowContent.survivorById(it.cardId) } ?: return state
+        val isFuel = item.kind == DowItemKind.FUEL || DowSymbol.FUEL in item.symbols || item.playEffect == DowPlayEffect.FUEL_MOVE
+        val threshold = when (leader.id) {
+            "george_coleman" -> 6
+            "oscar_rios" -> if (isFuel) 3 else return state
+            else -> return state
+        }
+        val roll = random.nextInt(1, 7)
+        var s = log(
+            state,
+            "${leader.name} rolls $roll (${if (roll >= threshold) "success" else "no return"}) for ${item.name}.",
+            "ABILITY",
+            actorPlayerId = playerId,
+        )
+        if (roll < threshold) return s
+        val waste = s.colony.waste.toMutableList()
+        val idx = waste.indexOfLast { it == itemId }
+        if (idx < 0) return s
+        waste.removeAt(idx)
+        s = s.copy(colony = s.colony.copy(waste = waste))
+        val now = s.playerById(playerId) ?: return s
+        s = replacePlayer(s, now.copy(hand = now.hand + itemId))
+        return log(s, "${leader.name}'s ability returns ${item.name} to ${player.name}'s hand.", "ABILITY", actorPlayerId = playerId)
+    }
+
     private fun replacePlayer(state: DowGameState, player: DowPlayerState): DowGameState =
         state.copy(players = state.players.map { if (it.id == player.id) player else it })
 
@@ -4525,7 +5570,12 @@ object DowEngine {
         privateToPlayerId: String? = null,
         key: String? = null,
         args: List<String> = emptyList(),
+        actorPlayerId: String? = null,
     ): DowGameState {
+        val inferredActor = actorPlayerId ?: state.players
+            .filter { it.name.isNotBlank() && summary.contains(it.name, ignoreCase = true) }
+            .maxByOrNull { it.name.length }
+            ?.id
         val entry = DowLogEntry(
             id = "dlog_${state.nextLogSeq}",
             round = state.round,
@@ -4534,6 +5584,7 @@ object DowEngine {
             privateToPlayerId = privateToPlayerId,
             key = key,
             args = args,
+            actorPlayerId = inferredActor,
         )
         return state.copy(
             log = (state.log + entry).takeLast(MAX_LOG),

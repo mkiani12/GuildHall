@@ -400,6 +400,9 @@ object DowCrossroadsEngine {
         val livingDefs = state.allSurvivors()
             .filter { !it.second.isDead }
             .mapNotNull { DowContent.survivorById(it.second.cardId) }
+        // Felicia Day counts as every survivor not currently in play; the roster contains
+        // pilot/traveler survivors, so a living Felicia satisfies named-crossroads checks.
+        if (livingDefs.any { it.id == "felicia_day" }) return true
         return livingDefs.any { def ->
             def.role.contains("pilot", ignoreCase = true) ||
                 def.tags.any { it.contains("pilot", ignoreCase = true) || it.contains("travel", ignoreCase = true) } ||

@@ -74,6 +74,7 @@ import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.engine.DowDiceSystem
 import com.example.games.deadofwinter.model.DowVariant
+import com.example.games.deadofwinter.model.isAbilitySpent
 import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowPhase
 import com.example.games.deadofwinter.model.DowPlayerState
@@ -665,8 +666,8 @@ fun DowBoardFloatingActionDock(
                     }
 
                     // Survivor Active Ability
-                    if (selectedSurvivor != null && survDef != null && survDef.isManualAbility && !selectedSurvivor.abilityUsedThisRound) {
-                        val abilityNeedsDie = survDef.abilityCost > 0
+                    if (selectedSurvivor != null && survDef != null && survDef.isManualAbility && !survDef.isAbilitySpent(selectedSurvivor)) {
+                        val abilityNeedsDie = survDef.abilityCost > 0 && survDef.id != "fernanda_suarez"
                         val canUseAbility = isMyTurn && (!abilityNeedsDie || (armedDie != null && armedDie >= survDef.abilityCost))
                         DowBoardContextActionChip(
                             icon = Icons.Default.AutoAwesome,

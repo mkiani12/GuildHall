@@ -1804,6 +1804,14 @@ private fun CollectorGridGameCard(
     } else {
         "${strings.digits(game.minPlayers)}–${strings.digits(game.maxPlayers)}P"
     }
+    val titleText = game.title(strings.isPersian)
+    val titleFontSize = when {
+        titleText.length > 13 -> 12.5.sp
+        titleText.length > 10 -> 13.5.sp
+        titleText.length > 8 -> 14.sp
+        titleText.length > 6 -> 15.sp
+        else -> 16.sp
+    }
 
     PressableTabletopCard(
         onClick = onClick,
@@ -1906,11 +1914,11 @@ private fun CollectorGridGameCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Box(
                         modifier = Modifier
@@ -1920,24 +1928,25 @@ private fun CollectorGridGameCard(
                             .background(categoryAccent)
                     )
                     Text(
-                        text = game.title(strings.isPersian),
+                        text = titleText,
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 16.sp,
-                            lineHeight = 19.sp,
+                            fontSize = titleFontSize,
+                            lineHeight = (titleFontSize.value * 1.16f).sp,
                             fontWeight = FontWeight.ExtraBold,
                         ),
                         color = IvoryCardSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = game.badge(strings.isPersian),
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
+                            fontSize = 9.5.sp,
+                            lineHeight = 11.5.sp,
                             fontWeight = FontWeight.Medium,
                         ),
                         color = IvoryCardSurface.copy(alpha = 0.76f),
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -1946,14 +1955,14 @@ private fun CollectorGridGameCard(
                     shape = CircleShape,
                     color = LacquerRed.copy(alpha = 0.92f),
                     border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.85f)),
-                    modifier = Modifier.size(30.dp),
+                    modifier = Modifier.size(26.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                             contentDescription = strings.openGameButton,
                             tint = IvoryCardSurface,
-                            modifier = Modifier.size(15.dp),
+                            modifier = Modifier.size(13.dp),
                         )
                     }
                 }

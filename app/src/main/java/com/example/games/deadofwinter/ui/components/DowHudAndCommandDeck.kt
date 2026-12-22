@@ -115,6 +115,7 @@ import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.engine.DowDiceSystem
 import com.example.games.deadofwinter.engine.DowEngine
+import com.example.games.deadofwinter.model.isAbilitySpent
 import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowModule
 import com.example.games.deadofwinter.model.DowPhase
@@ -890,10 +891,10 @@ fun DowCommandDeckPanel(
                                         Text(strings.cleanWaste, maxLines = 1)
                                     }
                                 }
-                                if (selectedDef.isManualAbility && !selectedSurvivor.abilityUsedThisRound && selectedDef.abilityText.isNotBlank()) {
+                                if (selectedDef.isManualAbility && !selectedDef.isAbilitySpent(selectedSurvivor) && selectedDef.abilityText.isNotBlank()) {
                                     OutlinedButton(
                                         onClick = { onUseAbility(selectedSurvivor.instanceId) },
-                                        enabled = selectedDef.abilityCost == 0 || hasDie,
+                                        enabled = selectedDef.abilityCost == 0 || selectedDef.id == "fernanda_suarez" || hasDie,
                                         modifier = Modifier.heightIn(min = 42.dp).testTag("dow_action_ability_btn"),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                     ) {

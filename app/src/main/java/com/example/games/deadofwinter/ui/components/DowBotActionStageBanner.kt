@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,7 +35,6 @@ import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CleaningServices
-import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Search
@@ -89,8 +87,8 @@ import kotlin.math.sin
  * Compact Frosted Stage Banner shown during Dead of Winter opponent turns (bots and remote players).
  * - Renders bespoke animated micro-visualizations for survivor movement, zombie combat,
  *   scavenging searches, barricades, waste cleanup, crisis contributions, items, and zombie arrivals.
- * - Includes a 1-tap Skip Beat button and quick opt-out Fast Mode toggle so players always
- *   remain in full control of pacing.
+ * - Includes a 1-tap Skip Beat button. Fast Mode lives in the in-game settings menu instead of a
+ *   floating pill so no secondary box can overlap the 7-second story popup.
  */
 @Composable
 fun DowBotActionStageBanner(
@@ -100,7 +98,6 @@ fun DowBotActionStageBanner(
     animationsEnabled: Boolean,
     strings: DowStrings,
     onSkipBeat: () -> Unit,
-    onToggleAnimations: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (beat == null && !(isBotThinking && activeBot?.isBot == true)) return
@@ -326,17 +323,22 @@ fun DowBotActionStageBanner(
             }
         }
     } else if (activeBot != null) {
-        // Calm bot-thinking strip with a quick Fast Mode toggle pill
-        val pulse = rememberInfiniteTransition(label = "dow_bot_think_pulse")
-        val dotAlpha by pulse.animateFloat(
-            initialValue = 0.45f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(550, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "dow_bot_think_alpha",
-        )
+        // Calm bot-thinking strip (no floating Fast Mode pill; configure it in the in-game menu)
+        val dotAlpha = if (animationsEnabled) {
+            val pulse = rememberInfiniteTransition(label = "dow_bot_think_pulse")
+            val animatedAlpha by pulse.animateFloat(
+                initialValue = 0.45f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(550, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "dow_bot_think_alpha",
+            )
+            animatedAlpha
+        } else {
+            1f
+        }
         Surface(
             modifier = modifier
                 .fillMaxWidth()
@@ -350,7 +352,7 @@ fun DowBotActionStageBanner(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -361,52 +363,13 @@ fun DowBotActionStageBanner(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    text = if (animationsEnabled) {
-                        strings.t("${activeBot.name} is planning a move…", "${activeBot.name} در حال تصمیم‌گیری است…")
-                    } else {
-                        strings.t("${activeBot.name} acting (Fast Mode)…", "${activeBot.name} در حال بازی (حالت سریع)…")
-                    },
+                    text = strings.t("${activeBot.name} is planning a move…", "${activeBot.name} در حال تصمیم‌گیری است…"),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = headlineColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Surface(
-                    onClick = { onToggleAnimations(!animationsEnabled) },
-                    shape = RoundedCornerShape(9.dp),
-                    color = if (animationsEnabled) {
-                        frostedInset
-                    } else {
-                        BurnishedGold.copy(alpha = if (isDark) 0.25f else 0.18f)
-                    },
-                    border = BorderStroke(1.dp, goldAccent.copy(alpha = 0.65f)),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("dow_quick_anim_toggle"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.FastForward,
-                            contentDescription = null,
-                            tint = goldAccent,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = if (animationsEnabled) {
-                                strings.t("Fast Mode", "حالت سریع")
-                            } else {
-                                strings.t("Fast ON", "سریع فعال")
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.5.sp),
-                            color = goldAccent,
-                        )
-                    }
-                }
             }
         }
     }

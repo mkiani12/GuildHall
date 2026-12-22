@@ -23,8 +23,8 @@ object DowSurvivors {
         id = "alfonso_ortega", name = "Alfonso Ortega", role = "Gunsmith", roleFa = "تفنگ‌ساز",
         influence = 4, attack = 2, search = 5, set = DowSet.LONG_NIGHT,
         abilityKind = DowAbilityKind.DRAW_ITEM, abilityValue = 1, abilityCost = 0,
-        abilityOncePerRound = false, passive = true,
-        abilityText = "Once per round you may remove 2 food tokens from the supply to search 1 item deck (only locations 1-6) for 1 weapon card. If you find one, equip it to a survivor at the colony.", abilityTextFa = "یک بار در هر دور می‌تواند یک کارت از یک دسته کالا را ببیند یا بردارد.", tags = listOf("COLONY"),
+        abilityOncePerRound = true, passive = false,
+        abilityText = "Once per round you may remove 2 food tokens from the supply to search 1 item deck (only locations 1-6) for 1 weapon card. If you find one, equip it to a survivor at the colony.", abilityTextFa = "یک بار در هر دور با حذف ۲ غذا می‌تواند یک دسته کالا را برای یافتن کارت سلاح جست‌وجو کند و آن را به یک بازمانده در کلنی تجهیز کند.", tags = listOf("COLONY"),
     ),
     DowSurvivorDef(
         id = "andrew_evans", name = "Andrew Evans", role = "Farmer", roleFa = "کشاورز",
@@ -43,9 +43,9 @@ object DowSurvivors {
     DowSurvivorDef(
         id = "annaleigh_chan", name = "Annaleigh Chan", role = "Lawyer", roleFa = "وکیل",
         influence = 3, attack = 2, search = 2, set = DowSet.BASE,
-        abilityKind = DowAbilityKind.FLAVOR, abilityValue = 1, abilityCost = 0,
-        abilityOncePerRound = false, passive = true,
-        abilityText = "Once per round, randomly check 1 of the cards in each player's hand.", abilityTextFa = "توانایی روایی ویژه؛ در این نسخه دیجیتال اثر مکانیکی مستقیم ندارد.", tags = listOf(),
+        abilityKind = DowAbilityKind.INSPECT_HAND, abilityValue = 1, abilityCost = 0,
+        abilityOncePerRound = true, passive = false,
+        abilityText = "Once per round, randomly check 1 of the cards in each player's hand.", abilityTextFa = "یک بار در هر دور به‌طور تصادفی ۱ کارت از دست هر بازیکن را می‌بیند.", tags = listOf(),
     ),
     DowSurvivorDef(
         id = "arthur_thurston", name = "Arthur Thurston", role = "Principal", roleFa = "مدیر مدرسه",
@@ -93,8 +93,8 @@ object DowSurvivors {
         id = "brandon_kane", name = "Brandon Kane", role = "Janitor", roleFa = "سرایدار",
         influence = 2, attack = 2, search = 4, set = DowSet.BASE,
         abilityKind = DowAbilityKind.CLEAN_WASTE_BONUS, abilityValue = 5, abilityCost = 0,
-        abilityOncePerRound = true, passive = false,
-        abilityText = "Once per round you may remove 5 cards instead of 3 from the waste pile when taking the Clean Waste action.", abilityTextFa = "هنگام پاک‌سازی زباله، کارت بیشتری حذف می‌کند.", tags = listOf("COLONY"),
+        abilityOncePerRound = false, passive = true,
+        abilityText = "Once per round you may remove 5 cards instead of 3 from the waste pile when taking the Clean Waste action.", abilityTextFa = "هنگام پاک‌سازی زباله، به‌جای ۳ کارت ۵ کارت حذف می‌کند.", tags = listOf("COLONY"),
     ),
     DowSurvivorDef(
         id = "brian_lee", name = "Brian Lee", role = "Mayor", roleFa = "شهردار",
@@ -121,9 +121,9 @@ object DowSurvivors {
     DowSurvivorDef(
         id = "charlotte_ross", name = "Charlotte Ross", role = "Spy", roleFa = "جاسوس",
         influence = 7, attack = 2, search = 2, set = DowSet.WARRING_COLONIES,
-        abilityKind = DowAbilityKind.FLAVOR, abilityValue = 1, abilityCost = 0,
-        abilityOncePerRound = false, passive = true,
-        abilityText = "Once per round, during your turn, you may choose an enemy player (but not the other active player) and look at their hand. Choose 1 card from their hand and place it into your hand.", abilityTextFa = "توانایی روایی ویژه؛ در این نسخه دیجیتال اثر مکانیکی مستقیم ندارد.", tags = listOf(),
+        abilityKind = DowAbilityKind.STEAL_CARD, abilityValue = 1, abilityCost = 0,
+        abilityOncePerRound = true, passive = false,
+        abilityText = "Once per round, during your turn, you may choose an enemy player (but not the other active player) and look at their hand. Choose 1 card from their hand and place it into your hand.", abilityTextFa = "یک بار در هر دور می‌تواند دست یک بازیکن دشمن را ببیند و ۱ کارت از آن را بردارد.", tags = listOf(),
     ),
     DowSurvivorDef(
         id = "chloe_larousse", name = "Chloe Larousse", role = "Dancer", roleFa = "رقصنده",
@@ -165,8 +165,8 @@ object DowSurvivors {
         id = "derek_yoshida", name = "Derek Yoshida", role = "Nutritionist", roleFa = "متخصص تغذیه",
         influence = 2, attack = 2, search = 3, set = DowSet.LONG_NIGHT,
         abilityKind = DowAbilityKind.HEAL_WOUND, abilityValue = 1, abilityCost = 0,
-        abilityOncePerRound = true, passive = false,
-        abilityText = "As long as Derek is in play, players may spend a food token during their turn to remove any type of wound token from their survivor. Players may do this multiple times during their turn.", abilityTextFa = "یک بار در هر دور یک زخم را از یک بازمانده در همان مکان درمان می‌کند.", tags = listOf(),
+        abilityOncePerRound = false, passive = false,
+        abilityText = "As long as Derek is in play, players may spend a food token during their turn to remove any type of wound token from their survivor. Players may do this multiple times during their turn.", abilityTextFa = "تا زمانی که درک در بازی است، بازیکنان می‌توانند در نوبت خود با خرج ۱ غذا هر نوع نشانه زخم را از بازمانده‌شان بردارند؛ چند بار در هر نوبت.", tags = listOf(),
     ),
     DowSurvivorDef(
         id = "edward_white", name = "Edward White", role = "Chemist", roleFa = "شیمی‌دان",
@@ -207,9 +207,9 @@ object DowSurvivors {
     DowSurvivorDef(
         id = "father_fitzpatrick", name = "Father Fitzpatrick", role = "Priest", roleFa = "کشیش",
         influence = 7, attack = 6, search = 3, set = DowSet.WARRING_COLONIES,
-        abilityKind = DowAbilityKind.FLAVOR, abilityValue = 1, abilityCost = 0,
-        abilityOncePerRound = false, passive = true,
-        abilityText = "You may roll a die before any combat involving Father Fitzpatrick. On a result of 4 or higher, skip combat at this location. * ANYWHERE: (4+) Remove a despair token from a survivor that shares a location with Father Fitzpatrick.", abilityTextFa = "توانایی روایی ویژه؛ در این نسخه دیجیتال اثر مکانیکی مستقیم ندارد.", tags = listOf(),
+        abilityKind = DowAbilityKind.REMOVE_DESPAIR, abilityValue = 1, abilityCost = 4,
+        abilityOncePerRound = false, passive = false,
+        abilityText = "You may roll a die before any combat involving Father Fitzpatrick. On a result of 4 or higher, skip combat at this location. * ANYWHERE: (4+) Remove a despair token from a survivor that shares a location with Father Fitzpatrick.", abilityTextFa = "پیش از هر نبردی که کشیش در آن حضور دارد تاس می‌ریزد؛ با ۴+ نبرد لغو می‌شود. با (۴+) می‌تواند ناامیدی را از بازمانده هم‌مکان خود بردارد.", tags = listOf(),
     ),
     DowSurvivorDef(
         id = "fatima_maktabi_rhodes", name = "Fatima Maktabi Rhodes", role = "Professional Athlete", roleFa = "ورزشکار حرفه‌ای",
@@ -228,9 +228,9 @@ object DowSurvivors {
     DowSurvivorDef(
         id = "fernanda_suarez", name = "Fernanda Suarez", role = "Artist", roleFa = "هنرمند",
         influence = 5, attack = 6, search = 1, set = DowSet.WARRING_COLONIES,
-        abilityKind = DowAbilityKind.GAIN_MORALE, abilityValue = 1, abilityCost = 0,
-        abilityOncePerRound = true, passive = false,
-        abilityText = "Once per game, spend 2 action dice to raise morale by 1.", abilityTextFa = "یک بار در هر دور روحیه کلنی را ۱ افزایش می‌دهد.", tags = listOf(),
+        abilityKind = DowAbilityKind.GAIN_MORALE, abilityValue = 1, abilityCost = 2,
+        abilityOncePerRound = false, passive = false,
+        abilityText = "Once per game, spend 2 action dice to raise morale by 1.", abilityTextFa = "یک بار در تمام بازی، با خرج کردن ۲ تاس اقدام روحیه کلنی را ۱ افزایش می‌دهد.", tags = listOf(),
     ),
     DowSurvivorDef(
         id = "forest_plum", name = "Forest Plum", role = "Mall Santa", roleFa = "بابانوئل مرکز خرید",
@@ -270,9 +270,9 @@ object DowSurvivors {
     DowSurvivorDef(
         id = "gray_beard", name = "Gray Beard", role = "Pirate", roleFa = "دزد دریایی",
         influence = 1, attack = 1, search = 4, set = DowSet.BASE,
-        abilityKind = DowAbilityKind.FLAVOR, abilityValue = 1, abilityCost = 0,
-        abilityOncePerRound = false, passive = true,
-        abilityText = "Once per round you may take a card at random from another player's hand and place it into your hand.", abilityTextFa = "توانایی روایی ویژه؛ در این نسخه دیجیتال اثر مکانیکی مستقیم ندارد.", tags = listOf(),
+        abilityKind = DowAbilityKind.STEAL_CARD, abilityValue = 1, abilityCost = 0,
+        abilityOncePerRound = true, passive = false,
+        abilityText = "Once per round you may take a card at random from another player's hand and place it into your hand.", abilityTextFa = "یک بار در هر دور یک کارت تصادفی از دست بازیکن دیگر برمی‌دارد و به دست خود اضافه می‌کند.", tags = listOf(),
     ),
     DowSurvivorDef(
         id = "harman_brooks", name = "Harman Brooks", role = "Park Ranger", roleFa = "جنگلبان",
@@ -285,9 +285,9 @@ object DowSurvivors {
     DowSurvivorDef(
         id = "hawk_wheeler", name = "Hawk Wheeler", role = "Cowgirl", roleFa = "گاوچران",
         influence = 3, attack = 2, search = 3, set = DowSet.WARRING_COLONIES,
-        abilityKind = DowAbilityKind.FLAVOR, abilityValue = 1, abilityCost = 0,
-        abilityOncePerRound = false, passive = true,
-        abilityText = "Once per round, during your turn, you may move 1-2 zombies from 1 non-colony location to empty entrance spaces at 1 other non-colony location with at least 1 empty survivor space. Then move Hawk Wheeler to that location, rolling for exposure (cannot be prevented).", abilityTextFa = "توانایی روایی ویژه؛ در این نسخه دیجیتال اثر مکانیکی مستقیم ندارد.", tags = listOf(),
+        abilityKind = DowAbilityKind.MOVE_ZOMBIES, abilityValue = 1, abilityCost = 0,
+        abilityOncePerRound = true, passive = false,
+        abilityText = "Once per round, during your turn, you may move 1-2 zombies from 1 non-colony location to empty entrance spaces at 1 other non-colony location with at least 1 empty survivor space. Then move Hawk Wheeler to that location, rolling for exposure (cannot be prevented).", abilityTextFa = "یک بار در هر دور ۱ تا ۲ زامبی را بین دو مکان غیرکلنی جابه‌جا می‌کند و هاوک را با تاس مواجهه اجباری به آنجا می‌برد.", tags = listOf(),
     ),
     DowSurvivorDef(
         id = "honiahaka", name = "Honiahaka", role = "Lobbyist", roleFa = "لابی‌گر",
@@ -299,9 +299,9 @@ object DowSurvivors {
     DowSurvivorDef(
         id = "huang_fen", name = "Huang Fen", role = "Retiree", roleFa = "بازنشسته",
         influence = 6, attack = 6, search = 6, set = DowSet.WARRING_COLONIES,
-        abilityKind = DowAbilityKind.EXTRA_MOVE, abilityValue = 1, abilityCost = 0,
+        abilityKind = DowAbilityKind.FLAVOR, abilityValue = 1, abilityCost = 0,
         abilityOncePerRound = false, passive = true,
-        abilityText = "Huang Fen cannot Move a Survivor|move unless a Fuel is Play a Card|played for that movement. All other friendly survivors that share a non-colony location with Huang look at and keep 1 additional card when performing a search.", abilityTextFa = "یک بار در هر دور می‌تواند یک بازمانده را دوباره حرکت دهد.", tags = listOf(),
+        abilityText = "Huang Fen cannot Move a Survivor|move unless a Fuel is Play a Card|played for that movement. All other friendly survivors that share a non-colony location with Huang look at and keep 1 additional card when performing a search.", abilityTextFa = "هوانگ فن فقط با بازی کردن کارت سوخت می‌تواند حرکت کند؛ بازمانده‌های هم‌تیمی هم‌مکان او در مکان غیرکلنی یک کارت اضافه در جست‌وجو می‌بینند.", tags = listOf(),
     ),
     DowSurvivorDef(
         id = "hugo_valentine", name = "Hugo Valentine", role = "Bike Messenger", roleFa = "پیک دوچرخه",
@@ -322,9 +322,9 @@ object DowSurvivors {
     DowSurvivorDef(
         id = "jamie_gilmour", name = "Jamie Gilmour", role = "Private Investigator", roleFa = "کارآگاه خصوصی",
         influence = 4, attack = 3, search = 2, set = DowSet.LONG_NIGHT,
-        abilityKind = DowAbilityKind.FLAVOR, abilityValue = 1, abilityCost = 0,
-        abilityOncePerRound = false, passive = true,
-        abilityText = "Once per round, during your turn, you may look at any player's hand who has a survivor that shares a location with Jamie.", abilityTextFa = "توانایی روایی ویژه؛ در این نسخه دیجیتال اثر مکانیکی مستقیم ندارد.", tags = listOf(),
+        abilityKind = DowAbilityKind.INSPECT_HAND, abilityValue = 1, abilityCost = 0,
+        abilityOncePerRound = true, passive = false,
+        abilityText = "Once per round, during your turn, you may look at any player's hand who has a survivor that shares a location with Jamie.", abilityTextFa = "یک بار در هر دور می‌تواند دست بازیکنی را که بازمانده‌اش با جیمی هم‌مکان است ببیند.", tags = listOf(),
     ),
     DowSurvivorDef(
         id = "janet_taylor", name = "Janet Taylor", role = "Nurse", roleFa = "پرستار",
@@ -380,7 +380,7 @@ object DowSurvivors {
         influence = 4, attack = 1, search = 5, set = DowSet.LONG_NIGHT,
         abilityKind = DowAbilityKind.KILL_ZOMBIES, abilityValue = 2, abilityCost = 6,
         abilityOncePerRound = true, passive = false,
-        abilityText = "(6+) Once per round you may place an Explosive Trap (TLN)|explosive trap token on any empty entrance space at Lily's current location.", abilityTextFa = "یک بار در هر دور می‌تواند زامبی‌ها را در مکان خود بدون تاس مواجهه بکشد.", tags = listOf(),
+        abilityText = "(6+) Once per round you may place an Explosive Trap (TLN)|explosive trap token on any empty entrance space at Lily's current location.", abilityTextFa = "(۶+) یک بار در هر دور یک تله انفجاری در یک فضای خالی ورودی مکان فعلی لیلی می‌گذارد.", tags = listOf(),
     ),
     DowSurvivorDef(
         id = "loretta_clay", name = "Loretta Clay", role = "Cook", roleFa = "آشپز",
@@ -455,9 +455,9 @@ object DowSurvivors {
     DowSurvivorDef(
         id = "roberta_plum", name = "Roberta Plum", role = "Mall Mrs. Claus", roleFa = "خانم بابانوئل مرکز خرید",
         influence = 1, attack = 2, search = 3, set = DowSet.PROMO,
-        abilityKind = DowAbilityKind.FLAVOR, abilityValue = 1, abilityCost = 0,
-        abilityOncePerRound = false, passive = true,
-        abilityText = "At the beginning of your turn, if you have 1 or more Junk cards in your hand, you may initiate a gift exchange with another player. Give the chosen player a Junk card from your hand and place it into their hand. The chosen player must unequip an item from a survivor they control, and immediately equip that item to Roberta.", abilityTextFa = "توانایی روایی ویژه؛ در این نسخه دیجیتال اثر مکانیکی مستقیم ندارد.", tags = listOf(),
+        abilityKind = DowAbilityKind.GIFT_EXCHANGE, abilityValue = 1, abilityCost = 0,
+        abilityOncePerRound = true, passive = false,
+        abilityText = "At the beginning of your turn, if you have 1 or more Junk cards in your hand, you may initiate a gift exchange with another player. Give the chosen player a Junk card from your hand and place it into their hand. The chosen player must unequip an item from a survivor they control, and immediately equip that item to Roberta.", abilityTextFa = "اگر کارت آشغال داشته باشد با بازیکن دیگری معاوضه هدیه انجام می‌دهد: یک آشغال می‌دهد و یک تجهیزات از او می‌گیرد و به روبرتا تجهیز می‌کند.", tags = listOf(),
     ),
     DowSurvivorDef(
         id = "rocco_bellini", name = "Rocco Bellini", role = "Father", roleFa = "Father",
@@ -476,9 +476,9 @@ object DowSurvivors {
     DowSurvivorDef(
         id = "rodney_smith", name = "Rodney Smith", role = "Mountie", roleFa = "پلیس سوار",
         influence = 6, attack = 6, search = 1, set = DowSet.PROMO,
-        abilityKind = DowAbilityKind.EXTRA_MOVE, abilityValue = 1, abilityCost = 1,
+        abilityKind = DowAbilityKind.EXTRA_MOVE, abilityValue = 1, abilityCost = 0,
         abilityOncePerRound = true, passive = false,
-        abilityText = "Once per round you may Move a Survivor|move Rodney 1 additional time. When moving Rodney, do not roll for exposure. While in play, you must pay 1 additional food during the Pay Food step of the Colony Phase. (1+) Apprehend a zombie at Rodney's location, removing it from the game. Rolling for Exposure|Roll for exposure twice.", abilityTextFa = "یک بار در هر دور می‌تواند یک بازمانده را دوباره حرکت دهد.", tags = listOf(),
+        abilityText = "Once per round you may Move a Survivor|move Rodney 1 additional time. When moving Rodney, do not roll for exposure. While in play, you must pay 1 additional food during the Pay Food step of the Colony Phase. (1+) Apprehend a zombie at Rodney's location, removing it from the game. Rolling for Exposure|Roll for exposure twice.", abilityTextFa = "یک بار در هر دور می‌تواند رودنی را دوباره حرکت دهد؛ حرکت او تاس مواجهه ندارد. تا در بازی است ۱ غذای بیشتر در مرحله غذا لازم است. (۱+) می‌تواند زامبی مکانش را از بازی حذف کند و دو بار تاس مواجهه بریزد.", tags = listOf(),
     ),
     DowSurvivorDef(
         id = "rohan_patil", name = "Rohan Patil", role = "Small Business Owner", roleFa = "صاحب کسب‌وکار کوچک",
@@ -507,14 +507,14 @@ object DowSurvivors {
         influence = 7, attack = 4, search = 3, set = DowSet.WARRING_COLONIES,
         abilityKind = DowAbilityKind.GAIN_FOOD, abilityValue = 1, abilityCost = 0,
         abilityOncePerRound = true, passive = false,
-        abilityText = "Once per round, exchange 1 bullet token for 1 food token OR exchange 1 food token for 1 bullet token.", abilityTextFa = "یک بار در هر دور ۲ واحد غذا به انبار اضافه می‌کند.", tags = listOf(),
+        abilityText = "Once per round, exchange 1 bullet token for 1 food token OR exchange 1 food token for 1 bullet token.", abilityTextFa = "یک بار در هر دور ۱ گلوله را با ۱ غذا یا ۱ غذا را با ۱ گلوله معاوضه می‌کند.", tags = listOf(),
     ),
     DowSurvivorDef(
         id = "sophie_robinson", name = "Sophie Robinson", role = "Pilot", roleFa = "خلبان",
         influence = 5, attack = 4, search = 1, set = DowSet.BASE,
         abilityKind = DowAbilityKind.DRAW_ITEM, abilityValue = 1, abilityCost = 0,
         abilityOncePerRound = true, passive = false,
-        abilityText = "Once per round you may look at the top card of a single location's item deck. After you have looked at the card place it back on top of that item deck.", abilityTextFa = "یک بار در هر دور می‌تواند یک کارت از یک دسته کالا را ببیند یا بردارد.", tags = listOf(),
+        abilityText = "Once per round you may look at the top card of a single location's item deck. After you have looked at the card place it back on top of that item deck.", abilityTextFa = "یک بار در هر دور می‌تواند کارت رویی یک دسته کالای یک مکان را ببیند و سپس آن را به همان‌جا برگرداند.", tags = listOf(),
     ),
     DowSurvivorDef(
         id = "sparky", name = "Sparky", role = "Stunt Dog", roleFa = "سگ بازیگر",

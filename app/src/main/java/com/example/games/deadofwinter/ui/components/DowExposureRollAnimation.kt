@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -28,18 +29,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
@@ -49,8 +45,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -65,8 +60,6 @@ import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.pow
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -77,26 +70,30 @@ import kotlin.math.sin
 data class DowExposureRollEvent(
     val id: Long,
     val roll: DowDiceRoll,
+    /** What action this die is rolling for, e.g. "Attack · Alexis · Police Station". */
+    val contextEn: String = "",
+    val contextFa: String = "",
 )
 
 // Cinematic timeline (animationsEnabled = true):
-//   0 .. 1800 ms  die tumbles across the frosted tabletop, 3D multi-axis spin, three damped bounces,
+//   0 .. 1250 ms  die tumbles across the frosted tabletop, 3D multi-axis spin, damped bounces,
 //                 motion trails, lifting/travelling ground shadow and air-frost motes
-//   1800 .. 2100 ms landing impact: squash, damped shake, expanding steel/brass rings + accent burst
-//   2100 .. 3000 ms outcome reveal: die pops its engraved face glyph + accent halo, result plaque
-//                 reveals (~220 ms), holds, and the whole overlay fades out in the final 180 ms
-// onFinished() is invoked at the end of the 3000 ms timeline (once per event id).
+//   1250 .. 1410 ms landing impact: squash, damped shake, flash burst, dust sparks, expanding
+//                 steel/brass shockwave rings
+//   1410 .. 1590 ms outcome reveal: die pops its engraved face glyph, accent halo and glint sweep
+//   1590 .. 1820 ms outcome hold; 1820 .. 2000 ms the whole overlay fades out
+// onFinished() is invoked at the end of the 2000 ms timeline (once per event id).
 //
 // Reduced motion (animationsEnabled = false): the die is rendered already landed with its final
 // outcome face and plaque visible, with no tumble/impact/flash motion, held for
 // [EXPOSURE_STATIC_HOLD_MS] (900 ms) before onFinished() is invoked.
-private const val EXPOSURE_TOTAL_MS = 1000f
-private const val EXPOSURE_TUMBLE_MS = 650f
-private const val EXPOSURE_IMPACT_MS = 120f
-private const val EXPOSURE_REVEAL_IN_MS = 110f
-private const val EXPOSURE_EXIT_MS = 80f
-private const val EXPOSURE_ENTER_MS = 60f
-private const val EXPOSURE_STATIC_HOLD_MS = 600L
+private const val EXPOSURE_TOTAL_MS = 2000f
+private const val EXPOSURE_TUMBLE_MS = 1250f
+private const val EXPOSURE_IMPACT_MS = 160f
+private const val EXPOSURE_REVEAL_IN_MS = 180f
+private const val EXPOSURE_EXIT_MS = 180f
+private const val EXPOSURE_ENTER_MS = 80f
+private const val EXPOSURE_STATIC_HOLD_MS = 900L
 
 private fun parseExposureFace(roll: DowDiceRoll): DowExposureFace {
     roll.face?.let { raw ->
@@ -151,7 +148,7 @@ private data class ExposureThrowSample(
  */
 private class ExposureThrowSim(seed: Long) {
     private val samples: List<ExposureThrowSample>
-    private val durationSec = 1.8f
+    private val durationSec = 1.25f
 
     init {
         val rnd = kotlin.random.Random(seed * 6364136223846793005L + 1442695040888963407L)
@@ -264,15 +261,6 @@ private fun smoothstepLocal(x: Float): Float {
     return t * t * (3f - 2f * t)
 }
 
-private class ExposureDiePaths {
-    val silhouette = Path()
-    val petal = Path()
-    val center = Path()
-    val inner = Path()
-    val glyph = Path()
-    val trail = Path()
-}
-
 private class FrostMote(
     val x: Float,
     val y: Float,
@@ -296,18 +284,16 @@ private val EXPOSURE_FROST_MOTES: List<FrostMote> = List(44) { index ->
     )
 }
 
-private val SNOWFLAKE_BRANCHES = floatArrayOf(0.52f, 0.80f)
-
 /**
  * Full-screen frosted tabletop cinematic for the 12-sided exposure die.
  *
  * A blocking dark-winter scrim owns the whole screen (it absorbs taps like a modal stage, not a
- * bottom sheet) and centers a brass-rimmed frosted dice pedestal. The dodecahedron-styled die
- * tumbles in with real 3D perspective (`rotationX/Y/Z` + `cameraDistance`), bounces three times
- * with motion trails and a detached floor shadow, lands with a brass impact ring + table shake,
- * then reveals its outcome face (fangs / snowflake / blood drop / jade clear) and bilingual label.
+ * bottom sheet) and centers a brass-rimmed frosted dice pedestal. A true 3D regular dodecahedron
+ * (12 planar pentagons, perspective projection, back-face culling, per-face lighting) tumbles
+ * in, bounces with trails and a detached floor shadow, lands with a brass impact ring + table
+ * shake, then reveals its outcome face (fangs / snowflake / blood drop / blank) and bilingual label.
  *
- * Timeline is [EXPOSURE_TOTAL_MS] (1 s) from event change to [onFinished], or a static 900 ms
+ * Timeline is [EXPOSURE_TOTAL_MS] (2 s) from event change to [onFinished], or a static 900 ms
  * hold when [animationsEnabled] is false. [onFinished] fires once per [DowExposureRollEvent.id].
  */
 @Composable
@@ -320,22 +306,54 @@ fun DowExposureRollOverlay(
 ) {
     val currentEvent = event ?: return
     val eventId = currentEvent.id
-    val exposureSequence = remember(eventId) {
-        listOf(
-            DowExposureFace.BLANK, DowExposureFace.BLANK, DowExposureFace.BLANK,
-            DowExposureFace.WOUND, DowExposureFace.WOUND, DowExposureFace.WOUND,
-            DowExposureFace.FROSTBITE, DowExposureFace.FROSTBITE,
-            DowExposureFace.BITTEN,
-            DowExposureFace.BLANK, DowExposureFace.BLANK, DowExposureFace.BLANK,
+    val face = remember(eventId, currentEvent.roll.face) { parseExposureFace(currentEvent.roll) }
+    val restPose = remember(eventId, face) { DowDodecahedron3D.restPose(face, eventId) }
+    val accent = remember(face) { dowExposureColor(face) }
+    val outcomeLabel = remember(face, strings.isPersian, currentEvent.roll.label) {
+        if (currentEvent.roll.label == "Bite spread") {
+            when (face) {
+                DowExposureFace.BLANK -> strings.t(
+                    "Blank — Survives, chain stops",
+                    "خالی — نجات یافت و زنجیره متوقف شد",
+                )
+                DowExposureFace.WOUND -> strings.t(
+                    "Wound — Killed, chain spreads",
+                    "زخم — کشته شد و زنجیره ادامه یافت",
+                )
+                DowExposureFace.FROSTBITE -> strings.t(
+                    "Frostbite — Killed, chain spreads",
+                    "سرمازدگی — کشته شد و زنجیره ادامه یافت",
+                )
+                DowExposureFace.BITTEN -> strings.t(
+                    "Bitten — Killed, chain spreads",
+                    "گازگرفتگی — کشته شد و زنجیره ادامه یافت",
+                )
+            }
+        } else {
+            dowExposureLabel(face, strings)
+        }
+    }
+    val contextLabel = remember(currentEvent.contextEn, currentEvent.contextFa, strings.isPersian) {
+        if (strings.isPersian) {
+            currentEvent.contextFa.ifBlank { currentEvent.contextEn }
+        } else {
+            currentEvent.contextEn.ifBlank { currentEvent.contextFa }
+        }
+    }
+    val timeline = remember(eventId) { Animatable(0f) }
+    val throwSim = remember(eventId) { ExposureThrowSim(eventId) }
+    val blankFaceArt = ImageBitmap.imageResource(R.drawable.img_dow_die_face_blank)
+    val woundFaceArt = ImageBitmap.imageResource(R.drawable.img_dow_die_face_wound)
+    val frostbiteFaceArt = ImageBitmap.imageResource(R.drawable.img_dow_die_face_frostbite)
+    val bittenFaceArt = ImageBitmap.imageResource(R.drawable.img_dow_die_face_bite)
+    val faceArt = remember(blankFaceArt, woundFaceArt, frostbiteFaceArt, bittenFaceArt) {
+        DowDieFaceArt(
+            blank = blankFaceArt,
+            wound = woundFaceArt,
+            frostbite = frostbiteFaceArt,
+            bitten = bittenFaceArt,
         )
     }
-    val face = remember(eventId, currentEvent.roll.face) { parseExposureFace(currentEvent.roll) }
-    val accent = remember(face) { dowExposureColor(face) }
-    val outcomeLabel = remember(face, strings.isPersian) { dowExposureLabel(face, strings) }
-    val timeline = remember(eventId) { Animatable(0f) }
-    val diePaths = remember(eventId) { ExposureDiePaths() }
-    val throwSim = remember(eventId) { ExposureThrowSim(eventId) }
-    val biteFaceBitmap = ImageBitmap.imageResource(R.drawable.img_dow_die_face_bite)
     val haptics = rememberBoardHaptics()
     val density = LocalDensity.current.density
     val latestOnFinished by rememberUpdatedState(onFinished)
@@ -394,6 +412,20 @@ fun DowExposureRollOverlay(
     val revealEase = easeOutCubic(revealLinear)
     val revealPop = easeOutBack(revealLinear)
     val bannerVisible = revealLinear > 0f
+    // Post-impact settle wobble, tiny rebound hop and a glint sweep across the landed face.
+    val settleT = if (landed) {
+        ((rawTime - EXPOSURE_TUMBLE_MS) / 360f).coerceIn(0f, 1f)
+    } else {
+        1f
+    }
+    val settleDamp = 1f - settleT
+    val settleWobble = if (landed) sin(rawTime / 34f) * 5.2f * settleDamp else 0f
+    val settleHop = if (landed) kotlin.math.abs(sin(settleT * PI.toFloat() * 2f)) * 5.5f * settleDamp else 0f
+    val glintProgress = if (landed) {
+        ((rawTime - (EXPOSURE_TUMBLE_MS + EXPOSURE_IMPACT_MS)) / 460f).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -406,13 +438,13 @@ fun DowExposureRollOverlay(
             )
             .semantics { contentDescription = outcomeLabel },
     ) {
-        val dieSize = minOf(maxWidth * 0.40f, maxHeight * 0.48f, 236.dp)
+        val dieSize = minOf(maxWidth * 0.42f, maxHeight * 0.49f, 244.dp)
         val pedestalRx = minOf(maxWidth * 0.30f, dieSize * 1.34f)
         val pedestalRy = pedestalRx * 0.23f
-        val pedestalCy = maxHeight * 0.61f
-        val dieRestCy = pedestalCy - dieSize * 0.46f - 2.dp
-        val travelDp = minOf(maxWidth * 0.36f, 300.dp).value
-        val maxLiftDp = minOf(maxHeight * 0.26f, 110.dp).value
+        val pedestalCy = maxHeight * 0.62f
+        val dieRestCy = pedestalCy - dieSize * 0.45f - 2.dp
+        val travelDp = minOf(maxWidth * 0.33f, 275.dp).value
+        val maxLiftDp = minOf(maxHeight * 0.21f, 90.dp).value
 
         val basePose = throwSim.poseAt(tumbleT, travelDp, maxLiftDp)
         val impactRemain = if (impactRunning) 1f - impactT else 0f
@@ -424,10 +456,10 @@ fun DowExposureRollOverlay(
         val revealPulse = if (landed) 1f + 0.05f * sin(revealLinear * PI.toFloat()) else 1f
 
         val dieXDp = basePose.xDp + shakeX
-        val dieCenterYDp = dieRestCy.value - basePose.liftDp + shakeY
+        val dieCenterYDp = dieRestCy.value - basePose.liftDp + shakeY - settleHop
         val dieRotX = basePose.rotX + shakeRotX
         val dieRotY = basePose.rotY
-        val dieRotZ = basePose.rotZ + shakeRotZ
+        val dieRotZ = basePose.rotZ + shakeRotZ + settleWobble
         val dieScaleX = basePose.scale * (1f + 0.07f * squash) * revealPulse
         val dieScaleY = basePose.scale * (1f - 0.10f * squash) * revealPulse
 
@@ -477,12 +509,50 @@ fun DowExposureRollOverlay(
                     baseY = dieRestCy.toPx(),
                     dieRadius = dieRadiusPx,
                     alpha = overlayAlpha,
-                    trailPath = diePaths.trail,
                     hoverCenterY = dieCenterYDp.dp.toPx(),
                     throwSim = throwSim,
                 )
 
+                if (tumbleT > 0.07f && tumbleT < 0.992f && overlayAlpha > 0.001f) {
+                    val streak = sin(tumbleT * PI.toFloat()).coerceIn(0f, 1f)
+                    val ghosts = listOf(
+                        0.055f to 0.58f,
+                        0.110f to 0.40f,
+                        0.165f to 0.26f,
+                        0.220f to 0.15f,
+                    ).mapNotNull { (back, weight) ->
+                        val sampleT = tumbleT - back
+                        if (sampleT <= 0.01f) null else {
+                            val pose = throwSim.poseAt(sampleT, travelDp, maxLiftDp)
+                            DowDieGhostPose(
+                                xDp = pose.xDp,
+                                liftDp = pose.liftDp,
+                                rotXDeg = pose.rotX,
+                                rotYDeg = pose.rotY,
+                                rotZDeg = pose.rotZ,
+                                weight = weight,
+                            )
+                        }
+                    }
+                    drawExposureD12Ghosts(
+                        ghosts = ghosts,
+                        baseX = w * 0.5f,
+                        baseY = dieRestCy.toPx(),
+                        radiusPx = dieSize.toPx() * DOW_DIE_RADIUS_FRACTION,
+                        restPose = restPose,
+                        alpha = overlayAlpha * streak,
+                    )
+                }
+
                 if (impactRunning) {
+                    drawImpactFlash(
+                        cx = pedestalCxPx,
+                        cy = pedestalCyPx,
+                        dieRadius = dieRadiusPx,
+                        impactT = impactT,
+                        accent = accent,
+                        alpha = overlayAlpha,
+                    )
                     drawImpactRings(
                         cx = pedestalCxPx,
                         cy = pedestalCyPx,
@@ -491,13 +561,19 @@ fun DowExposureRollOverlay(
                         accent = accent,
                         alpha = overlayAlpha,
                     )
+                    drawImpactDust(
+                        cx = pedestalCxPx,
+                        cy = pedestalCyPx,
+                        dieRadius = dieRadiusPx,
+                        impactT = impactT,
+                        alpha = overlayAlpha,
+                    )
                 }
             }
         }
 
-        // The 3D exposure die. Position/translation lives on the outer layer so the inner 3D
-        // rotation/scale never transforms the translation offset (which would swing the die
-        // across the screen while tumbling).
+        // The true 3D exposure dodecahedron. Position/translation lives on the outer layer; the
+        // renderer projects rotated vertices with perspective instead of faking depth with 2D layers.
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
@@ -512,31 +588,64 @@ fun DowExposureRollOverlay(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        rotationX = dieRotX
-                        rotationY = dieRotY
-                        rotationZ = dieRotZ
-                        cameraDistance = 14f * density
                         scaleX = dieScaleX
                         scaleY = dieScaleY
                     }
                     .testTag("dow_exposure_roll_die"),
             ) {
-                val rollingFace = if (!landed) {
-                    exposureSequence[((rawTime / 50f).toInt() + eventId.toInt().let { kotlin.math.abs(it) }) % exposureSequence.size]
-                } else {
-                    null
-                }
-                drawExposureD12(
-                    face = face,
+                drawExposureD12ThreeD(
                     accent = accent,
-                    glyphAlpha = revealEase,
-                    glyphPop = 0.55f + 0.45f * revealPop,
+                    glyphPop = 1f + 0.10f * sin(revealLinear * PI.toFloat()).coerceIn(0f, 1f),
                     glow = revealEase * fadeOut,
                     landed = landed,
-                    paths = diePaths,
-                    biteFace = biteFaceBitmap,
-                    rollingFace = rollingFace,
+                    spinRotXDeg = dieRotX,
+                    spinRotYDeg = dieRotY,
+                    spinRotZDeg = dieRotZ,
+                    restPose = restPose,
+                    glintProgress = glintProgress,
+                    faceArt = faceArt,
                 )
+            }
+        }
+
+        if (contextLabel.isNotBlank() && overlayAlpha > 0.002f) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 12.dp)
+                    .graphicsLayer {
+                        alpha = overlayAlpha
+                        translationY = (1f - easeOutCubic(enterT)) * -10f * density
+                    }
+                    .testTag("dow_exposure_roll_context"),
+                shape = RoundedCornerShape(999.dp),
+                color = DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.94f),
+                border = BorderStroke(1.2.dp, accent.copy(alpha = 0.82f)),
+                shadowElevation = 8.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(7.dp),
+                ) {
+                    Text(
+                        text = strings.t("EXPOSURE ROLL FOR", "تاس مواجهه برای"),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.1.sp,
+                        color = accent,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = contextLabel,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = DeadOfWinterPalette.SnowdriftPaper,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("dow_exposure_roll_context_text"),
+                    )
+                }
             }
         }
 
@@ -806,39 +915,50 @@ private fun DrawScope.drawTumbleTrails(
     baseY: Float,
     dieRadius: Float,
     alpha: Float,
-    trailPath: Path,
     hoverCenterY: Float,
     throwSim: ExposureThrowSim,
 ) {
     if (tumbleT <= 0.02f || tumbleT >= 0.995f || alpha <= 0.001f) return
     val streak = sin(tumbleT * PI.toFloat()).coerceIn(0f, 1f)
-    for (k in 0 until 6) {
-        val sampleT = tumbleT - (k + 1) * 0.022f
-        if (sampleT <= 0.01f) continue
-        val pose = throwSim.poseAt(sampleT, travelDp, maxLiftDp)
-        val cx = baseX + pose.xDp.dp.toPx()
-        val cy = baseY - pose.liftDp.dp.toPx()
-        val r = dieRadius * pose.scale * (0.84f - k * 0.045f)
-        val a = (0.26f - k * 0.034f).coerceAtLeast(0.035f) * streak * alpha
-        trailPath.rewind()
-        for (i in 0 until 6) {
-            val ang = (i * 60f + pose.rotZ * 0.35f) * PI.toFloat() / 180f - PI.toFloat() / 2f
-            val x = cx + cos(ang) * r
-            val y = cy + sin(ang) * r
-            if (i == 0) trailPath.moveTo(x, y) else trailPath.lineTo(x, y)
+    // Motion streaks follow the real physics arc (no flat 2D afterimage hexagons).
+    val trailSpan = 0.32f
+    for (k in 0 until 12) {
+        val t1 = tumbleT - (k / 12f) * trailSpan
+        val t0 = tumbleT - ((k + 1) / 12f) * trailSpan
+        if (t0 <= 0.01f) continue
+        val a0 = throwSim.poseAt(t0, travelDp, maxLiftDp)
+        val a1 = throwSim.poseAt(t1, travelDp, maxLiftDp)
+        val p0 = Offset(baseX + a0.xDp.dp.toPx(), baseY - a0.liftDp.dp.toPx())
+        val p1 = Offset(baseX + a1.xDp.dp.toPx(), baseY - a1.liftDp.dp.toPx())
+        val tail = 1f - k / 12f
+        val fade = (0.48f * tail * tail).coerceAtLeast(0.02f) * streak * alpha
+        val width = (dieRadius * 0.30f * (0.45f + 0.55f * tail)).coerceAtLeast(1.5f)
+        drawLine(
+            color = DeadOfWinterPalette.GlacierIce.copy(alpha = fade * 0.58f),
+            start = p0,
+            end = p1,
+            strokeWidth = width,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = DeadOfWinterPalette.SnowdriftPaper.copy(alpha = fade),
+            start = p0,
+            end = p1,
+            strokeWidth = width * 0.24f,
+            cap = StrokeCap.Round,
+        )
+        // A few gold sparks peel off the back edge of the trail.
+        if (k % 3 == 0) {
+            val spark = p0 + (p1 - p0) * 0.45f + Offset(
+                sin(k * 1.7f + tumbleT * 18f) * dieRadius * 0.24f,
+                cos(k * 2.3f + tumbleT * 14f) * dieRadius * 0.20f,
+            )
+            drawCircle(
+                color = DeadOfWinterPalette.ExposureDieGold.copy(alpha = (fade * 1.2f).coerceAtMost(0.55f)),
+                radius = (1.6f + tail * 2.2f).dp.toPx(),
+                center = spark,
+            )
         }
-        trailPath.close()
-        drawPath(path = trailPath, color = DeadOfWinterPalette.GlacierIce.copy(alpha = a * 0.42f))
-        drawPath(
-            path = trailPath,
-            color = DeadOfWinterPalette.GlacierIce.copy(alpha = a * 1.15f),
-            style = Stroke(width = 1.4.dp.toPx(), join = StrokeJoin.Round),
-        )
-        drawPath(
-            path = trailPath,
-            color = DeadOfWinterPalette.ExposureDieGold.copy(alpha = a * 0.70f),
-            style = Stroke(width = 0.7.dp.toPx(), join = StrokeJoin.Round),
-        )
     }
     // Soft frost wake motes drifting around the airborne die.
     val wakeAlpha = (1f - tumbleT) * 0.35f * alpha
@@ -850,9 +970,48 @@ private fun DrawScope.drawTumbleTrails(
             drawCircle(
                 color = DeadOfWinterPalette.GlacierIce.copy(alpha = wakeAlpha * (0.35f + 0.13f * i)),
                 radius = (1.2f + i * 0.35f).dp.toPx(),
-                center = Offset(baseX + (hoverCenterY * 0f) + offX, hoverCenterY + offY),
+                center = Offset(baseX + offX, hoverCenterY + offY),
             )
         }
+    }
+}
+
+private fun DrawScope.drawImpactFlash(
+    cx: Float,
+    cy: Float,
+    dieRadius: Float,
+    impactT: Float,
+    accent: Color,
+    alpha: Float,
+) {
+    if (impactT <= 0f || impactT >= 1f) return
+    val flash = sin(impactT * PI.toFloat()).coerceIn(0f, 1f)
+    if (flash <= 0.01f) return
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.55f * flash * alpha),
+                DeadOfWinterPalette.SnowdriftPaper.copy(alpha = 0.30f * flash * alpha),
+                accent.copy(alpha = 0.18f * flash * alpha),
+                Color.Transparent,
+            ),
+            center = Offset(cx, cy),
+            radius = dieRadius * (1.05f + 0.55f * impactT),
+        ),
+        radius = dieRadius * (1.05f + 0.55f * impactT),
+        center = Offset(cx, cy),
+    )
+    // Crisp flash star across the impact point.
+    for (i in 0 until 4) {
+        val ang = (i * 45f + 10f) * PI.toFloat() / 180f
+        val arm = dieRadius * (0.55f + 0.95f * flash)
+        drawLine(
+            color = Color.White.copy(alpha = 0.38f * flash * alpha),
+            start = Offset(cx - cos(ang) * arm, cy - sin(ang) * arm * 0.34f),
+            end = Offset(cx + cos(ang) * arm, cy + sin(ang) * arm * 0.34f),
+            strokeWidth = (1.2f + 1.4f * flash).dp.toPx(),
+            cap = StrokeCap.Round,
+        )
     }
 }
 
@@ -875,6 +1034,19 @@ private fun DrawScope.drawImpactRings(
         size = Size(ringR * 2f, ringRY * 2f),
         style = Stroke(width = (1f + 3.4f * fade).dp.toPx()),
     )
+    // Delayed second shockwave ring for depth.
+    val trailingT = ((impactT - 0.16f) / 0.84f).coerceIn(0f, 1f)
+    if (trailingT > 0.01f && trailingT < 1f) {
+        val trailingExpand = 1f - (1f - trailingT) * (1f - trailingT)
+        val trailingFade = 1f - trailingT
+        val trailingR = dieRadius * (0.74f + trailingExpand * 1.56f)
+        drawOval(
+            color = accent.copy(alpha = 0.48f * trailingFade * alpha),
+            topLeft = Offset(cx - trailingR, cy - trailingR * 0.30f),
+            size = Size(trailingR * 2f, trailingR * 0.60f),
+            style = Stroke(width = 1.6.dp.toPx()),
+        )
+    }
     val innerRingR = ringR * 0.72f
     drawOval(
         color = DeadOfWinterPalette.SnowdriftPaper.copy(alpha = 0.55f * fade * alpha),
@@ -903,500 +1075,33 @@ private fun DrawScope.drawImpactRings(
     }
 }
 
-private fun DrawScope.drawExposureD12(
-    face: DowExposureFace,
-    accent: Color,
-    glyphAlpha: Float,
-    glyphPop: Float,
-    glow: Float,
-    landed: Boolean,
-    paths: ExposureDiePaths,
-    biteFace: ImageBitmap? = null,
-    rollingFace: DowExposureFace? = null,
+private fun DrawScope.drawImpactDust(
+    cx: Float,
+    cy: Float,
+    dieRadius: Float,
+    impactT: Float,
+    alpha: Float,
 ) {
-    val cx = size.width * 0.5f
-    val cy = size.height * 0.5f
-    val radius = size.minDimension * 0.45f
-    val innerR = radius * 0.47f
-    // Crimson d12 body with white outcome icons.
-    val chromeDark = DeadOfWinterArtPalette.C_FF350910
-    val gold = DeadOfWinterArtPalette.C_FFA81E2B
-    val goldLight = DeadOfWinterArtPalette.C_FFFF7A84
-    val goldDeep = DeadOfWinterArtPalette.C_FF4A0A12
-
-    val cvx = FloatArray(5)
-    val cvy = FloatArray(5)
-    val ovx = FloatArray(5)
-    val ovy = FloatArray(5)
-    val opx = FloatArray(5)
-    val opy = FloatArray(5)
-    for (i in 0 until 5) {
-        val a = -90f + i * 72f
-        val rad = a * PI.toFloat() / 180f
-        cvx[i] = cx + cos(rad) * innerR
-        cvy[i] = cy + sin(rad) * innerR
-        ovx[i] = cx + cos(rad) * radius * 0.88f
-        ovy[i] = cy + sin(rad) * radius * 0.88f
-        val apexRad = (a + 36f) * PI.toFloat() / 180f
-        opx[i] = cx + cos(apexRad) * radius
-        opy[i] = cy + sin(apexRad) * radius
-    }
-
-    // 1. Extruded dark bronze underside silhouette (gives physical thickness at any tilt).
-    val silhouette = paths.silhouette
-    silhouette.rewind()
-    val thickness = radius * 0.045f
-    silhouette.moveTo(ovx[0], ovy[0] + thickness)
-    for (i in 0 until 5) {
-        silhouette.lineTo(opx[i], opy[i] + thickness)
-        val n = (i + 1) % 5
-        silhouette.lineTo(ovx[n], ovy[n] + thickness)
-    }
-    silhouette.close()
-    drawPath(silhouette, color = chromeDark)
-    drawPath(
-        path = silhouette,
-        color = goldDeep,
-        style = Stroke(width = radius * 0.018f, join = StrokeJoin.Round),
-    )
-
-    // 2. Five outer beveled petals with directional light shading.
-    val lightX = -0.62f
-    val lightY = -0.78f
-    val petalDark = DeadOfWinterArtPalette.C_FF65101A
-    val petalLight = DeadOfWinterArtPalette.C_FFDD4350
-    for (i in 0 until 5) {
-        val n = (i + 1) % 5
-        val petal = paths.petal
-        petal.rewind()
-        petal.moveTo(cvx[i], cvy[i])
-        petal.lineTo(cvx[n], cvy[n])
-        petal.lineTo(ovx[n], ovy[n])
-        petal.lineTo(opx[i], opy[i])
-        petal.lineTo(ovx[i], ovy[i])
-        petal.close()
-        val midRad = (-90f + i * 72f + 36f) * PI.toFloat() / 180f
-        val dot = cos(midRad) * lightX + sin(midRad) * lightY
-        val brightness = ((dot + 1f) * 0.5f).coerceIn(0f, 1f)
-        drawPath(path = petal, color = lerp(petalDark, petalLight, 0.18f + brightness * 0.72f))
-        if (brightness > 0.55f) {
-            drawPath(path = petal, color = Color.White.copy(alpha = 0.10f * brightness))
+    if (impactT <= 0f || impactT >= 1f) return
+    val phase = sin(impactT * PI.toFloat()).coerceIn(0f, 1f)
+    val fade = (1f - impactT).coerceIn(0f, 1f)
+    for (i in 0 until 10) {
+        val ang = (i * 36f + 12f) * PI.toFloat() / 180f
+        val speed = 0.62f + (i % 4) * 0.13f
+        val dist = dieRadius * (0.42f + impactT * speed)
+        val lift = phase * (8f + (i % 3) * 5f)
+        val px = cx + cos(ang) * dist
+        val py = cy + sin(ang) * dist * 0.34f - lift.dp.toPx()
+        val radius = (1.3f + (i % 3) * 0.75f).dp.toPx()
+        val color = if (i % 2 == 0) {
+            DeadOfWinterPalette.SnowdriftPaper
+        } else {
+            DeadOfWinterPalette.GlacierIce
         }
-        drawPath(
-            path = petal,
-            color = goldDeep.copy(alpha = 0.85f),
-            style = Stroke(width = radius * 0.028f, join = StrokeJoin.Round),
-        )
-        val hiPath = paths.inner
-        hiPath.rewind()
-        hiPath.moveTo(ovx[i], ovy[i])
-        hiPath.lineTo(opx[i], opy[i])
-        hiPath.lineTo(ovx[n], ovy[n])
-        drawPath(
-            path = hiPath,
-            color = goldLight.copy(alpha = 0.30f + brightness * 0.55f),
-            style = Stroke(width = radius * 0.014f, join = StrokeJoin.Round, cap = StrokeCap.Round),
-        )
-    }
-
-    // 3. Accent aura behind the face once landed.
-    if (landed && glow > 0.001f) {
         drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    accent.copy(alpha = 0.42f * glow),
-                    accent.copy(alpha = 0.16f * glow),
-                    Color.Transparent,
-                ),
-                center = Offset(cx, cy),
-                radius = radius * 1.05f,
-            ),
-            radius = radius * 1.05f,
-            center = Offset(cx, cy),
+            color = color.copy(alpha = (0.42f * fade) * alpha),
+            radius = radius,
+            center = Offset(px, py),
         )
     }
-
-    // 4. Central crimson pentagon face with white-emboss bevel.
-    val centerPath = paths.center
-    centerPath.rewind()
-    centerPath.moveTo(cvx[0], cvy[0])
-    for (i in 1 until 5) centerPath.lineTo(cvx[i], cvy[i])
-    centerPath.close()
-
-    val shadowOffset = radius * 0.025f
-    val centerShadow = paths.inner
-    centerShadow.rewind()
-    centerShadow.moveTo(cvx[0], cvy[0] + shadowOffset)
-    for (i in 1 until 5) centerShadow.lineTo(cvx[i], cvy[i] + shadowOffset)
-    centerShadow.close()
-    drawPath(centerShadow, color = DeadOfWinterArtPalette.C_FF24050A.copy(alpha = 0.62f))
-
-    drawPath(
-        path = centerPath,
-        brush = Brush.radialGradient(
-            colors = listOf(
-                DeadOfWinterArtPalette.C_FFB32431,
-                DeadOfWinterArtPalette.C_FF7E1220,
-                DeadOfWinterArtPalette.C_FF4B0812,
-            ),
-            center = Offset(cx - innerR * 0.24f, cy - innerR * 0.30f),
-            radius = innerR * 1.30f,
-        ),
-    )
-    drawPath(
-        path = centerPath,
-        color = chromeDark,
-        style = Stroke(width = radius * 0.082f, join = StrokeJoin.Round),
-    )
-    drawPath(
-        path = centerPath,
-        color = gold,
-        style = Stroke(width = radius * 0.056f, join = StrokeJoin.Round),
-    )
-    drawPath(
-        path = centerPath,
-        color = goldLight.copy(alpha = 0.75f),
-        style = Stroke(width = radius * 0.018f, join = StrokeJoin.Round),
-    )
-    val innerRing = paths.inner
-    innerRing.rewind()
-    val innerRingR = innerR * 0.78f
-    for (i in 0 until 5) {
-        val a = (-90f + i * 72f) * PI.toFloat() / 180f
-        val x = cx + cos(a) * innerRingR
-        val y = cy + sin(a) * innerRingR
-        if (i == 0) innerRing.moveTo(x, y) else innerRing.lineTo(x, y)
-    }
-    innerRing.close()
-    drawPath(
-        path = innerRing,
-        color = DeadOfWinterPalette.WeatheredInk.copy(alpha = 0.30f),
-        style = Stroke(width = radius * 0.012f, join = StrokeJoin.Round),
-    )
-    for (i in 0 until 5) {
-        drawCircle(color = goldLight, radius = radius * 0.028f, center = Offset(cvx[i], cvy[i]))
-        drawCircle(
-            color = chromeDark.copy(alpha = 0.7f),
-            radius = radius * 0.028f,
-            center = Offset(cvx[i], cvy[i]),
-            style = Stroke(width = radius * 0.010f),
-        )
-    }
-
-    // 5. Engraved outcome glyph (neutral 12-ray motif while airborne).
-    val glyphR = innerR * 0.64f
-    if (glyphAlpha > 0.001f) {
-        scale(scale = glyphPop.coerceAtLeast(0.1f), pivot = Offset(cx, cy)) {
-            drawExposureGlyph(face, DeadOfWinterArtPalette.C_FFFFF8F4, cx, cy, glyphR, glyphAlpha, paths, biteFace)
-        }
-    } else if (rollingFace != null) {
-        // Show the actual exposure-die face distribution while tumbling
-        // (6 blank, 3 bleed, 2 frostbite, 1 bitten — bite is the rare face).
-        drawExposureGlyph(rollingFace, DeadOfWinterArtPalette.C_FFFFF8F4, cx, cy, glyphR, 0.86f, paths, biteFace)
-    } else {
-        drawNeutralDieMotif(cx, cy, glyphR)
-    }
-}
-
-private fun DrawScope.drawNeutralDieMotif(cx: Float, cy: Float, g: Float) {
-    val ink = DeadOfWinterArtPalette.C_FFFFF4EE
-    for (i in 0 until 12) {
-        val a = (i * 30f + 15f) * PI.toFloat() / 180f
-        val inner = if (i % 3 == 0) g * 0.20f else g * 0.34f
-        val outer = if (i % 2 == 0) g * 0.86f else g * 0.66f
-        drawLine(
-            color = ink.copy(alpha = 0.42f),
-            start = Offset(cx + cos(a) * inner, cy + sin(a) * inner),
-            end = Offset(cx + cos(a) * outer, cy + sin(a) * outer),
-            strokeWidth = (g * 0.05f).coerceAtLeast(1f),
-            cap = StrokeCap.Round,
-        )
-    }
-    drawCircle(
-        color = ink.copy(alpha = 0.34f),
-        radius = g * 0.52f,
-        center = Offset(cx, cy),
-        style = Stroke(width = (g * 0.05f).coerceAtLeast(1f)),
-    )
-    drawCircle(
-        color = DeadOfWinterArtPalette.C_FFFFB3B8.copy(alpha = 0.55f),
-        radius = g * 0.28f,
-        center = Offset(cx, cy),
-        style = Stroke(width = (g * 0.055f).coerceAtLeast(1f)),
-    )
-    drawCircle(color = ink.copy(alpha = 0.40f), radius = g * 0.08f, center = Offset(cx, cy))
-}
-
-private fun DrawScope.drawExposureGlyph(
-    face: DowExposureFace,
-    accent: Color,
-    cx: Float,
-    cy: Float,
-    g: Float,
-    alpha: Float,
-    paths: ExposureDiePaths,
-    biteFace: ImageBitmap? = null,
-) {
-    when (face) {
-        DowExposureFace.FROSTBITE -> drawSnowflakeGlyph(cx, cy, g, accent, alpha)
-        DowExposureFace.WOUND -> drawBloodDropGlyph(cx, cy, g, accent, alpha, paths)
-        DowExposureFace.BITTEN -> {
-            if (biteFace != null) {
-                drawBiteFaceArtwork(biteFace, cx, cy, g, alpha)
-            } else {
-                drawBiteGlyph(cx, cy, g, accent, alpha, paths)
-            }
-        }
-        DowExposureFace.BLANK -> drawClearGlyph(cx, cy, g, accent, alpha, paths)
-    }
-}
-
-/**
- * Prints the generated bite face emblem onto the d12's central face, clipped to a circular
- * die-stamp so the painted tooth-mark artwork reads as an engraved/printed face.
- */
-private fun DrawScope.drawBiteFaceArtwork(
-    bitmap: ImageBitmap,
-    cx: Float,
-    cy: Float,
-    g: Float,
-    alpha: Float,
-) {
-    val side = g * 2.45f
-    val left = cx - side * 0.5f
-    val top = cy - side * 0.5f
-    val clip = Path().apply {
-        addOval(Rect(left, top, left + side, top + side))
-    }
-    clipPath(clip) {
-        drawImage(
-            image = bitmap,
-            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
-            dstSize = IntSize(side.roundToInt(), side.roundToInt()),
-            alpha = alpha.coerceIn(0f, 1f),
-        )
-    }
-}
-
-private fun DrawScope.drawSnowflakeGlyph(
-    cx: Float,
-    cy: Float,
-    g: Float,
-    accent: Color,
-    alpha: Float,
-) {
-    val ink = DeadOfWinterPalette.WeatheredInk.copy(alpha = 0.88f * alpha)
-    val cyan = accent.copy(alpha = alpha)
-    val stroke = g * 0.135f
-    // Dark engraved outline pass.
-    for (i in 0 until 6) {
-        val a = i * 60f * (PI.toFloat() / 180f)
-        drawLine(
-            color = ink,
-            start = Offset(cx, cy),
-            end = Offset(cx + cos(a) * g, cy + sin(a) * g),
-            strokeWidth = stroke * 1.9f,
-            cap = StrokeCap.Round,
-        )
-    }
-    for (i in 0 until 6) {
-        val a = i * 60f * (PI.toFloat() / 180f)
-        for (branch in 0 until 2) {
-            val t = SNOWFLAKE_BRANCHES[branch]
-            val bx = cx + cos(a) * g * t
-            val by = cy + sin(a) * g * t
-            val branchLen = g * if (branch == 0) 0.30f else 0.17f
-            for (side in 0 until 2) {
-                val sign = if (side == 0) -1f else 1f
-                val ba = a + sign * 54f * (PI.toFloat() / 180f)
-                drawLine(
-                    color = ink,
-                    start = Offset(bx, by),
-                    end = Offset(bx + cos(ba) * branchLen, by + sin(ba) * branchLen),
-                    strokeWidth = stroke * 1.85f,
-                    cap = StrokeCap.Round,
-                )
-            }
-        }
-    }
-    // Cyan ice inlay pass.
-    for (i in 0 until 6) {
-        val a = i * 60f * (PI.toFloat() / 180f)
-        drawLine(
-            color = cyan,
-            start = Offset(cx, cy),
-            end = Offset(cx + cos(a) * g, cy + sin(a) * g),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round,
-        )
-    }
-    for (i in 0 until 6) {
-        val a = i * 60f * (PI.toFloat() / 180f)
-        for (branch in 0 until 2) {
-            val t = SNOWFLAKE_BRANCHES[branch]
-            val bx = cx + cos(a) * g * t
-            val by = cy + sin(a) * g * t
-            val branchLen = g * if (branch == 0) 0.30f else 0.17f
-            for (side in 0 until 2) {
-                val sign = if (side == 0) -1f else 1f
-                val ba = a + sign * 54f * (PI.toFloat() / 180f)
-                drawLine(
-                    color = cyan,
-                    start = Offset(bx, by),
-                    end = Offset(bx + cos(ba) * branchLen, by + sin(ba) * branchLen),
-                    strokeWidth = stroke * 0.95f,
-                    cap = StrokeCap.Round,
-                )
-            }
-        }
-    }
-    drawCircle(color = ink, radius = g * 0.23f, center = Offset(cx, cy))
-    drawCircle(
-        color = DeadOfWinterPalette.SnowdriftPaper.copy(alpha = alpha),
-        radius = g * 0.15f,
-        center = Offset(cx, cy),
-    )
-    drawCircle(color = cyan, radius = g * 0.07f, center = Offset(cx, cy))
-}
-
-private fun DrawScope.drawBloodDropGlyph(
-    cx: Float,
-    cy: Float,
-    g: Float,
-    accent: Color,
-    alpha: Float,
-    paths: ExposureDiePaths,
-) {
-    val ink = DeadOfWinterPalette.WeatheredInk.copy(alpha = 0.9f * alpha)
-    val red = accent.copy(alpha = alpha)
-    val path = paths.glyph
-    path.rewind()
-    path.moveTo(cx, cy - g * 0.98f)
-    path.cubicTo(cx + g * 0.12f, cy - g * 0.48f, cx + g * 0.68f, cy - g * 0.10f, cx + g * 0.64f, cy + g * 0.34f)
-    path.cubicTo(cx + g * 0.60f, cy + g * 0.76f, cx + g * 0.28f, cy + g * 0.86f, cx, cy + g * 0.86f)
-    path.cubicTo(cx - g * 0.28f, cy + g * 0.86f, cx - g * 0.60f, cy + g * 0.76f, cx - g * 0.64f, cy + g * 0.34f)
-    path.cubicTo(cx - g * 0.68f, cy - g * 0.10f, cx - g * 0.12f, cy - g * 0.48f, cx, cy - g * 0.98f)
-    path.close()
-    drawPath(path, color = red)
-    drawPath(path, color = ink, style = Stroke(width = g * 0.13f, join = StrokeJoin.Round))
-    drawOval(
-        color = Color.White.copy(alpha = 0.58f * alpha),
-        topLeft = Offset(cx - g * 0.34f, cy + g * 0.02f),
-        size = Size(g * 0.20f, g * 0.38f),
-    )
-    // Satellite droplets
-    drawCircle(red, radius = g * 0.17f, center = Offset(cx + g * 0.86f, cy - g * 0.32f))
-    drawCircle(
-        ink,
-        radius = g * 0.17f,
-        center = Offset(cx + g * 0.86f, cy - g * 0.32f),
-        style = Stroke(width = g * 0.08f),
-    )
-    drawCircle(red, radius = g * 0.11f, center = Offset(cx - g * 0.88f, cy - g * 0.12f))
-    drawCircle(
-        ink,
-        radius = g * 0.11f,
-        center = Offset(cx - g * 0.88f, cy - g * 0.12f),
-        style = Stroke(width = g * 0.07f),
-    )
-}
-
-private fun DrawScope.drawBiteGlyph(
-    cx: Float,
-    cy: Float,
-    g: Float,
-    accent: Color,
-    alpha: Float,
-    paths: ExposureDiePaths,
-) {
-    val ink = DeadOfWinterPalette.WeatheredInk.copy(alpha = 0.92f * alpha)
-    val red = accent.copy(alpha = alpha)
-    // Upper gum arc.
-    val gum = paths.glyph
-    gum.rewind()
-    gum.moveTo(cx - g * 0.86f, cy - g * 0.20f)
-    gum.quadraticTo(cx, cy - g * 0.74f, cx + g * 0.86f, cy - g * 0.20f)
-    drawPath(
-        path = gum,
-        color = ink,
-        style = Stroke(width = g * 0.15f, cap = StrokeCap.Round),
-    )
-    // Two curved fangs.
-    for (side in 0 until 2) {
-        val s = if (side == 0) -1f else 1f
-        val fang = paths.inner
-        fang.rewind()
-        fang.moveTo(cx + s * g * 0.70f, cy - g * 0.30f)
-        fang.lineTo(cx + s * g * 0.22f, cy - g * 0.45f)
-        fang.cubicTo(
-            cx + s * g * 0.26f, cy - g * 0.05f,
-            cx + s * g * 0.34f, cy + g * 0.28f,
-            cx + s * g * 0.47f, cy + g * 0.60f,
-        )
-        fang.cubicTo(
-            cx + s * g * 0.56f, cy + g * 0.22f,
-            cx + s * g * 0.64f, cy - g * 0.02f,
-            cx + s * g * 0.70f, cy - g * 0.30f,
-        )
-        fang.close()
-        drawPath(path = fang, color = red)
-        drawPath(
-            path = fang,
-            color = ink,
-            style = Stroke(width = g * 0.12f, join = StrokeJoin.Round),
-        )
-        drawLine(
-            color = Color.White.copy(alpha = 0.42f * alpha),
-            start = Offset(cx + s * g * 0.52f, cy - g * 0.24f),
-            end = Offset(cx + s * g * 0.44f, cy + g * 0.18f),
-            strokeWidth = g * 0.07f,
-            cap = StrokeCap.Round,
-        )
-    }
-    // Blood droplets below the bite.
-    drawCircle(red, radius = g * 0.15f, center = Offset(cx, cy + g * 0.80f))
-    drawCircle(ink, radius = g * 0.15f, center = Offset(cx, cy + g * 0.80f), style = Stroke(width = g * 0.07f))
-    drawCircle(red, radius = g * 0.09f, center = Offset(cx + g * 0.24f, cy + g * 1.06f))
-    drawCircle(red, radius = g * 0.07f, center = Offset(cx - g * 0.22f, cy + g * 1.04f))
-}
-
-private fun DrawScope.drawClearGlyph(
-    cx: Float,
-    cy: Float,
-    g: Float,
-    accent: Color,
-    alpha: Float,
-    paths: ExposureDiePaths,
-) {
-    val ink = DeadOfWinterPalette.WeatheredInk.copy(alpha = 0.85f * alpha)
-    val jade = accent.copy(alpha = alpha)
-    drawCircle(
-        color = ink,
-        radius = g * 0.94f,
-        center = Offset(cx, cy),
-        style = Stroke(width = g * 0.25f),
-    )
-    drawCircle(
-        color = jade,
-        radius = g * 0.94f,
-        center = Offset(cx, cy),
-        style = Stroke(width = g * 0.14f),
-    )
-    val check = paths.glyph
-    check.rewind()
-    check.moveTo(cx - g * 0.44f, cy + g * 0.04f)
-    check.lineTo(cx - g * 0.10f, cy + g * 0.38f)
-    check.lineTo(cx + g * 0.52f, cy - g * 0.34f)
-    drawPath(
-        path = check,
-        color = ink,
-        style = Stroke(width = g * 0.34f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-    )
-    drawPath(
-        path = check,
-        color = jade,
-        style = Stroke(width = g * 0.20f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-    )
-    drawCircle(jade, radius = g * 0.09f, center = Offset(cx + g * 0.80f, cy - g * 0.72f))
-    drawCircle(jade, radius = g * 0.07f, center = Offset(cx - g * 0.84f, cy - g * 0.50f))
 }

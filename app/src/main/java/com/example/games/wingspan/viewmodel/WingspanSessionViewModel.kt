@@ -85,7 +85,7 @@ data class WingspanUiState(
     val localPlayerName: String = "Naturalist",
     val localAvatarId: Int = 0,
     val playMode: GuildPlayMode = GuildPlayMode.PASS_AND_PLAY,
-    val expansions: Set<WingspanExpansion> = emptySet(),
+    val expansions: Set<WingspanExpansion> = WingspanExpansion.entries.toSet(),
     val seats: List<WingspanSeatDraft> = defaultSeats(),
     val matchState: WingspanMatchState? = null,
     val handoffPlayerName: String? = null,
@@ -111,6 +111,7 @@ data class WingspanUiState(
     val isPassAndPlay: Boolean get() = playMode == GuildPlayMode.PASS_AND_PLAY
 
     companion object {
+        val ALL_EXPANSIONS: Set<WingspanExpansion> = WingspanExpansion.entries.toSet()
         val SEAT_COLORS = WingspanArtPalette.SEAT_COLOR_HEX
         val BOT_NAMES = listOf("Aria", "Bram", "Cora", "Dax", "Elin")
 
@@ -213,22 +214,6 @@ class WingspanSessionViewModel(application: Application) : AndroidViewModel(appl
     // -------------------------------------------------------------------------
     // Lobby options
     // -------------------------------------------------------------------------
-
-    fun toggleExpansion(expansion: WingspanExpansion) {
-        _uiState.update { state ->
-            val next = state.expansions.toMutableSet()
-            if (!next.add(expansion)) next.remove(expansion)
-            state.copy(expansions = next, lastError = null)
-        }
-    }
-
-    fun selectAllExpansions() {
-        _uiState.update { it.copy(expansions = WingspanExpansion.entries.toSet()) }
-    }
-
-    fun setExpansions(expansions: Set<WingspanExpansion>) {
-        _uiState.update { it.copy(expansions = expansions, lastError = null) }
-    }
 
     fun setNearbyVoiceChatEnabled(enabled: Boolean) {
         _uiState.update { it.copy(nearbyVoiceChatEnabled = enabled) }
@@ -335,8 +320,9 @@ class WingspanSessionViewModel(application: Application) : AndroidViewModel(appl
             matchStore.clearLocalMatch(GameCatalog.WINGSPAN_ID)
             return false
         }
-        if (decoded.state.phase == GamePhase.GAME_OVER) {
+        if (decoded.state.phase == GamePhase.GAME_OVER || decoded.state.expansions != WingspanUiState.ALL_EXPANSIONS) {
             matchStore.clearLocalMatch(GameCatalog.WINGSPAN_ID)
+            _uiState.update { it.copy(savedLocalMatch = null) }
             return false
         }
         detachOnlineRuntime()
@@ -348,6 +334,7 @@ class WingspanSessionViewModel(application: Application) : AndroidViewModel(appl
         _uiState.update {
             it.copy(
                 playMode = GuildPlayMode.PASS_AND_PLAY,
+                expansions = WingspanUiState.ALL_EXPANSIONS,
                 matchState = decoded.state,
                 handoffPlayerName = if (resumedHumans > 1 && !resumedActive.isBot) resumedActive.name else null,
                 isBotThinking = false,
@@ -397,7 +384,7 @@ class WingspanSessionViewModel(application: Application) : AndroidViewModel(appl
         val match = WingspanEngine.createMatch(
             matchId = UUID.randomUUID().toString(),
             seed = System.currentTimeMillis() xor matchIdHash(UUID.randomUUID().toString()),
-            expansions = state.expansions,
+            expansions = WingspanUiState.ALL_EXPANSIONS,
             seats = seatConfigs,
         )
         currentStateRevision = 0
@@ -406,6 +393,7 @@ class WingspanSessionViewModel(application: Application) : AndroidViewModel(appl
         _uiState.update {
             it.copy(
                 playMode = GuildPlayMode.PASS_AND_PLAY,
+                expansions = WingspanUiState.ALL_EXPANSIONS,
                 matchState = match,
                 handoffPlayerName = null,
                 isBotThinking = false,
@@ -453,6 +441,7 @@ class WingspanSessionViewModel(application: Application) : AndroidViewModel(appl
         _uiState.update {
             it.copy(
                 playMode = GuildPlayMode.PASS_AND_PLAY,
+                expansions = WingspanUiState.ALL_EXPANSIONS,
                 matchState = null,
                 handoffPlayerName = null,
                 isBotThinking = false,
@@ -884,7 +873,7 @@ class WingspanSessionViewModel(application: Application) : AndroidViewModel(appl
         val state = WingspanEngine.createMatch(
             matchId = room.roomCode,
             seed = System.currentTimeMillis() xor matchIdHash(room.roomCode),
-            expansions = _uiState.value.expansions,
+            expansions = WingspanUiState.ALL_EXPANSIONS,
             seats = specs,
         )
         latestOnlineRoom = room
@@ -910,6 +899,7 @@ class WingspanSessionViewModel(application: Application) : AndroidViewModel(appl
             it.copy(
                 playMode = GuildPlayMode.ONLINE,
                 localPlayerId = uid,
+                expansions = WingspanUiState.ALL_EXPANSIONS,
                 matchState = state,
                 isBotThinking = false,
                 lastError = null,
@@ -1265,7 +1255,7 @@ class WingspanSessionViewModel(application: Application) : AndroidViewModel(appl
         val state = WingspanEngine.createMatch(
             matchId = "wingspan_nearby_${UUID.randomUUID().toString().take(8)}",
             seed = System.currentTimeMillis(),
-            expansions = ui.expansions,
+            expansions = WingspanUiState.ALL_EXPANSIONS,
             seats = specs,
         )
         detachOnlineRuntime()
@@ -1286,6 +1276,7 @@ class WingspanSessionViewModel(application: Application) : AndroidViewModel(appl
         _uiState.update {
             it.copy(
                 playMode = GuildPlayMode.NEARBY_LOCAL,
+                expansions = WingspanUiState.ALL_EXPANSIONS,
                 matchState = state,
                 isBotThinking = false,
                 nearbyRoster = deduped.filter { seat -> seat.id != hostId }.mapIndexed { idx, seat ->

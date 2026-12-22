@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.HistoryEdu
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -112,6 +113,7 @@ fun DowLandscapeTopHud(
     onOpenChat: () -> Unit,
     onOpenCrisis: () -> Unit,
     onOpenCrisisLog: () -> Unit,
+    onOpenSnowLog: () -> Unit = {},
     onOpenPanic: () -> Unit,
     onOpenCrossroads: () -> Unit,
     onOpenRivals: () -> Unit,
@@ -561,6 +563,20 @@ fun DowLandscapeTopHud(
                         badgeBorderColor = p.FrostTableNight,
                         onClick = onOpenCrisisLog,
                         testTag = "dow_hud_crisis_log_btn",
+                    )
+
+                    // Snow Log (Risk-style war log with category/player filters)
+                    GuildTopHudIconButton(
+                        icon = Icons.Default.HistoryEdu,
+                        contentDescription = strings.t("Snow Log", "دفتر برف"),
+                        iconTint = BurnishedGoldBright,
+                        containerColor = p.FrostTableSlate.copy(alpha = 0.94f),
+                        borderColor = BurnishedGold.copy(alpha = 0.55f),
+                        badgeText = state.log.size.takeIf { it > 0 }?.let { strings.digit(it.coerceAtMost(99)) },
+                        badgeColor = p.GlacierIceDeep,
+                        badgeBorderColor = p.FrostTableNight,
+                        onClick = onOpenSnowLog,
+                        testTag = "dow_hud_snow_log_btn",
                     )
 
                     // Rules / Survival Archive button matching Chinatown Top HUD

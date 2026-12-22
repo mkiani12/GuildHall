@@ -17,6 +17,7 @@ import com.example.core.multiplayer.nearby.NearbyRole
 import com.example.core.registry.GuildPlayMode
 import com.example.core.storage.SavedLocalMatchSummary
 import com.example.core.theme.GuildHallTheme
+import com.example.games.wingspan.data.WingspanCatalog
 import com.example.games.wingspan.debug.WingspanDebugScenarios
 import com.example.games.wingspan.engine.WingspanBotAi
 import com.example.games.wingspan.engine.WingspanEngine
@@ -58,16 +59,13 @@ class WingspanUiTest {
         WingspanSessionViewModel(ApplicationProvider.getApplicationContext())
 
     @Test
-    fun setupScreenTogglesExpansionsAndStartsMatch() {
+    fun setupScreenShowsAllExpansionsAlwaysEnabledAndStartsMatch() {
         val viewModel = newViewModel()
         composeTestRule.setContent {
             val state by viewModel.uiState.collectAsState()
             GuildHallTheme(darkTheme = false) {
                 WingspanSetupScreen(
                     uiState = state,
-                    onToggleExpansion = viewModel::toggleExpansion,
-                    onSelectAllExpansions = viewModel::selectAllExpansions,
-                    onClearExpansions = { viewModel.setExpansions(emptySet()) },
                     onSetPlayerCount = viewModel::setPlayerCount,
                     onUpdateSeatName = viewModel::updateSeatName,
                     onToggleSeatBot = viewModel::toggleSeatBot,
@@ -84,12 +82,18 @@ class WingspanUiTest {
         composeTestRule.onNodeWithTag("wingspan_lobby_settings_summary").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("wingspan_match_settings_sheet").assertExists()
-        composeTestRule.onNodeWithTag("wingspan_expansion_all").performClick()
-        composeTestRule.waitForIdle()
-        assertEquals(4, viewModel.uiState.value.expansions.size)
+        // All four expansions (and their artwork cards) are always enabled; base-only is gone.
+        assertEquals(WingspanExpansion.entries.toSet(), viewModel.uiState.value.expansions)
+        composeTestRule.onNodeWithTag("wingspan_expansions_always_enabled").assertExists()
+        composeTestRule.onNodeWithText("All 4 expansions enabled").assertExists()
+        composeTestRule.onNodeWithTag("wingspan_expansion_base_only").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("wingspan_expansion_all").assertDoesNotExist()
+        WingspanExpansion.entries.forEach { expansion ->
+            composeTestRule.onNodeWithTag("wingspan_expansion_${expansion.name.lowercase()}").assertExists()
+        }
         composeTestRule.onNodeWithTag("guild_match_settings_done_btn").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("4 of 4 expansions").assertIsDisplayed()
+        composeTestRule.onNodeWithText("All 4 expansions").assertIsDisplayed()
         composeTestRule.onNodeWithTag("wingspan_start_btn").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         val state = viewModel.uiState.value.matchState
@@ -98,6 +102,20 @@ class WingspanUiTest {
         assertEquals(WingspanExpansion.entries.toSet(), state.expansions)
         assertEquals(5, state.tray.size)
         assertNotNull(state.players[0].bonusCard)
+    }
+
+    @Test
+    fun freshSetupAlwaysUsesAllExpansionsAndAll72Birds() {
+        val viewModel = newViewModel()
+        assertEquals(WingspanExpansion.entries.toSet(), viewModel.uiState.value.expansions)
+        assertEquals(72, WingspanCatalog.allBirdIdsFor(viewModel.uiState.value.expansions).size)
+        viewModel.startMatch()
+        val state = viewModel.uiState.value.matchState
+        assertNotNull(state)
+        assertEquals(WingspanExpansion.entries.toSet(), state!!.expansions)
+        assertEquals(72, WingspanCatalog.allBirdIdsFor(state.expansions).size)
+        viewModel.leaveMatch()
+        assertEquals(WingspanExpansion.entries.toSet(), viewModel.uiState.value.expansions)
     }
 
     @Test
@@ -147,8 +165,9 @@ class WingspanUiTest {
         viewModel.setPlayerCount(1)
         viewModel.startMatch()
         val initial = viewModel.uiState.value.matchState!!
-        assertEquals(5, initial.players[0].totalFood())
-        assertEquals(5, initial.players[0].hand.size)
+        val initialFood = initial.players[0].totalFood()
+        val initialHand = initial.players[0].hand.size
+        assertEquals(5, initialHand)
         composeTestRule.setContent {
             val state by viewModel.uiState.collectAsState()
             GuildHallTheme(darkTheme = false) {
@@ -170,7 +189,7 @@ class WingspanUiTest {
         composeTestRule.waitForIdle()
         val afterFood = viewModel.uiState.value.matchState!!
         assertEquals(1, afterFood.actionCounter)
-        assertEquals(6, afterFood.players[0].totalFood())
+        assertEquals(initialFood + 1, afterFood.players[0].totalFood())
         assertEquals(1, afterFood.players[0].turnsTakenThisRound)
 
         // Draw Cards -> confirm from deck
@@ -180,7 +199,7 @@ class WingspanUiTest {
         composeTestRule.waitForIdle()
         val afterDraw = viewModel.uiState.value.matchState!!
         assertEquals(2, afterDraw.actionCounter)
-        assertEquals(6, afterDraw.players[0].hand.size)
+        assertEquals(initialHand + 1, afterDraw.players[0].hand.size)
         assertEquals(2, afterDraw.players[0].turnsTakenThisRound)
     }
 
@@ -356,9 +375,6 @@ class WingspanUiTest {
                     onConnectTable = { _, _, _ -> },
                     onStopNearby = {},
                     onSetPlayerCount = {},
-                    onToggleExpansion = {},
-                    onSelectAllExpansions = {},
-                    onClearExpansions = {},
                     onSetVoiceEnabled = { voiceEnabled = it },
                     onStartNearbyMatch = {},
                 )
@@ -372,6 +388,9 @@ class WingspanUiTest {
         composeTestRule.onNodeWithTag("wingspan_nearby_settings_summary").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("wingspan_nearby_settings_sheet").assertExists()
+        composeTestRule.onNodeWithTag("wingspan_nearby_expansions_always_enabled").assertExists()
+        composeTestRule.onNodeWithTag("wingspan_nearby_expansion_base_only").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("wingspan_nearby_expansion_european").assertExists()
         composeTestRule.onNodeWithTag("wingspan_nearby_voice_off").performClick()
         assertTrue(!voiceEnabled)
         composeTestRule.onNodeWithTag("guild_match_settings_done_btn").performClick()
@@ -397,9 +416,6 @@ class WingspanUiTest {
             GuildHallTheme(darkTheme = false) {
                 WingspanSetupScreen(
                     uiState = state.copy(savedLocalMatch = summary),
-                    onToggleExpansion = {},
-                    onSelectAllExpansions = {},
-                    onClearExpansions = {},
                     onSetPlayerCount = {},
                     onUpdateSeatName = { _, _ -> },
                     onToggleSeatBot = {},

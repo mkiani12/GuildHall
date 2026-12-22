@@ -5,6 +5,7 @@ import com.example.core.multiplayer.model.LobbySeat
 import com.example.games.deadofwinter.engine.DowColonyPhaseSequence
 import com.example.games.deadofwinter.engine.DowEngine
 import com.example.games.deadofwinter.model.*
+import com.example.games.deadofwinter.viewmodel.DowExposureRollState
 import com.example.games.deadofwinter.viewmodel.DowPresentationGate
 import com.example.games.deadofwinter.viewmodel.DowUiState
 import org.junit.Assert.*
@@ -29,6 +30,35 @@ class DowPresentationGateTest {
         val ui = ui().copy(botActionNotices = listOf(DowBotActionNotice(1, "Bot", "Move", "حرکت")))
         assertTrue(DowPresentationGate.blocksBots(ui))
         assertFalse(DowPresentationGate.blocksBots(ui.copy(animationsEnabled = false)))
+    }
+
+    @Test fun queuedStoryAndExposureRollKeepBotsPaused() {
+        val story = DowActionStory(
+            id = 1L,
+            actionType = DowActionTypes.MOVE,
+            actorName = "Bot",
+            actorColorIndex = 1,
+            actorIsBot = true,
+            labelEn = "Move",
+            labelFa = "حرکت",
+            headlineEn = "Bot moved",
+            headlineFa = "ربات حرکت کرد",
+        )
+        val withStory = ui().copy(actionStories = listOf(story))
+        assertTrue("Bots must wait for the 7s story popup", DowPresentationGate.blocksBots(withStory))
+        assertFalse(
+            "Fast mode skips story popups and must not block bots",
+            DowPresentationGate.blocksBots(withStory.copy(animationsEnabled = false)),
+        )
+
+        val withRoll = ui().copy(
+            activeExposureRoll = DowExposureRollState(
+                id = 1L,
+                roll = DowDiceRoll(label = "Exposure", face = DowExposureFace.BLANK.name, sides = 12),
+            ),
+        )
+        assertTrue("Bots must wait for the d12 roll to finish", DowPresentationGate.blocksBots(withRoll))
+        assertFalse(DowPresentationGate.blocksBots(withRoll.copy(activeExposureRoll = null)))
     }
 
     @Test fun reportsSequenceAndInspectionsPauseBots() {

@@ -58,6 +58,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.core.ui.GuildEdgeToEdgeDialog
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -1310,6 +1312,12 @@ fun DowBiteSpreadDialog(
     val targetSurvivor = targetPlayer?.survivorById(pendingBite.targetSurvivorId)
     val targetDef = targetSurvivor?.let { state.survivorCard(it.cardId) }
     val survivorName = targetDef?.let { if (strings.isPersian) it.nameFa else it.name } ?: strings.survivors
+    val sourceSurvivor = state.allSurvivors().firstOrNull { it.second.instanceId == pendingBite.sourceSurvivorId }?.second
+    val sourceDef = sourceSurvivor?.let { state.survivorCard(it.cardId) }
+    val sourceName = sourceDef?.let { if (strings.isPersian) it.nameFa else it.name } ?: strings.survivors
+    val locationName = DowBoard.nameFor(pendingBite.locationId, strings.isPersian)
+    val otherSurvivorsAtLocation = state.survivorsAt(pendingBite.locationId)
+        .filter { it.second.instanceId != pendingBite.targetSurvivorId }
 
     GuildEdgeToEdgeDialog(
         onDismissRequest = {},
@@ -1318,7 +1326,7 @@ fun DowBiteSpreadDialog(
     ) {
         Surface(
             modifier = Modifier
-                .widthIn(max = 520.dp)
+                .widthIn(max = 540.dp)
                 .fillMaxWidth(0.92f)
                 .testTag("dow_bite_spread_dialog"),
             shape = RoundedCornerShape(22.dp),
@@ -1337,21 +1345,75 @@ fun DowBiteSpreadDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Icon(Icons.Default.LocalHospital, contentDescription = null, tint = DeadOfWinterPalette.BetrayerCrimson, modifier = Modifier.size(28.dp))
-                    Text(
-                        text = strings.bittenTheyDontComeBack,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = DeadOfWinterPalette.BetrayerCrimson,
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = strings.bittenTheyDontComeBack,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = DeadOfWinterPalette.BetrayerCrimson,
+                        )
+                        Text(
+                            text = strings.t(
+                                "Chain step ${strings.digit(pendingBite.depth)} · $locationName",
+                                "مرحله زنجیره ${strings.digit(pendingBite.depth)} · $locationName",
+                            ),
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = DeadOfWinterPalette.GlacierIce,
+                        )
+                    }
                 }
 
                 Text(
                     text = strings.t(
-                        "The bite threatens $survivorName. Sacrifice them immediately to stop the spread, or roll the Exposure Die to try to survive (risking further spread).",
-                        "گازگرفتگی $survivorName را تهدید می‌کند. او را فوراً فدا کنید تا زنجیره متوقف شود، یا تاس خطرات بریزید.",
+                        "$sourceName died bitten at $locationName. Per the bite spread rule, the bite passes to $survivorName — the lowest-influence survivor still at that location.",
+                        "$sourceName در $locationName بر اثر گازگرفتگی مرد. طبق قانون گسترش گازگرفتگی، نوبت به $survivorName می‌رسد — کم‌نفوذترین بازمانده باقی‌مانده در آن مکان.",
                     ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = DeadOfWinterPalette.BiohazardCrimson.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, DeadOfWinterPalette.BiohazardCrimson.copy(alpha = 0.65f)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = strings.t(
+                                "Your choice as $survivorName's controller:",
+                                "انتخاب شما به عنوان کنترل‌کننده $survivorName:",
+                            ),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = strings.t(
+                                "• Kill $survivorName now — the bite chain stops immediately (no roll).\n• Roll the Exposure Die — a BLANK saves $survivorName and stops the chain; ANY other face kills $survivorName and the bite spreads to the next-lowest-influence survivor at $locationName.",
+                                "• همین حالا $survivorName را بکشید — زنجیره بلافاصله متوقف می‌شود (بدون تاس).\n• تاس خطر بیندازید — نتیجه خالی $survivorName را نجات می‌دهد و زنجیره را متوقف می‌کند؛ هر نتیجه دیگر $survivorName را می‌کشد و گازگرفتگی به کم‌نفوذترین بازمانده بعدی در $locationName سرایت می‌کند.",
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+                if (otherSurvivorsAtLocation.isNotEmpty()) {
+                    val names = otherSurvivorsAtLocation.mapNotNull { (player, surv) ->
+                        val def = state.survivorCard(surv.cardId)
+                        def?.let {
+                            val n = if (strings.isPersian) it.nameFa else it.name
+                            "$n (${player.name})"
+                        }
+                    }.joinToString(" · ")
+                    Text(
+                        text = strings.t(
+                            "Still at $locationName: $names",
+                            "بازمانده‌های حاضر در $locationName: $names",
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DeadOfWinterPalette.GlacierIce,
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1368,7 +1430,7 @@ fun DowBiteSpreadDialog(
                             .testTag("dow_bite_kill_btn"),
                         colors = ButtonDefaults.buttonColors(containerColor = DeadOfWinterPalette.BiohazardCrimson),
                     ) {
-                        Text(strings.t("Kill (Stop)", "توقف زنجیره"), fontWeight = FontWeight.Bold)
+                        Text(strings.t("Kill $survivorName (Stop)", "کشتن $survivorName (توقف)"), fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
                         onClick = {
@@ -1380,9 +1442,72 @@ fun DowBiteSpreadDialog(
                             .heightIn(min = 48.dp)
                             .testTag("dow_bite_roll_btn"),
                     ) {
-                        Text(strings.t("Roll Exposure", "پرتاب تاس"))
+                        Text(strings.t("Roll Exposure Die", "پرتاب تاس خطر"))
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Public status pill shown to every viewer while a bite chain is waiting on a controller. */
+@Composable
+fun DowBiteSpreadNotice(
+    pendingBite: DowPendingBite,
+    state: DowGameState,
+    strings: DowStrings,
+    modifier: Modifier = Modifier,
+) {
+    val targetSurvivor = state.playerById(pendingBite.targetPlayerId)?.survivorById(pendingBite.targetSurvivorId)
+    val targetDef = targetSurvivor?.let { state.survivorCard(it.cardId) }
+    val targetName = targetDef?.let { if (strings.isPersian) it.nameFa else it.name } ?: strings.survivors
+    val controller = state.playerById(pendingBite.waitingForPlayerId ?: pendingBite.targetPlayerId)?.name ?: ""
+    val locationName = DowBoard.nameFor(pendingBite.locationId, strings.isPersian)
+    val sourceName = state.allSurvivors()
+        .firstOrNull { it.second.instanceId == pendingBite.sourceSurvivorId }
+        ?.second
+        ?.let { state.survivorCard(it.cardId) }
+        ?.let { if (strings.isPersian) it.nameFa else it.name }
+    Surface(
+        modifier = modifier
+            .widthIn(max = 300.dp)
+            .shadow(8.dp, RoundedCornerShape(13.dp))
+            .testTag("dow_bite_spread_notice"),
+        shape = RoundedCornerShape(13.dp),
+        color = DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.96f),
+        border = BorderStroke(1.4.dp, DeadOfWinterPalette.BiohazardCrimson),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.LocalHospital,
+                contentDescription = null,
+                tint = DeadOfWinterPalette.BiohazardCrimson,
+                modifier = Modifier.size(17.dp),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = strings.t(
+                        "BITE SPREADING · $locationName",
+                        "گسترش گازگرفتگی · $locationName",
+                    ),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, letterSpacing = 0.5.sp),
+                    color = DeadOfWinterPalette.BiohazardCrimson,
+                    maxLines = 1,
+                )
+                Text(
+                    text = strings.t(
+                        "${sourceName ?: "A survivor"} died bitten. The bite passed to $targetName (lowest influence); $controller is choosing Kill or Roll Exposure.",
+                        "${sourceName ?: "یک بازمانده"} بر اثر گازگرفتگی مرد. گازگرفتگی به $targetName (کم‌ترین نفوذ) منتقل شد؛ $controller در حال انتخاب کشتن یا پرتاب تاس است.",
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = DeadOfWinterPalette.SnowdriftPaper,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

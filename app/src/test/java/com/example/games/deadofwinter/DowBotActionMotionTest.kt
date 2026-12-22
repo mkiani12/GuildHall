@@ -73,5 +73,6 @@ class DowBotActionMotionTest {
         assertEquals(1_000L, DowBotPacing.ANIMATION_DELAY_MS)
         assertEquals(1_900L, DowBotPacing.ACTION_ANIMATION_MS)
         assertEquals(2_500L, DowBotPacing.beatMs())
+        assertEquals(2_000L, DowBotPacing.BOT_THINKING_MS)
     }
 }

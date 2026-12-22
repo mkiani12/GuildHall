@@ -153,8 +153,14 @@ object DowPacingDirector {
 
         // Human-facing blocking game states
         if (state.activeCrossroads != null) {
-            val crossroadsOwner = state.playerById(state.activeCrossroads.playerId)
-            if (crossroadsOwner?.isBot != true) return true
+            val active = state.activeCrossroads
+            if (state.crossroadsIsVote(active)) {
+                // Pause only while a human still owes a vote; bots may cast their own ballots.
+                if (state.crossroadsWaitingFor(active).any { state.playerById(it)?.isBot == false }) return true
+            } else {
+                val crossroadsOwner = state.playerById(active.playerId)
+                if (crossroadsOwner?.isBot != true) return true
+            }
         }
         if (state.activePanic != null) return true
         if (state.pendingSearch != null && state.playerById(state.pendingSearch.playerId)?.isBot != true) return true
@@ -230,8 +236,8 @@ object DowPacingDirector {
                     originLocationId = prevLocId,
                     destinationLocationId = destId,
                     exposureFace = exposureFace,
-                    headlineEn = "${survNameEn ?: actor.name} moved to ${locEn(destId)}",
-                    headlineFa = "${survNameFa ?: actor.name} به ${locFa(destId)} رفت",
+                    headlineEn = "${survNameEn ?: actor.name} travelled to ${locEn(destId)}",
+                    headlineFa = "${survNameFa ?: actor.name} به ${locFa(destId)} سفر کرد",
                     detailEn = "${locEn(prevLocId)} → ${locEn(destId)}$exposureSuffixEn",
                     detailFa = "${locFa(prevLocId)} ← ${locFa(destId)}$exposureSuffixFa",
                     durationMs = 1_350L,
@@ -580,8 +586,8 @@ object DowPacingDirector {
                 survivorNameFa = def?.nameFa,
                 originLocationId = before.locationId,
                 destinationLocationId = after.locationId,
-                headlineEn = "${def?.name ?: actor.name} moved to ${locEn(after.locationId)}",
-                headlineFa = "${def?.nameFa ?: actor.name} به ${locFa(after.locationId)} رفت",
+                headlineEn = "${def?.name ?: actor.name} travelled to ${locEn(after.locationId)}",
+                headlineFa = "${def?.nameFa ?: actor.name} به ${locFa(after.locationId)} سفر کرد",
                 detailEn = "${locEn(before.locationId)} → ${locEn(after.locationId)}",
                 detailFa = "${locFa(before.locationId)} ← ${locFa(after.locationId)}",
                 durationMs = 1_300L,

@@ -80,9 +80,6 @@ class WingspanScreenshotTest {
             GuildHallTheme(isPersian = false, darkTheme = false) {
                 WingspanSetupScreen(
                     uiState = state,
-                    onToggleExpansion = viewModel::toggleExpansion,
-                    onSelectAllExpansions = viewModel::selectAllExpansions,
-                    onClearExpansions = { viewModel.setExpansions(emptySet()) },
                     onSetPlayerCount = viewModel::setPlayerCount,
                     onUpdateSeatName = viewModel::updateSeatName,
                     onToggleSeatBot = viewModel::toggleSeatBot,

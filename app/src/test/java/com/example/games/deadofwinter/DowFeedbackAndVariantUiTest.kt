@@ -113,6 +113,7 @@ class DowFeedbackAndVariantUiTest {
                 survivorId = survivorId,
                 dieId = "die_search_6",
                 noise = 0,
+                useAbilityBonus = true,
             ),
             random = kotlin.random.Random(3L),
         )
