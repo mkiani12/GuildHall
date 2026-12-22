@@ -8,21 +8,21 @@ Inspired by social game halls, GuildHall gives every game a unified player ident
 
 ## Core Platform Highlights
 
-- **Curated Categories with Auto-Hide**: Four built-in categories — **Board Games** (6), **Cards** (4), **Shooter**, and **Others** — each with its own emblem. Empty categories are automatically hidden from the Home Hub via `GameCatalog.nonEmptyCategories()` until a game is registered in them.
+- **Curated Categories with Auto-Hide**: Four built-in categories — **Board Games** (8), **Cards** (4), **Shooter**, and **Others** — each with its own emblem. Empty categories are automatically hidden from the Home Hub via `GameCatalog.nonEmptyCategories()` until a game is registered in them.
 - **Universal 3 Play Modes**: Every game launched from GuildHall supports:
   1. **Local Wi-Fi & Bluetooth (Nearby Connections)** — host or join nearby tables without internet, with host voice policy and live reconnect seat-reclaim.
   2. **Pass-and-Play (Single Device)** — hotseat play with privacy hand-off, configurable seats, and Smart Bot fill-ins.
   3. **Live Online Rooms (Firebase Firestore)** — Google Sign-In authenticated rooms with 6-character invite codes, real-time state sync with public-redacted `boardState` plus per-seat locked `privateSeats/{seatUid}` documents, in-room text chat (`RoomChatModalSheet`), push-to-talk Walkie-Talkie voice, and unified 90-second disconnect grace (`DisconnectGraceCore`) with automatic Smart Bot takeover and human seat reclamation.
 - **Game Preparation Dice-Roll Stage**: Optional pre-match preparation phase (`GamePreparationOverlay`) where players roll initiative dice (re-rolling ties) to pick faction colors in descending roll order and play in reverse pick order.
 - **Match Resume / Restart Recovery**: Active local and online matches persist checkpoints via DataStore/Firestore so players can resume mid-game cleanly or start fresh (`MatchRecoveryOverlay`).
-- **Global Identity & 30 Pixel-Art Avatars**: One display name and a 32×32 procedural pixel-art avatar portrait shared across every game, lobby, scoreboard, 11-game leaderboard, and online room. Duplicate player names in any lobby automatically receive sequential numbers (`Ali 1`, `Ali 2`) via `PlayerNameUtils`.
+- **Global Identity & 30 Pixel-Art Avatars**: One display name and a 32×32 procedural pixel-art avatar portrait shared across every game, lobby, scoreboard, 12-game leaderboard, and online room. Duplicate player names in any lobby automatically receive sequential numbers (`Ali 1`, `Ali 2`) via `PlayerNameUtils`.
 - **Unified GuildHall Light & Dark Theme**: Adaptive Light (Rice Paper & Parchment) and Dark (Mahogany Obsidian) themes (`GuildHallTheme` with `LocalIsDarkTheme`), centralized palettes under `core/theme/`, and shared typography (`Playfair Display`, `Plus Jakarta Sans`, `JetBrains Mono`, `Changa`, `Baloo Bhaijaan 2`).
-- **Global Trophy Hall, 11-Game Leaderboards & Daily Missions**: Cross-game career ledger, verified online match receipts across all 11 games, filterable `AchievementTrophyCaseDialog`, daily coin check-in, quests, friends hub, and direct voice calls.
+- **Global Trophy Hall, 12-Game Leaderboards & Daily Missions**: Cross-game career ledger, verified online match receipts across all 12 games, filterable `AchievementTrophyCaseDialog`, daily coin check-in, quests, friends hub, and direct voice calls.
 - **Bilingual EN / FA (RTL), Audio & Haptics**: 1-tap EN/FA language switcher pill on `GuildHallHomeScreen` (plus Settings selector), synthesized sound effects (`GuildSoundManager`), tactile haptics (`BoardHaptics`), `>= 48.dp` touch targets, and full edge-to-edge / landscape cutout inset handling (`GameImmersiveFullscreenEffect`).
 
 ---
 
-## Included Games (11)
+## Included Games (12)
 
 | Game | ID | Category | Players | Modes | Highlights |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -33,6 +33,7 @@ Inspired by social game halls, GuildHall gives every game a unified player ident
 | **Wingspan** | `wingspan` | Board Games | 1–5 | Nearby, Pass-and-Play, Online | 72 real bird species (Wikimedia photography) across Base + **European**, **Oceania** (Nectar & star nests), **Asia** (Duet charter) and **Americas** expansions, FLUX-illustrated central board, birdfeeder dice, round goals, bonus cards, 4-round 8/7/6/5 engine and smart bots |
 | **Monopoly Classic** | `monopoly_classic` | Board Games | 2–6 | Nearby, Pass-and-Play, Online | Classic 40-space board with auctions, mortgages, houses/hotels with bank pool scarcity, Chance/Community Chest decks, player-to-player trade offers, bankruptcy handling, and Smart Bots |
 | **Catan Classic** | `catan_classic` | Board Games | 3–6 | Nearby, Pass-and-Play, Online | Procedural 3–4P and expanded 5–6P island hexes, animated dice & harvest flights, Longest Road / Largest Army / Harbor Master / Gold Hex variants, maritime & counter-offer trading, live production forecast, and Smart Bots |
+| **Power Grid** | `power_grid` | Board Games | 2–6 | Nearby, Pass-and-Play, Online | Illustrated zoomable Germany board (42 cities, 6 regions, 82 printed-cost links), full plant auction & resource markets, 20 official maps / 10 map packs, 10 expansion modules (Deck 2, Flux Generator, Umspannwerk, Rohstofflager, Speicherkraftwerk, Robots, Industriespionage, Steuereintreiber, Stock Companies, Fabled), Steps 1–3, 17-city end trigger, and 3-level Smart Bots |
 | **Shelem** | `shelem_classic` | Cards | 3–5 | Nearby, Pass-and-Play, Online | Classic Persian 3-, 4- (2v2), and 5-player trick-taking with bidding, widow exchange, optional Jokers/Barcode, 120Hz card throws, table themes, and Smart Bots |
 | **Hokm** | `hokm_classic` | Cards | 4 (2v2) | Nearby, Pass-and-Play, Online | Classic Persian trump trick-taking with Hakem rotation, Kot/Baam scoring, 5-card trump declaration, 120Hz shared card physics, and Smart Bots |
 | **Hearts** | `hearts_classic` | Cards | 2–5 (4–10 Cancelling) | Nearby, Pass-and-Play, Online | Classic 2–5P Hearts (and 4–10P Cancelling Hearts) with 2P Draw Stock, 3-card passing rotation, Shooting the Moon, Queen of Spades, optional J♦ (-10), and Smart Bots |
@@ -46,7 +47,7 @@ Inspired by social game halls, GuildHall gives every game a unified player ident
 app/src/main/java/com/example/
 ├── MainActivity.kt                           # GuildHall entry point & Compose NavHost shell
 ├── navigation/                               # Modular per-game NavGraphBuilder route files + GuildHallNavContext
-├── core/                                     # Shared platform services used by all 11 games
+├── core/                                     # Shared platform services used by all 12 games
 │   ├── achievements/                         # AchievementTracker, Trophy Hall & popups
 │   ├── audio/                                # GuildSoundManager, BoardHaptics
 │   ├── cards/                                # Shared playing-card primitives, fanned hands, 120Hz throw engine
@@ -59,7 +60,7 @@ app/src/main/java/com/example/
 │   │   └── firebase/                         # GoogleAuthHelper, FirestoreOnlineRepository (redacted + privateSeats), Leaderboards
 │   ├── preparation/                          # Optional dice-roll initiative & reverse turn-order draft
 │   ├── profile/                              # UserPreferencesStore, PlayerNameUtils, 30 Pixel Avatars
-│   ├── registry/                             # GameCatalog (11 games, categories, 3 modes, auto-hide helpers)
+│   ├── registry/                             # GameCatalog (12 games, categories, 3 modes, auto-hide helpers)
 │   ├── storage/                              # Active match persistence & local history checkpoints
 │   ├── theme/                                # Centralized Color, Type, Theme & per-game palettes
 │   ├── ui/                                   # GuildMenuComponents, GuildEdgeToEdgeDialog, ImmersiveFullscreenEffect, MatchResumeComponents
@@ -70,13 +71,13 @@ app/src/main/java/com/example/
 │   ├── GameLauncherScreen.kt                 # Game launcher, rules/tutorial shortcuts, mode picker & resume
 │   ├── OnlineLoungeScreen.kt                 # Game-tagged rooms, matchmaking, career ledger
 │   ├── FriendsHubScreen.kt                   # Friends, room invites, direct voice call triggers
-│   ├── GlobalLeaderboardScreen.kt            # Global & 11-game filterable leaderboard
+│   ├── GlobalLeaderboardScreen.kt            # Global & 12-game filterable leaderboard
 │   ├── PlayerProfileScreen.kt                # Profile inspector & Career Ledger
 │   ├── GuildHallSettingsScreen.kt            # Theme mode, sound, language, update & privacy settings
 │   ├── AdvanceCreateRoomDialog.kt            # Game-aware online room creation dialog
 │   ├── RecentMatchesComponents.kt            # Game-aware match history rows & theme cards
 │   └── RoomChatComponents.kt                 # Real-time online room chat drawer & quick callouts
-└── games/                                    # 10 self-contained game modules (zero cross-game imports)
+└── games/                                    # 11 self-contained game modules (zero cross-game imports)
     ├── catan/                                # Catan Classic
     ├── chinatown/                            # Chinatown 1965
     ├── deadofwinter/                         # Dead of Winter
@@ -85,14 +86,15 @@ app/src/main/java/com/example/
     ├── hokm/                                 # Hokm
     ├── mars/                                 # Terraforming Mars
     ├── monopoly/                             # Monopoly Classic
+    ├── powergrid/                            # Power Grid
     ├── risk/                                 # Risk: Global Conquest
     └── shelem/                               # Shelem
 ```
 
 Root configuration & governance files:
 - `firebase-blueprint.json` — Firestore schema covering `onlineRooms/{roomId}` (`privateSeats/{seatUid}`, `actions`, `messages`, `voicePackets`), `users/{userId}` (`matchHistory`, `blockedUsers`, `dailyMissions`, `missionRewards`, `dailyCoinClaims`, `coinTransactions`, `onlineMatchReceipts`, `callPrivacy`, `callExceptions`), `playerProfiles/{profileUid}`, `leaderboard/{profileUid}`, `friendships/{friendshipId}`, `roomInvites/{inviteId}`, and `directCalls/{callId}` (`voicePackets`).
-- `firestore.rules` — Zero-trust Firestore security rules validating all 11 `gameId`s, auth UIDs, private per-seat access (`privateSeats/{seatUid}`), deterministic `friendshipPairId`s, verified match receipts, and room membership.
-- `firestore.test.js` — Node emulator test suite validating Firestore security rules across all 11 games and security invariants.
+- `firestore.rules` — Zero-trust Firestore security rules validating all 12 `gameId`s, auth UIDs, private per-seat access (`privateSeats/{seatUid}`), deterministic `friendshipPairId`s, verified match receipts, and room membership.
+- `firestore.test.js` — Node emulator test suite validating Firestore security rules across all 12 games and security invariants.
 - `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.agent/skills/`, `.claude/skills/` — Engineering rules and specialized agent workflows.
 - `CONTRIBUTING.md` — Step-by-step developer guide and platform standards checklist for GuildHall.
 
