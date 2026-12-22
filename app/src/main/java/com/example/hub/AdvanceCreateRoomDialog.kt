@@ -539,8 +539,14 @@ fun AdvanceCreateRoomDialog(
                         GameCatalog.HEARTS_ID,
                         GameCatalog.HAFT_KHABIS_ID,
                         GameCatalog.MONOPOLY_ID,
-                        GameCatalog.CATAN_ID -> {
+                        GameCatalog.CATAN_ID,
+                        GameCatalog.POWERGRID_ID -> {
                             val summaryText = when (selectedGameId) {
+                                GameCatalog.POWERGRID_ID -> if (fa) {
+                                    "شبکه برق با مزایده نیروگاه، بازار سوخت، ساخت شبکه و برق‌رسانی به ۱۷ شهر · ۲ تا ۶ بازیکن · نقشه آلمان"
+                                } else {
+                                    "Power Grid with plant auctions, fuel markets, network building & powering 17 cities · 2–6 players · Germany map"
+                                }
                                 GameCatalog.HOKM_ID -> if (fa) {
                                     "حکم ۴ نفره تیمی با کُت، حاکم‌کُتی و بام · جای صندلی‌های خالی با بات پر می‌شود"
                                 } else {

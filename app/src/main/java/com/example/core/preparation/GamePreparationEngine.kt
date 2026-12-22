@@ -196,6 +196,15 @@ object GamePreparationEngine {
             PreparationColorOption(3, "Ochre", "خردلی", 0xFFD18E28L),
             PreparationColorOption(4, "Plum", "ارغوانی", 0xFF814BA6L),
         )
+        GameCatalog.POWERGRID_ID -> listOf(
+            // Matches PowerGridPalette.SEAT_COLOR_HEX so drafted colors carry into the match.
+            PreparationColorOption(0, "Copper", "مسی", 0xFFE08A3CL),
+            PreparationColorOption(1, "Teal", "سبزآبی", 0xFF3C9AA3L),
+            PreparationColorOption(2, "Signal Red", "سرخ", 0xFFD94F45L),
+            PreparationColorOption(3, "Violet", "بنفش", 0xFF8E6CC7L),
+            PreparationColorOption(4, "Jade", "یشمی", 0xFF6DA34DL),
+            PreparationColorOption(5, "Brass", "برنجی", 0xFFD9B44AL),
+        )
         else -> listOf(
             PreparationColorOption(0, "Crimson", "سرخ", 0xFFB71C1CL),
             PreparationColorOption(1, "Jade", "یشمی", 0xFF1B6B52L),

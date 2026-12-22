@@ -118,6 +118,7 @@ object GameCatalog {
     const val MONOPOLY_ID = "monopoly_classic"
     const val CATAN_ID = "catan_classic"
     const val WINGSPAN_ID = "wingspan"
+    const val POWERGRID_ID = "power_grid"
 
     val allGames: List<GameDescriptor> = listOf(
         GameDescriptor(
@@ -310,6 +311,28 @@ object GameCatalog {
             minPlayers = 1,
             maxPlayers = 5,
             estimatedMinutes = 45,
+            supportedModes = listOf(
+                GuildPlayMode.NEARBY_LOCAL,
+                GuildPlayMode.PASS_AND_PLAY,
+                GuildPlayMode.ONLINE,
+            ),
+            hasInteractiveTutorial = true,
+            hasRulesAid = true,
+        ),
+        GameDescriptor(
+            gameId = POWERGRID_ID,
+            category = GameCategory.BOARD_GAMES,
+            titleEn = "Power Grid",
+            titleFa = "شبکه برق",
+            subtitleEn = "Auction power plants, buy fuel, build the network, and power 17 cities across all official maps and expansions.",
+            subtitleFa = "مزایده نیروگاه، خرید سوخت، ساخت شبکه و برق‌رسانی به ۱۷ شهر در همه نقشه‌ها و بسته‌های رسمی.",
+            badgeEn = "20 MAPS · 10 MODULES · 2–6P",
+            badgeFa = "۲۰ نقشه · ۱۰ ماژول · ۲ تا ۶ نفر",
+            iconRes = R.drawable.img_powergrid_icon,
+            bannerRes = R.drawable.img_powergrid_banner,
+            minPlayers = 2,
+            maxPlayers = 6,
+            estimatedMinutes = 60,
             supportedModes = listOf(
                 GuildPlayMode.NEARBY_LOCAL,
                 GuildPlayMode.PASS_AND_PLAY,

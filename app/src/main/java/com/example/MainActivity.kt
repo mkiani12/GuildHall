@@ -83,6 +83,8 @@ import com.example.games.hokm.viewmodel.HokmSessionViewModel
 import com.example.games.mars.model.MarsPlayMode
 import com.example.games.mars.viewmodel.MarsSessionViewModel
 import com.example.games.monopoly.viewmodel.MonopolySessionViewModel
+import com.example.games.powergrid.model.PowerGridModule
+import com.example.games.powergrid.viewmodel.PowerGridSessionViewModel
 import com.example.games.risk.model.RiskMatchOptions
 import com.example.games.risk.viewmodel.RiskSessionViewModel
 import com.example.games.shelem.model.ShelemPlayMode
@@ -99,6 +101,7 @@ import com.example.hub.SettingsScreen
 import com.example.hub.UpdateAvailableDialog
 import com.example.navigation.GuildHallNavContext
 import com.example.navigation.parlorCardNavGraph
+import com.example.navigation.powerGridNavGraph
 import com.example.navigation.persianCardNavGraph
 import com.example.navigation.strategyBoardNavGraph
 import com.example.navigation.tabletopBoardNavGraph
@@ -162,6 +165,10 @@ object GuildHallRoutes {
     const val WINGSPAN_PASS_AND_PLAY = "wingspan_pass_and_play"
     const val WINGSPAN_NEARBY = "wingspan_nearby"
     const val WINGSPAN_MATCH = "wingspan_match"
+    const val POWERGRID_TUTORIAL = "powergrid_tutorial"
+    const val POWERGRID_PASS_AND_PLAY = "powergrid_pass_and_play"
+    const val POWERGRID_NEARBY = "powergrid_nearby"
+    const val POWERGRID_MATCH = "powergrid_match"
 
     fun gameLauncher(gameId: String): String = "game_launcher/$gameId"
     fun playerProfile(uid: String? = null): String =
@@ -212,6 +219,7 @@ fun GuildHallApp(
     monopolyViewModel: MonopolySessionViewModel = viewModel(),
     catanViewModel: CatanSessionViewModel = viewModel(),
     wingspanViewModel: WingspanSessionViewModel = viewModel(),
+    powerGridViewModel: PowerGridSessionViewModel = viewModel(),
 ) {
     val navController = rememberNavController()
     val uiStateState = viewModel.uiState.collectAsStateWithLifecycle()
@@ -237,6 +245,8 @@ fun GuildHallApp(
     val catanNearbyState by catanViewModel.nearbyState.collectAsStateWithLifecycle()
     val wingspanUiState by wingspanViewModel.uiState.collectAsStateWithLifecycle()
     val wingspanNearbyState by wingspanViewModel.nearbyState.collectAsStateWithLifecycle()
+    val powerGridUiState by powerGridViewModel.uiState.collectAsStateWithLifecycle()
+    val powerGridNearbyState by powerGridViewModel.nearbyState.collectAsStateWithLifecycle()
 
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
@@ -298,6 +308,17 @@ fun GuildHallApp(
             }
             if (!tab.isNullOrBlank()) WingspanDebug.requestPanel(tab)
             navController.navigate(GuildHallRoutes.WINGSPAN_MATCH) { launchSingleTop = true }
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (!BuildConfig.DEBUG) return@LaunchedEffect
+        val activity = context as? android.app.Activity ?: return@LaunchedEffect
+        val intent = activity.intent ?: return@LaunchedEffect
+        val scenarioId = intent.getStringExtra("powergrid_debug_scenario")
+        if (scenarioId.isNullOrBlank()) return@LaunchedEffect
+        com.example.games.powergrid.debug.PowerGridDebugScenarios.build(scenarioId)?.let { state ->
+            powerGridViewModel.debugLoadState(state)
+            navController.navigate(GuildHallRoutes.POWERGRID_MATCH) { launchSingleTop = true }
         }
     }
 
@@ -541,6 +562,38 @@ fun GuildHallApp(
         }
     }
 
+    val currentBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = currentBackStackEntry?.destination?.route
+
+    // Sync shared GuildHall sound, profile, online room, Daily Missions & match statistics with PowerGridSessionViewModel
+    LaunchedEffect(viewModel.soundManager) {
+        powerGridViewModel.attachSoundManager(viewModel.soundManager)
+    }
+    LaunchedEffect(uiState.localDisplayName, uiState.localAvatarId) {
+        powerGridViewModel.syncProfile(uiState.localDisplayName, uiState.localAvatarId)
+    }
+    LaunchedEffect(uiState.activeOnlineRoom, currentRoute) {
+        val onOnlineRoute = currentRoute == GuildHallRoutes.ONLINE_LOUNGE_PATTERN ||
+            currentRoute == GuildHallRoutes.POWERGRID_MATCH
+        if (onOnlineRoute) {
+            powerGridViewModel.syncOnlineRoom(uiState.activeOnlineRoom)
+        } else if (powerGridUiState.isOnline) {
+            // The user backed out of the online lounge/match into a local route; never let a
+            // later host start hijack a local Pass & Play or Nearby match.
+            powerGridViewModel.syncOnlineRoom(null)
+        }
+    }
+    LaunchedEffect(powerGridViewModel) {
+        powerGridViewModel.missionEvents.collect { event ->
+            viewModel.recordExternalMissionEvent(event)
+        }
+    }
+    LaunchedEffect(powerGridViewModel) {
+        powerGridViewModel.matchCompletions.collect { summary ->
+            viewModel.recordPowerGridMatchCompletion(summary)
+        }
+    }
+
     // Automatically transition into the active Match Workspace whenever a Nearby or Online host starts a game
     LaunchedEffect(uiState.gameState?.sessionId) {
         if (uiState.gameState != null &&
@@ -641,6 +694,15 @@ fun GuildHallApp(
             }
         }
     }
+    LaunchedEffect(powerGridUiState.matchState?.matchId) {
+        if (powerGridUiState.matchState != null &&
+            navController.currentDestination?.route != GuildHallRoutes.POWERGRID_MATCH
+        ) {
+            navController.navigate(GuildHallRoutes.POWERGRID_MATCH) {
+                launchSingleTop = true
+            }
+        }
+    }
 
     // Shared Local Network Walkie-Talkie Controller (active across all games' Nearby lobbies & local matches)
     val walkieTelemetry = remember(context.applicationContext) {
@@ -653,8 +715,6 @@ fun GuildHallApp(
         )
     }
     val walkieUiState by walkieController.uiState.collectAsStateWithLifecycle()
-    val currentBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = currentBackStackEntry?.destination?.route
 
     DisposableEffect(walkieController) {
         onDispose { walkieController.release() }
@@ -689,6 +749,7 @@ fun GuildHallApp(
             GuildHallRoutes.MONOPOLY_MATCH -> GameCatalog.MONOPOLY_ID
             GuildHallRoutes.CATAN_MATCH -> GameCatalog.CATAN_ID
             GuildHallRoutes.WINGSPAN_MATCH -> GameCatalog.WINGSPAN_ID
+            GuildHallRoutes.POWERGRID_MATCH -> GameCatalog.POWERGRID_ID
             else -> ""
         }
         viewModel.setActiveMatchPresence(activeGame)
@@ -709,6 +770,7 @@ fun GuildHallApp(
         monopolyUiState.matchState == null,
         catanUiState.matchState == null,
         wingspanUiState.matchState == null,
+        powerGridUiState.matchState == null,
         uiState.activeOnlineRoom == null,
     ) {
         if (signedInUid == null || uiState.activeOnlineRoom != null) return@LaunchedEffect
@@ -724,6 +786,7 @@ fun GuildHallApp(
             currentRoute == GuildHallRoutes.MONOPOLY_MATCH && monopolyUiState.matchState == null -> GameCatalog.MONOPOLY_ID
             currentRoute == GuildHallRoutes.CATAN_MATCH && catanUiState.matchState == null -> GameCatalog.CATAN_ID
             currentRoute == GuildHallRoutes.WINGSPAN_MATCH && wingspanUiState.matchState == null -> GameCatalog.WINGSPAN_ID
+            currentRoute == GuildHallRoutes.POWERGRID_MATCH && powerGridUiState.matchState == null -> GameCatalog.POWERGRID_ID
             else -> null
         }
         if (recoveryGameId != null) {
@@ -749,6 +812,7 @@ fun GuildHallApp(
         monopolyUiState.savedLocalMatch,
         catanUiState.savedLocalMatch,
         wingspanUiState.savedLocalMatch,
+        powerGridUiState.savedLocalMatch,
         uiState.savedLocalMatch,
     ) {
         listOfNotNull(
@@ -762,6 +826,7 @@ fun GuildHallApp(
             monopolyUiState.savedLocalMatch,
             catanUiState.savedLocalMatch,
             wingspanUiState.savedLocalMatch,
+            powerGridUiState.savedLocalMatch,
             uiState.savedLocalMatch,
         ).sortedByDescending { it.savedAtEpochMs }
     }
@@ -838,6 +903,13 @@ fun GuildHallApp(
                     navController.navigate(GuildHallRoutes.WINGSPAN_PASS_AND_PLAY) { launchSingleTop = true }
                 }
             }
+            GameCatalog.POWERGRID_ID -> {
+                if (powerGridViewModel.resumeSavedLocalMatch()) {
+                    navController.navigate(GuildHallRoutes.POWERGRID_MATCH) { launchSingleTop = true }
+                } else {
+                    navController.navigate(GuildHallRoutes.POWERGRID_PASS_AND_PLAY) { launchSingleTop = true }
+                }
+            }
             else -> {
                 if (viewModel.resumeSavedLocalMatch()) {
                     navController.navigate(GuildHallRoutes.CHINATOWN_MATCH) { launchSingleTop = true }
@@ -889,6 +961,10 @@ fun GuildHallApp(
             GameCatalog.WINGSPAN_ID -> {
                 wingspanViewModel.discardSavedLocalMatch()
                 navController.navigate(GuildHallRoutes.WINGSPAN_PASS_AND_PLAY) { launchSingleTop = true }
+            }
+            GameCatalog.POWERGRID_ID -> {
+                powerGridViewModel.discardSavedLocalMatch()
+                navController.navigate(GuildHallRoutes.POWERGRID_PASS_AND_PLAY) { launchSingleTop = true }
             }
             else -> {
                 viewModel.discardSavedLocalMatch()
@@ -944,6 +1020,15 @@ fun GuildHallApp(
         marsUiState.localPlayerId,
         marsUiState.localDisplayName,
         marsUiState.localAvatarId,
+        powerGridNearbyState.connectedEndpoints,
+        powerGridNearbyState.activeGameId,
+        powerGridUiState.nearbyRoster,
+        powerGridUiState.nearbyVoiceChatEnabled,
+        powerGridUiState.matchState?.matchId,
+        powerGridUiState.matchState?.players,
+        powerGridUiState.localPlayerId,
+        powerGridUiState.localPlayerName,
+        powerGridUiState.localAvatarId,
     ) {
         val activeOnlineRoom = uiState.activeOnlineRoom
         val isOnOnlineMatchOrLounge = (
@@ -960,7 +1045,8 @@ fun GuildHallApp(
             (currentRoute == GuildHallRoutes.HAFT_KHABIS_MATCH && haftKhabisUiState.matchState?.mode == HaftKhabisPlayMode.ONLINE) ||
             (currentRoute == GuildHallRoutes.MONOPOLY_MATCH && monopolyUiState.isOnline) ||
             (currentRoute == GuildHallRoutes.CATAN_MATCH && catanUiState.isOnline) ||
-            (currentRoute == GuildHallRoutes.WINGSPAN_MATCH && wingspanUiState.isOnline)
+            (currentRoute == GuildHallRoutes.WINGSPAN_MATCH && wingspanUiState.isOnline) ||
+            (currentRoute == GuildHallRoutes.POWERGRID_MATCH && powerGridUiState.isOnline)
 
         val chinatownLocalConnected = nearbyState.connectedEndpoints.isNotEmpty() &&
             nearbyState.activeGameId == GameCatalog.CHINATOWN_ID
@@ -968,6 +1054,8 @@ fun GuildHallApp(
             riskNearbyState.activeGameId == GameCatalog.RISK_ID
         val marsLocalConnected = marsNearbyState.connectedEndpoints.isNotEmpty() &&
             marsNearbyState.activeGameId == GameCatalog.MARS_ID
+        val powerGridLocalConnected = powerGridNearbyState.connectedEndpoints.isNotEmpty() &&
+            powerGridNearbyState.activeGameId == GameCatalog.POWERGRID_ID
 
         val chinatownLocalActive = uiState.nearbyVoiceChatEnabled &&
             chinatownLocalConnected &&
@@ -977,6 +1065,9 @@ fun GuildHallApp(
             !isOnOnlineMatchOrLounge
         val marsLocalActive = marsUiState.nearbyVoiceChatEnabled &&
             marsLocalConnected &&
+            !isOnOnlineMatchOrLounge
+        val powerGridLocalActive = powerGridUiState.nearbyVoiceChatEnabled &&
+            powerGridLocalConnected &&
             !isOnOnlineMatchOrLounge
 
         val onlineVoiceActive = uiState.onlineVoiceChatEnabled &&
@@ -994,6 +1085,7 @@ fun GuildHallApp(
                 hasActiveDirectOnlineCall = activeDirectCall != null && signedInUid != null,
                 onlineRoomVoiceActive = onlineVoiceActive,
                 marsLocalActive = marsLocalActive,
+                powerGridLocalActive = powerGridLocalActive,
             )
         ) {
             WalkieVoiceSessionTarget.LOCAL_NEARBY_CHINATOWN -> {
@@ -1136,6 +1228,60 @@ fun GuildHallApp(
                     localPlayerId = marsUiState.localPlayerId,
                     localDisplayName = marsUiState.localDisplayName,
                     localAvatarId = marsUiState.localAvatarId,
+                    peers = peers,
+                )
+                if (activeDirectCall != null && signedInUid != null) {
+                    val partnerUid = activeDirectCall.partnerUid(signedInUid)
+                    if (peers.any { it.onlineUid == partnerUid }) {
+                        viewModel.endActiveDirectCall()
+                    }
+                }
+            }
+            WalkieVoiceSessionTarget.LOCAL_NEARBY_POWERGRID -> {
+                val rosterUidById = powerGridUiState.nearbyRoster.associate { it.id to it.onlineUid }
+                val hostId = powerGridUiState.nearbyRoster.firstOrNull { it.host }?.id
+                val gamePlayers = powerGridUiState.matchState
+                    ?.takeIf { powerGridUiState.isNearby }
+                    ?.players
+                    ?.filter { !it.isBot }
+                    ?.mapIndexed { idx, p ->
+                        WalkiePeer(
+                            playerId = p.id,
+                            displayName = p.name,
+                            avatarId = p.avatarId,
+                            isHost = hostId?.let { p.id == it } ?: (idx == 0),
+                            onlineUid = rosterUidById[p.id],
+                        )
+                    }
+                    .orEmpty()
+                val rosterPeers = powerGridUiState.nearbyRoster
+                    .filter { !it.isBot }
+                    .map { seat ->
+                        WalkiePeer(
+                            playerId = seat.id,
+                            displayName = seat.name,
+                            avatarId = seat.avatarId,
+                            isHost = seat.host,
+                            onlineUid = seat.onlineUid,
+                        )
+                    }
+                val fallbackPeers = powerGridNearbyState.connectedEndpoints.map { (epId, epName) ->
+                    WalkiePeer(
+                        playerId = epId,
+                        displayName = epName,
+                        isHost = epId == powerGridNearbyState.hostEndpointId,
+                    )
+                }
+                val peers = when {
+                    gamePlayers.any { it.playerId != powerGridUiState.localPlayerId } -> gamePlayers
+                    rosterPeers.any { it.playerId != powerGridUiState.localPlayerId } -> rosterPeers
+                    else -> fallbackPeers
+                }
+                walkieController.syncNearbySession(
+                    manager = powerGridViewModel.nearbyManager,
+                    localPlayerId = powerGridUiState.localPlayerId,
+                    localDisplayName = powerGridUiState.localPlayerName,
+                    localAvatarId = powerGridUiState.localAvatarId,
                     peers = peers,
                 )
                 if (activeDirectCall != null && signedInUid != null) {
@@ -1307,6 +1453,7 @@ fun GuildHallApp(
         heartsViewModel,
         haftKhabisViewModel,
         monopolyViewModel,
+        powerGridViewModel,
         walkieController,
     ) {
         val observer = LifecycleEventObserver { _, event ->
@@ -1321,6 +1468,7 @@ fun GuildHallApp(
                     heartsViewModel.persistActiveMatchOnBackground()
                     haftKhabisViewModel.persistActiveMatchOnBackground()
                     monopolyViewModel.persistActiveMatchOnBackground()
+                    powerGridViewModel.onAppBackgrounded()
                     viewModel.soundManager.pauseMusic()
                     walkieController.pauseForLifecycleBackground()
                     viewModel.markActiveRoomPresenceForLifecycle(inForeground = false)
@@ -1345,6 +1493,7 @@ fun GuildHallApp(
                     monopolyViewModel.onAppForegrounded()
                     catanViewModel.onAppForegrounded()
                     wingspanViewModel.onAppForegrounded()
+                    powerGridViewModel.onAppForegrounded()
                 }
                 else -> Unit
             }
@@ -1622,6 +1771,7 @@ fun GuildHallApp(
                         GameCatalog.MONOPOLY_ID -> monopolyUiState.savedLocalMatch
                         GameCatalog.CATAN_ID -> catanUiState.savedLocalMatch
                         GameCatalog.WINGSPAN_ID -> wingspanUiState.savedLocalMatch
+                        GameCatalog.POWERGRID_ID -> powerGridUiState.savedLocalMatch
                         else -> uiState.savedLocalMatch
                     }
                     GameLauncherScreen(
@@ -1692,6 +1842,11 @@ fun GuildHallApp(
                                     GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.WINGSPAN_PASS_AND_PLAY)
                                     GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                                 }
+                                GameCatalog.POWERGRID_ID -> when (mode) {
+                                    GuildPlayMode.NEARBY_LOCAL -> navController.navigate(GuildHallRoutes.POWERGRID_NEARBY)
+                                    GuildPlayMode.PASS_AND_PLAY -> navController.navigate(GuildHallRoutes.POWERGRID_PASS_AND_PLAY)
+                                    GuildPlayMode.ONLINE -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
+                                }
                                 else -> navController.navigate(GuildHallRoutes.onlineLounge(game.gameId))
                             }
                         },
@@ -1728,6 +1883,9 @@ fun GuildHallApp(
                                     launchSingleTop = true
                                 }
                                 GameCatalog.WINGSPAN_ID -> navController.navigate(GuildHallRoutes.WINGSPAN_TUTORIAL) {
+                                    launchSingleTop = true
+                                }
+                                GameCatalog.POWERGRID_ID -> navController.navigate(GuildHallRoutes.POWERGRID_TUTORIAL) {
                                     launchSingleTop = true
                                 }
                             }
@@ -1790,6 +1948,7 @@ fun GuildHallApp(
                                     GameCatalog.MONOPOLY_ID -> monopolyViewModel.startOnlineMatchAsHost(activeRoom)
                                     GameCatalog.CATAN_ID -> catanViewModel.startOnlineMatchAsHost(activeRoom)
                                     GameCatalog.WINGSPAN_ID -> wingspanViewModel.startOnlineMatchAsHost(activeRoom)
+                                    GameCatalog.POWERGRID_ID -> powerGridViewModel.startOnlineMatchAsHost(activeRoom)
                                     else -> viewModel.startOnlineMatchAsHost()
                                 }
                             }
@@ -1825,6 +1984,9 @@ fun GuildHallApp(
                                 }
                                 GameCatalog.WINGSPAN_ID -> if (wingspanUiState.matchState != null) {
                                     navController.navigate(GuildHallRoutes.WINGSPAN_MATCH) { launchSingleTop = true }
+                                }
+                                GameCatalog.POWERGRID_ID -> if (powerGridUiState.matchState != null) {
+                                    navController.navigate(GuildHallRoutes.POWERGRID_MATCH) { launchSingleTop = true }
                                 }
                                 else -> if (uiState.gameState != null) {
                                     navController.navigate(GuildHallRoutes.CHINATOWN_MATCH) { launchSingleTop = true }
@@ -1881,6 +2043,10 @@ fun GuildHallApp(
                                         overrideSeats = finalSeats,
                                     )
                                     GameCatalog.WINGSPAN_ID -> wingspanViewModel.startOnlineMatchAsHost(
+                                        room = activeRoom,
+                                        overrideSeats = finalSeats,
+                                    )
+                                    GameCatalog.POWERGRID_ID -> powerGridViewModel.startOnlineMatchAsHost(
                                         room = activeRoom,
                                         overrideSeats = finalSeats,
                                     )
@@ -1942,6 +2108,23 @@ fun GuildHallApp(
                         onSetHeartsJackOfDiamondsBonus = heartsViewModel::setJackOfDiamondsBonus,
                         haftKhabisMatchMode = haftKhabisUiState.matchMode,
                         onSelectHaftKhabisMatchMode = haftKhabisViewModel::setMatchMode,
+                        onUpdatePowerGridOnlineOptions = { options ->
+                            val modules = (options["modules"] as? List<*>)
+                                ?.mapNotNull { raw ->
+                                    (raw as? String)?.let { name ->
+                                        runCatching { PowerGridModule.valueOf(name) }.getOrNull()
+                                    }
+                                }
+                                ?.toSet()
+                                .orEmpty()
+                            val fabled = options["fabledCardId"] as? String
+                            powerGridViewModel.setOnlineOptions(modules, fabled)
+                            viewModel.updateOnlineLobbyBoardOptions(
+                                expectedGameId = GameCatalog.POWERGRID_ID,
+                                optionsEntries = options,
+                                failureMessage = "Could not update Power Grid options.",
+                            )
+                        },
                         onBack = { navController.popBackStack() },
                     )
                 }
@@ -1973,6 +2156,10 @@ fun GuildHallApp(
                 wingspanNavGraph(
                     ctx = navContext,
                     wingspanViewModel = wingspanViewModel,
+                )
+                powerGridNavGraph(
+                    ctx = navContext,
+                    powerGridViewModel = powerGridViewModel,
                 )
             }
 

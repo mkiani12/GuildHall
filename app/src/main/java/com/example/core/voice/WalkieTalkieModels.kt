@@ -153,6 +153,7 @@ enum class WalkieVoiceSessionTarget {
     LOCAL_NEARBY_CHINATOWN,
     LOCAL_NEARBY_RISK,
     LOCAL_NEARBY_MARS,
+    LOCAL_NEARBY_POWERGRID,
     DIRECT_ONLINE_CALL,
     ONLINE_ROOM,
     NONE,
@@ -170,10 +171,12 @@ object WalkieSessionPriorityResolver {
         hasActiveDirectOnlineCall: Boolean,
         onlineRoomVoiceActive: Boolean,
         marsLocalActive: Boolean = false,
+        powerGridLocalActive: Boolean = false,
     ): WalkieVoiceSessionTarget = when {
         chinatownLocalActive -> WalkieVoiceSessionTarget.LOCAL_NEARBY_CHINATOWN
         riskLocalActive -> WalkieVoiceSessionTarget.LOCAL_NEARBY_RISK
         marsLocalActive -> WalkieVoiceSessionTarget.LOCAL_NEARBY_MARS
+        powerGridLocalActive -> WalkieVoiceSessionTarget.LOCAL_NEARBY_POWERGRID
         hasActiveDirectOnlineCall -> WalkieVoiceSessionTarget.DIRECT_ONLINE_CALL
         onlineRoomVoiceActive -> WalkieVoiceSessionTarget.ONLINE_ROOM
         else -> WalkieVoiceSessionTarget.NONE

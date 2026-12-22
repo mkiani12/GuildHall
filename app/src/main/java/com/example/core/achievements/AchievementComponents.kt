@@ -177,6 +177,11 @@ fun achievementIcon(id: AchievementId): ImageVector = when (id) {
     AchievementId.WINGSPAN_ALL_EXPANSIONS -> Icons.Default.Public
     AchievementId.WINGSPAN_FULL_TABLE -> Icons.Default.WorkspacePremium
     AchievementId.WINGSPAN_MASTER_NATURALIST -> Icons.Default.EmojiEvents
+    AchievementId.POWERGRID_FIRST_GRID -> Icons.Default.Bolt
+    AchievementId.POWERGRID_GRID_ARCHITECT -> Icons.Default.Domain
+    AchievementId.POWERGRID_FULL_EXPANSION -> Icons.Default.Public
+    AchievementId.POWERGRID_FULL_TABLE -> Icons.Default.WorkspacePremium
+    AchievementId.POWERGRID_MASTER_ENGINEER -> Icons.Default.EmojiEvents
 }
 
 fun achievementTierAccent(tier: AchievementTier): Color = when (tier) {

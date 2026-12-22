@@ -107,6 +107,7 @@ import com.example.games.risk.ui.components.RiskRulesAndContinentsDialog
 import com.example.games.shelem.ui.ShelemStringBundle
 import com.example.games.shelem.ui.components.ShelemRulesCodexDialog
 import com.example.games.wingspan.ui.components.WingspanRulesDialog
+import com.example.games.powergrid.ui.components.PowerGridRulesDialog
 
 /**
  * Collector's Edition Game Launcher for every title in [GameCatalog]:
@@ -762,6 +763,10 @@ fun GameLauncherScreen(
                 onDismiss = { showRulesSheet = false },
             )
             GameCatalog.WINGSPAN_ID -> WingspanRulesDialog(
+                isPersian = strings.isPersian,
+                onDismiss = { showRulesSheet = false },
+            )
+            GameCatalog.POWERGRID_ID -> PowerGridRulesDialog(
                 isPersian = strings.isPersian,
                 onDismiss = { showRulesSheet = false },
             )

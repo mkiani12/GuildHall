@@ -75,6 +75,11 @@ enum class AchievementId {
     WINGSPAN_ALL_EXPANSIONS,
     WINGSPAN_FULL_TABLE,
     WINGSPAN_MASTER_NATURALIST,
+    POWERGRID_FIRST_GRID,
+    POWERGRID_GRID_ARCHITECT,
+    POWERGRID_FULL_EXPANSION,
+    POWERGRID_FULL_TABLE,
+    POWERGRID_MASTER_ENGINEER,
 }
 
 data class AchievementSpec(
@@ -647,6 +652,51 @@ object AchievementCatalog {
             descEn = "Score 100 or more victory points in a single Wingspan expedition.",
             descFa = "در یک سفر وینگ‌اسپن ۱۰۰ امتیاز یا بیشتر کسب کنید.",
             gameId = GameCatalog.WINGSPAN_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.POWERGRID_FIRST_GRID,
+            tier = AchievementTier.BRONZE,
+            titleEn = "First Connection",
+            titleFa = "نخستین اتصال",
+            descEn = "Complete your first Power Grid match.",
+            descFa = "نخستین مسابقه شبکه برق خود را به پایان برسانید.",
+            gameId = GameCatalog.POWERGRID_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.POWERGRID_GRID_ARCHITECT,
+            tier = AchievementTier.GOLD,
+            titleEn = "Grid Architect",
+            titleFa = "معمار شبکه",
+            descEn = "Win a Power Grid match while able to power 17 or more cities.",
+            descFa = "یک مسابقه شبکه برق را ببرید و توان برق‌رسانی به ۱۷ شهر یا بیشتر داشته باشید.",
+            gameId = GameCatalog.POWERGRID_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.POWERGRID_FULL_EXPANSION,
+            tier = AchievementTier.SILVER,
+            titleEn = "Full Expansion Grid",
+            titleFa = "شبکه با همه بسته‌ها",
+            descEn = "Finish a Power Grid match with all ten expansion modules enabled.",
+            descFa = "یک مسابقه شبکه برق را با هر ده ماژول الحاقی فعال به پایان برسانید.",
+            gameId = GameCatalog.POWERGRID_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.POWERGRID_FULL_TABLE,
+            tier = AchievementTier.SILVER,
+            titleEn = "Six-Engineer Table",
+            titleFa = "میز شش‌مهندسه",
+            descEn = "Finish a six-player Power Grid match.",
+            descFa = "یک مسابقه شش‌نفره شبکه برق را به پایان برسانید.",
+            gameId = GameCatalog.POWERGRID_ID,
+        ),
+        AchievementSpec(
+            id = AchievementId.POWERGRID_MASTER_ENGINEER,
+            tier = AchievementTier.IMPERIAL,
+            titleEn = "Master Engineer",
+            titleFa = "مهندس ارشد",
+            descEn = "Power 18 cities in a match, or win with 150+ Elektro.",
+            descFa = "در یک مسابقه به ۱۸ شهر برق برسانید یا با ۱۵۰+ الکترو برنده شوید.",
+            gameId = GameCatalog.POWERGRID_ID,
         ),
     )
 
@@ -1327,6 +1377,62 @@ object AchievementEvaluator {
         val matchMilestones = mutableListOf<UnlockedBadgeAward>()
 
         for (spec in AchievementCatalog.byGame(GameCatalog.WINGSPAN_ID)) {
+            if (spec.id !in earned) continue
+            val isFirst = spec.id.name !in existingState.unlockedIds
+            val award = UnlockedBadgeAward(
+                spec = spec,
+                earnedByPlayerName = playerName,
+                earnedByAvatarId = avatarId,
+                isFirstTimeUnlock = isFirst,
+            )
+            matchMilestones.add(award)
+            if (isFirst) {
+                newlyUnlocked.add(award)
+                updatedUnlockedIds.add(spec.id.name)
+                updatedTimestamps[spec.id.name] = nowEpochMs
+            }
+        }
+
+        val updatedState = existingState.copy(
+            unlockedIds = updatedUnlockedIds,
+            unlockedAtEpochMs = updatedTimestamps,
+            matchesCompleted = existingState.matchesCompleted + 1,
+            totalWins = existingState.totalWins + if (won) 1 else 0,
+        )
+        return MatchAchievementResult(
+            newlyUnlocked = newlyUnlocked,
+            matchMilestones = matchMilestones,
+            updatedState = updatedState,
+        )
+    }
+
+    /**
+     * Evaluates end-of-match Power Grid achievements for the local engineer summary.
+     */
+    fun evaluatePowerGridMatchEnd(
+        playerName: String,
+        avatarId: Int,
+        won: Boolean,
+        localPowerableCities: Int,
+        localMoney: Int,
+        playerCount: Int,
+        modulesCount: Int,
+        existingState: LocalAchievementState,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): MatchAchievementResult {
+        val earned = linkedSetOf<AchievementId>()
+        earned.add(AchievementId.POWERGRID_FIRST_GRID)
+        if (won && localPowerableCities >= 17) earned.add(AchievementId.POWERGRID_GRID_ARCHITECT)
+        if (modulesCount >= 10) earned.add(AchievementId.POWERGRID_FULL_EXPANSION)
+        if (playerCount >= 6) earned.add(AchievementId.POWERGRID_FULL_TABLE)
+        if (localPowerableCities >= 18 || (won && localMoney >= 150)) earned.add(AchievementId.POWERGRID_MASTER_ENGINEER)
+
+        val updatedUnlockedIds = existingState.unlockedIds.toMutableSet()
+        val updatedTimestamps = existingState.unlockedAtEpochMs.toMutableMap()
+        val newlyUnlocked = mutableListOf<UnlockedBadgeAward>()
+        val matchMilestones = mutableListOf<UnlockedBadgeAward>()
+
+        for (spec in AchievementCatalog.byGame(GameCatalog.POWERGRID_ID)) {
             if (spec.id !in earned) continue
             val isFirst = spec.id.name !in existingState.unlockedIds
             val award = UnlockedBadgeAward(

@@ -115,6 +115,10 @@ import com.example.games.risk.model.RiskVictoryMode
 import com.example.games.risk.ui.RiskStringBundle
 import com.example.games.risk.ui.components.RiskMatchOptionsPanel
 import com.example.games.risk.ui.components.RiskOptionsTagMode
+import com.example.games.powergrid.data.PowerGridPlantCatalog
+import com.example.games.powergrid.model.PowerGridMap
+import com.example.games.powergrid.model.PowerGridModule
+import com.example.games.powergrid.ui.PowerGridStrings
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -193,6 +197,7 @@ fun OnlineLoungeScreen(
     onSetHeartsJackOfDiamondsBonus: (Boolean) -> Unit = {},
     haftKhabisMatchMode: com.example.games.haftkhabis.model.HaftKhabisMatchMode = com.example.games.haftkhabis.model.HaftKhabisMatchMode.SINGLE_ROUND,
     onSelectHaftKhabisMatchMode: (com.example.games.haftkhabis.model.HaftKhabisMatchMode) -> Unit = {},
+    onUpdatePowerGridOnlineOptions: (Map<String, Any>) -> Unit = {},
     onBack: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
@@ -469,6 +474,7 @@ fun OnlineLoungeScreen(
                             onSetHeartsJackOfDiamondsBonus = onSetHeartsJackOfDiamondsBonus,
                             haftKhabisMatchMode = haftKhabisMatchMode,
                             onSelectHaftKhabisMatchMode = onSelectHaftKhabisMatchMode,
+                            onUpdatePowerGridOnlineOptions = onUpdatePowerGridOnlineOptions,
                             onInviteFriend = onInviteFriendToActiveRoom,
                             onSendRoomChat = onSendRoomChat,
                             onSetRoomChatOpen = onSetRoomChatOpen,
@@ -986,6 +992,7 @@ private fun OnlineWaitingRoomCard(
     onSetHeartsJackOfDiamondsBonus: (Boolean) -> Unit,
     haftKhabisMatchMode: com.example.games.haftkhabis.model.HaftKhabisMatchMode,
     onSelectHaftKhabisMatchMode: (com.example.games.haftkhabis.model.HaftKhabisMatchMode) -> Unit,
+    onUpdatePowerGridOnlineOptions: (Map<String, Any>) -> Unit = {},
     onInviteFriend: (friendUid: String, friendName: String) -> Unit,
     onSendRoomChat: (String) -> Unit,
     onSetRoomChatOpen: (Boolean) -> Unit,
@@ -1260,6 +1267,99 @@ private fun OnlineWaitingRoomCard(
                     onToggle = onToggleOnlinePreparation,
                     switchTestTag = "online_prep_toggle_switch",
                 )
+            }
+
+            if (room.gameId == GameCatalog.POWERGRID_ID) {
+                val pgStrings = remember(strings.isPersian) { PowerGridStrings(strings.isPersian) }
+                val selectedModuleNames = (room.rawBoardState["modules"] as? List<*>)
+                    ?.mapNotNull { it as? String }
+                    ?.toSet()
+                    .orEmpty()
+                val selectedModules = PowerGridModule.entries.filter { it.name in selectedModuleNames }.toSet()
+                val selectedFabled = room.rawBoardState["fabledCardId"] as? String
+                val editable = isHost && !isOnlineBusy
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("online_powergrid_options_panel"),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (strings.isPersian) "تنظیمات شبکه برق" else "Power Grid Setup",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = if (strings.isPersian) {
+                                "نقشه آلمان · ۲ تا ۶ مهندس · ماژول‌ها هنگام شروع میزبان اعمال می‌شوند"
+                            } else {
+                                "Germany board · 2–6 engineers · modules apply when the host launches"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            PowerGridModule.entries.forEach { module ->
+                                val selected = module in selectedModules
+                                FilterChip(
+                                    selected = selected,
+                                    enabled = editable,
+                                    onClick = {
+                                        val next = if (selected) selectedModules - module else selectedModules + module
+                                        val nextFabled = when {
+                                            PowerGridModule.FABLED !in next -> null
+                                            selectedFabled != null -> selectedFabled
+                                            else -> PowerGridPlantCatalog.fabledCards.firstOrNull()?.id
+                                        }
+                                        onUpdatePowerGridOnlineOptions(
+                                            buildMap<String, Any> {
+                                                put("mapId", PowerGridMap.GERMANY.id)
+                                                put("modules", next.map { it.name })
+                                                if (nextFabled != null) put("fabledCardId", nextFabled)
+                                            },
+                                        )
+                                    },
+                                    label = { Text(pgStrings.module(module), fontSize = 10.sp, maxLines = 1) },
+                                    modifier = Modifier.testTag("online_powergrid_module_${module.id}"),
+                                )
+                            }
+                        }
+                        if (PowerGridModule.FABLED in selectedModules) {
+                            val cards = PowerGridPlantCatalog.fabledCards
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                cards.forEach { card ->
+                                    FilterChip(
+                                        selected = card.id == selectedFabled,
+                                        enabled = editable,
+                                        onClick = {
+                                            onUpdatePowerGridOnlineOptions(
+                                                mapOf(
+                                                    "mapId" to PowerGridMap.GERMANY.id,
+                                                    "modules" to selectedModules.map { it.name },
+                                                    "fabledCardId" to card.id,
+                                                ),
+                                            )
+                                        },
+                                        label = { Text(pgStrings.fabledCard(card), fontSize = 10.sp, maxLines = 1) },
+                                        modifier = Modifier.testTag("online_powergrid_fabled_${card.id}"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Real-Time Room Chat Panel inside Waiting Room
@@ -1707,6 +1807,7 @@ private fun OnlineWaitingRoomCard(
                         GameCatalog.MONOPOLY_ID -> if (strings.isPersian) "آغاز مونوپولی آتلانتیک سیتی" else "Launch Atlantic City Board"
                         GameCatalog.CATAN_ID -> if (strings.isPersian) "آغاز فتح جزیره کاتان" else "Launch Catan Island"
                         GameCatalog.WINGSPAN_ID -> if (strings.isPersian) "آغاز سفر وینگ‌اسپن" else "Launch Wingspan Expedition"
+                        GameCatalog.POWERGRID_ID -> if (strings.isPersian) "آغاز شبکه برق" else "Launch Power Grid"
                         else -> strings.dealYear1Label
                     }
                     Text(

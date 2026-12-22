@@ -187,7 +187,8 @@ service cloud.firestore {
         'CHOOSE_SUIT', 'CHOOSE_TARGET', 'ROUND_SUMMARY',
         'ROLL_DICE', 'RESOLVE_SPACE', 'AUCTION', 'MANAGE_TURN', 'DEBT_RECOVERY',
         'SETUP_SETTLEMENT_1', 'SETUP_ROAD_1', 'SETUP_SETTLEMENT_2', 'SETUP_ROAD_2',
-        'PRE_ROLL', 'GOLD_HARVEST_CHOICE', 'DISCARD_SEVEN', 'MOVE_ROBBER', 'STEAL_CARD', 'MAIN_TURN', 'ROAD_BUILDING_FREE'
+        'PRE_ROLL', 'GOLD_HARVEST_CHOICE', 'DISCARD_SEVEN', 'MOVE_ROBBER', 'STEAL_CARD', 'MAIN_TURN', 'ROAD_BUILDING_FREE',
+        'BUY_RESOURCES', 'BUILD_NETWORK', 'BUREAUCRACY'
       ];
     }
 
@@ -315,7 +316,11 @@ service cloud.firestore {
         'WINGSPAN_ACTION',
         'WINGSPAN_HEARTBEAT',
         'WINGSPAN_DISCONNECT',
-        'WINGSPAN_RECLAIM_SEAT'
+        'WINGSPAN_RECLAIM_SEAT',
+        'POWERGRID_ACTION',
+        'POWERGRID_HEARTBEAT',
+        'POWERGRID_DISCONNECT',
+        'POWERGRID_RECLAIM_SEAT'
       ];
     }
 
@@ -325,7 +330,7 @@ service cloud.firestore {
 
     // Registered GuildHall GameCatalog IDs
     function isValidGameId(gameId) {
-      return gameId in ['chinatown_1965', 'risk_world', 'terraforming_mars', 'dead_of_winter', 'shelem_classic', 'hokm_classic', 'hearts_classic', 'haft_khabis', 'monopoly_classic', 'catan_classic', 'wingspan'];
+      return gameId in ['chinatown_1965', 'risk_world', 'terraforming_mars', 'dead_of_winter', 'shelem_classic', 'hokm_classic', 'hearts_classic', 'haft_khabis', 'monopoly_classic', 'catan_classic', 'wingspan', 'power_grid'];
     }
 
     function isValidMissionGameId(gameId) {
@@ -542,11 +547,11 @@ service cloud.firestore {
 
     function isAllowedExtendedGameMap(m) {
       return m is map &&
-        m.size() <= 8 &&
+        m.size() <= 9 &&
         m.keys().hasOnly([
           'dead_of_winter', 'shelem_classic', 'hokm_classic',
           'hearts_classic', 'haft_khabis', 'monopoly_classic', 'catan_classic',
-          'wingspan'
+          'wingspan', 'power_grid'
         ]);
     }
 
@@ -1032,7 +1037,7 @@ service cloud.firestore {
         incoming().roster.size() == 1 &&
         incoming().status == 'LOBBY' &&
         incoming().year == 1 &&
-        incoming().phase in ['DEAL_LOTS', 'SETUP_CLAIM', 'REINFORCE', 'MARS_CORP_SELECT', 'PLAYER_TURNS', 'BIDDING', 'HAKEM_SELECTION', 'PASSING', 'PLAYING', 'ROLL_DICE', 'SETUP_SETTLEMENT_1'] &&
+        incoming().phase in ['DEAL_LOTS', 'SETUP_CLAIM', 'REINFORCE', 'MARS_CORP_SELECT', 'PLAYER_TURNS', 'BIDDING', 'HAKEM_SELECTION', 'PASSING', 'PLAYING', 'ROLL_DICE', 'SETUP_SETTLEMENT_1', 'AUCTION'] &&
         incoming().revision == 0;
 
       function canUpdateRoomPresence(inc, ext, uid) {

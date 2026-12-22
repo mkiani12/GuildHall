@@ -1343,6 +1343,79 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun recordPowerGridMatchCompletion(completion: com.example.games.powergrid.viewmodel.PowerGridMatchCompletion) {
+        val currentAch = _uiState.value.achievementState
+        val evaluated = AchievementEvaluator.evaluatePowerGridMatchEnd(
+            playerName = completion.localPlayerName,
+            avatarId = completion.localAvatarId,
+            won = completion.wonMatch,
+            localPowerableCities = completion.localPowerableCities,
+            localMoney = completion.localMoney,
+            playerCount = completion.playerCount,
+            modulesCount = completion.modulesUsed.size,
+            existingState = currentAch,
+        )
+        _uiState.update { state ->
+            state.copy(
+                achievementState = evaluated.updatedState,
+                pendingEndGameAwards = evaluated.newlyUnlocked,
+                lastMatchEarnedAwards = evaluated.newlyUnlocked,
+            )
+        }
+        viewModelScope.launch {
+            prefs.saveAchievementState(evaluated.updatedState)
+            val storageMode = when (completion.mode) {
+                com.example.core.registry.GuildPlayMode.ONLINE -> GameMode.ONLINE.name
+                com.example.core.registry.GuildPlayMode.NEARBY_LOCAL -> GameMode.NEARBY_LOCAL.name
+                com.example.core.registry.GuildPlayMode.PASS_AND_PLAY -> GameMode.PASS_AND_PLAY.name
+            }
+            val powerGridPlayerCount = completion.playerCount.coerceIn(2, 6)
+            val poweredCities = completion.localPowerableCities.coerceIn(0, 42)
+            localStorageRepo.recordCompletedMatch(
+                matchKey = "powergrid_${completion.matchId}",
+                gameId = GameCatalog.POWERGRID_ID,
+                mode = storageMode,
+                playerName = completion.localPlayerName,
+                winnerName = completion.winnerName,
+                finalCash = poweredCities,
+                rank = completion.localRank.coerceIn(1, powerGridPlayerCount),
+                playerCount = powerGridPlayerCount,
+                completedBusinesses = completion.localCities.coerceIn(0, 42),
+            )
+            val user = currentOnlineUser()
+            if (user != null) {
+                getFirestoreRepo()?.archiveMatchRecord(
+                    MatchRecord(
+                        gameId = GameCatalog.POWERGRID_ID,
+                        mode = storageMode,
+                        playerName = completion.localPlayerName,
+                        winnerName = completion.winnerName,
+                        finalCash = poweredCities,
+                        rank = completion.localRank.coerceIn(1, powerGridPlayerCount),
+                        playerCount = powerGridPlayerCount,
+                        completedBusinesses = completion.localCities.coerceIn(0, 42),
+                    ),
+                )
+                if (storageMode == GameMode.ONLINE.name) {
+                    val verifiedRoomCode = completion.onlineRoomCode
+                        ?: _uiState.value.activeOnlineRoomCode
+                        ?: _uiState.value.activeOnlineRoom?.roomCode
+                    if (!verifiedRoomCode.isNullOrBlank()) {
+                        getLeaderboardRepo()?.recordOnlineMatchResult(
+                            roomCode = verifiedRoomCode,
+                            gameId = GameCatalog.POWERGRID_ID,
+                            won = completion.wonMatch,
+                            playerCount = powerGridPlayerCount,
+                            rank = completion.localRank.coerceIn(1, powerGridPlayerCount),
+                            displayName = _uiState.value.localDisplayName.ifBlank { user.displayName ?: completion.localPlayerName },
+                            avatarId = _uiState.value.localAvatarId,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     fun recordCatanMatchCompletion(completion: com.example.games.catan.viewmodel.CatanMatchCompletion) {
         val currentAch = _uiState.value.achievementState
         val evaluated = AchievementEvaluator.evaluateCatanMatchEnd(
@@ -3410,6 +3483,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         return when {
             explicitMatch == GameCatalog.RISK_ID -> "Playing Risk" to GameCatalog.RISK_ID
             explicitMatch == GameCatalog.MARS_ID -> "Playing Terraforming Mars" to GameCatalog.MARS_ID
+            explicitMatch == GameCatalog.POWERGRID_ID -> "Playing Power Grid" to GameCatalog.POWERGRID_ID
             explicitMatch == GameCatalog.CHINATOWN_ID || snap.gameState != null ->
                 "Playing Chinatown" to GameCatalog.CHINATOWN_ID
             snap.activeOnlineRoom?.status == "LOBBY" ->

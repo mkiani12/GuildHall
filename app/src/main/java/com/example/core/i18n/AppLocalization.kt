@@ -547,6 +547,7 @@ interface AppStrings {
         GameCatalog.MONOPOLY_ID -> if (isPersian) "تخته آتلانتیک سیتی" else "Atlantic City Board"
         GameCatalog.CATAN_ID -> if (isPersian) "جزیره کاتان · ${digits(completedBusinesses)} شهر" else "Catan Island · ${digits(completedBusinesses)} cities"
         GameCatalog.WINGSPAN_ID -> if (isPersian) "سفر وینگ‌اسپن · ${digits(completedBusinesses)} پرنده" else "Wingspan Expedition · ${digits(completedBusinesses)} birds"
+        GameCatalog.POWERGRID_ID -> if (isPersian) "شبکه برق · ${digits(completedBusinesses)} شهر" else "Power Grid · ${digits(completedBusinesses)} cities"
         else -> "${digits(completedBusinesses)} $completedShopsUnit"
     }
 
@@ -564,6 +565,7 @@ interface AppStrings {
         }
         GameCatalog.CATAN_ID -> "${digits(finalCash)} $matchMetricVpSuffix"
         GameCatalog.WINGSPAN_ID -> "${digits(finalCash)} $matchMetricVpSuffix"
+        GameCatalog.POWERGRID_ID -> if (isPersian) "${digits(finalCash)} شهر برق‌دار" else "${digits(finalCash)} powered"
         GameCatalog.MONOPOLY_ID -> formatUsd(finalCash)
         else -> formatUsd(finalCash)
     }
@@ -732,6 +734,19 @@ interface AppStrings {
                 "FIELD GUIDE · 4 ROUNDS",
                 "How to Play Wingspan",
                 "Learn the forest, grassland, and wetland actions, 72 real birds, round goals, and the European, Oceania, Asia & Americas expansions.",
+            )
+        }
+        com.example.core.registry.GameCatalog.POWERGRID_ID -> if (isPersian) {
+            Triple(
+                "آکادمی شبکه · ۲۰ نقشه · ۱۰ ماژول",
+                "آموزش شبکه برق",
+                "مزایده نیروگاه، بازار سوخت، ساخت شبکه، بوروکراسی، مراحل ۱ تا ۳، ۱۷ شهر پایان بازی و همه نقشه‌ها و بسته‌های رسمی را بیاموزید.",
+            )
+        } else {
+            Triple(
+                "GRID ACADEMY · 20 MAPS · 10 MODULES",
+                "How to Play Power Grid",
+                "Learn plant auctions, fuel markets, network building, bureaucracy, Steps 1–3, the 17-city end trigger, and every official map and module.",
             )
         }
         com.example.core.registry.GameCatalog.MONOPOLY_ID -> if (isPersian) {

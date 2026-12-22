@@ -13,6 +13,8 @@ import com.example.games.mars.model.MarsPhase
 import com.example.games.mars.model.MarsPlayMode
 import com.example.games.monopoly.model.MonopolyGameState
 import com.example.games.monopoly.model.MonopolyPhase
+import com.example.games.powergrid.model.PowerGridMatchState
+import com.example.games.powergrid.model.PowerGridPhase
 import com.example.games.risk.model.RiskGameState
 import com.example.games.risk.model.RiskPhase
 import com.example.games.shelem.model.ShelemMatchState
@@ -179,6 +181,7 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
         GameCatalog.MONOPOLY_ID -> File(storageDir, "monopoly_local.json")
         GameCatalog.CATAN_ID -> File(storageDir, "catan_local.json")
         GameCatalog.WINGSPAN_ID -> File(storageDir, "wingspan_local.json")
+        GameCatalog.POWERGRID_ID -> File(storageDir, "powergrid_local.json")
         else -> null
     }
 
@@ -229,6 +232,7 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
             GameCatalog.MONOPOLY_ID,
             GameCatalog.CATAN_ID,
             GameCatalog.WINGSPAN_ID,
+            GameCatalog.POWERGRID_ID,
             GameCatalog.CHINATOWN_ID,
         )
 
@@ -465,6 +469,32 @@ class ActiveMatchPersistenceStore(private val storageDir: File) {
                 playerCount = state.players.size,
                 progressEn = "Round ${state.round}/${WingspanRules.ROUNDS} · $leadingBirds birds · ${state.actionCounter} actions",
                 progressFa = "دور ${toPersianDigits(state.round)} از ${toPersianDigits(WingspanRules.ROUNDS)} · ${toPersianDigits(leadingBirds)} پرنده",
+                savedAtEpochMs = savedAtEpochMs,
+            )
+        }
+
+        fun buildPowerGridSummary(
+            state: PowerGridMatchState,
+            viewingPlayerId: String?,
+            savedAtEpochMs: Long = System.currentTimeMillis(),
+        ): SavedLocalMatchSummary {
+            val (phaseEn, phaseFa) = when (state.phase) {
+                PowerGridPhase.AUCTION -> "Auction" to "مزایده"
+                PowerGridPhase.BUY_RESOURCES -> "Buy Fuel" to "خرید سوخت"
+                PowerGridPhase.BUILD_NETWORK -> "Build Grid" to "ساخت شبکه"
+                PowerGridPhase.BUREAUCRACY -> "Bureaucracy" to "بوروکراسی"
+                PowerGridPhase.GAME_OVER -> "Final Scoring" to "امتیازدهی نهایی"
+            }
+            val topCities = state.players.maxOfOrNull { it.cityCount } ?: 0
+            return SavedLocalMatchSummary(
+                gameId = GameCatalog.POWERGRID_ID,
+                sessionId = state.matchId,
+                playMode = "PASS_AND_PLAY",
+                viewingPlayerId = viewingPlayerId,
+                playerNames = state.players.map { it.name },
+                playerCount = state.players.size,
+                progressEn = "${state.map.titleEn} · Round ${state.round} · Step ${state.step} · $topCities cities · $phaseEn",
+                progressFa = "${state.map.titleFa} · دور ${toPersianDigits(state.round)} · مرحله ${toPersianDigits(state.step)} · ${toPersianDigits(topCities)} شهر · $phaseFa",
                 savedAtEpochMs = savedAtEpochMs,
             )
         }

@@ -868,6 +868,16 @@ class WalkieTalkieTest {
                 onlineRoomVoiceActive = true,
             ),
         )
+        assertEquals(
+            WalkieVoiceSessionTarget.LOCAL_NEARBY_POWERGRID,
+            WalkieSessionPriorityResolver.resolve(
+                chinatownLocalActive = false,
+                riskLocalActive = false,
+                hasActiveDirectOnlineCall = true,
+                onlineRoomVoiceActive = true,
+                powerGridLocalActive = true,
+            ),
+        )
 
         // 2. When NOT connected locally, direct online calls and online rooms resolve normally
         assertEquals(

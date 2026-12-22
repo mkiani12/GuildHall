@@ -7,6 +7,7 @@ import com.example.core.multiplayer.firebase.FirestoreOnlineRepository
 import com.example.core.multiplayer.model.GameMode
 import com.example.core.multiplayer.model.LobbySeat
 import com.example.core.multiplayer.nearby.NearbySeatReconciler
+import com.example.core.profile.PlayerNameUtils
 import com.example.core.registry.GameCatalog
 import com.example.core.registry.GuildPlayMode
 import com.example.games.chinatown.engine.ChinatownBoardLayout
@@ -49,7 +50,7 @@ import kotlin.random.Random
 class ContributingGuideComplianceTest {
 
     @Test
-    fun `GameCatalog registers all eleven games with EN and FA metadata and supported modes`() {
+    fun `GameCatalog registers all twelve games with EN and FA metadata and supported modes`() {
         val ids = GameCatalog.allGames.map { it.gameId }.toSet()
         assertEquals(
             setOf(
@@ -64,6 +65,7 @@ class ContributingGuideComplianceTest {
                 GameCatalog.MONOPOLY_ID,
                 GameCatalog.CATAN_ID,
                 GameCatalog.WINGSPAN_ID,
+                GameCatalog.POWERGRID_ID,
             ),
             ids,
         )
@@ -550,6 +552,7 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/monopoly/ui/screens/MonopolyLobbyScreens.kt",
             "app/src/main/java/com/example/games/catan/ui/screens/CatanLobbyScreens.kt",
             "app/src/main/java/com/example/games/wingspan/ui/screens/WingspanSetupAndTutorialScreens.kt",
+            "app/src/main/java/com/example/games/powergrid/ui/screens/PowerGridLobbyScreens.kt",
         )
         lobbyFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
@@ -570,6 +573,7 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/monopoly/ui/screens/MonopolyMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/catan/ui/screens/CatanMatchWorkspaceScreen.kt",
             "app/src/main/java/com/example/games/wingspan/ui/screens/WingspanMatchScreen.kt",
+            "app/src/main/java/com/example/games/powergrid/ui/screens/PowerGridMatchScreen.kt",
         )
         workspaceFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
@@ -588,6 +592,7 @@ class ContributingGuideComplianceTest {
             "app/src/main/java/com/example/games/monopoly/ui/components/MonopolyLandscapeTopHud.kt",
             "app/src/main/java/com/example/games/catan/ui/components/CatanLandscapeTopHud.kt",
             "app/src/main/java/com/example/games/wingspan/ui/screens/WingspanMatchScreen.kt",
+            "app/src/main/java/com/example/games/powergrid/ui/screens/PowerGridMatchScreen.kt",
         )
         hudFiles.forEach { relPath ->
             val src = File(repoRoot, relPath).readText()
@@ -697,7 +702,7 @@ class ContributingGuideComplianceTest {
         // Verify all 10 game folders are present under games/
         val discoveredGames = gamesRoot.listFiles()?.filter { it.isDirectory }?.map { it.name }?.toSet().orEmpty()
         assertEquals(
-            setOf("catan", "chinatown", "deadofwinter", "haftkhabis", "hearts", "hokm", "mars", "monopoly", "risk", "shelem", "wingspan"),
+            setOf("catan", "chinatown", "deadofwinter", "haftkhabis", "hearts", "hokm", "mars", "monopoly", "powergrid", "risk", "shelem", "wingspan"),
             discoveredGames,
         )
     }
@@ -859,6 +864,73 @@ class ContributingGuideComplianceTest {
         assertTrue(
             ".agent/rules/guildhall-standards.md must reference AGENTS.md",
             File(repoRoot, ".agent/rules/guildhall-standards.md").readText().contains("AGENTS.md"),
+        )
+    }
+
+    @Test
+    fun `Power Grid unlocks all 5 Trophy Hall badges and handles 90s disconnect reclaim`() {
+        val seats = listOf(
+            com.example.games.powergrid.model.PowerGridSeatConfig("pg1", "Ali", 0, isBot = false),
+            com.example.games.powergrid.model.PowerGridSeatConfig("pg2", "ali", 1, isBot = false),
+            com.example.games.powergrid.model.PowerGridSeatConfig("pg3", "Sara", 2, isBot = false),
+        )
+        val deduped = PlayerNameUtils.deduplicateNames(
+            items = seats,
+            nameSelector = { it.name },
+            updater = { seat, unique -> seat.copy(name = unique) },
+        )
+        assertEquals(listOf("Ali 1", "ali 2", "Sara"), deduped.map { it.name })
+        val state = com.example.games.powergrid.engine.PowerGridEngine.createMatch(
+            matchId = "powergrid_compliance",
+            seed = 2026L,
+            map = com.example.games.powergrid.model.PowerGridMap.USA,
+            modules = com.example.games.powergrid.model.PowerGridModule.entries.toSet(),
+            seats = deduped,
+        )
+        val records = com.example.games.powergrid.engine.PowerGridDisconnectSupport.markDisconnected(
+            emptyMap(),
+            "pg2",
+            nowMs = 10_000L,
+        )
+        val beforeExpiry = com.example.games.powergrid.engine.PowerGridDisconnectSupport.evaluateTimeouts(
+            state = state,
+            records = records,
+            nowMs = 10_000L + com.example.games.powergrid.engine.PowerGridDisconnectSupport.RECONNECT_GRACE_MS - 1L,
+        )
+        assertFalse(beforeExpiry.first.playerById("pg2")!!.isBot)
+        val afterExpiry = com.example.games.powergrid.engine.PowerGridDisconnectSupport.evaluateTimeouts(
+            state = state,
+            records = records,
+            nowMs = 10_000L + com.example.games.powergrid.engine.PowerGridDisconnectSupport.RECONNECT_GRACE_MS,
+        )
+        assertTrue(afterExpiry.first.playerById("pg2")!!.isBot)
+        val reconnected = com.example.games.powergrid.engine.PowerGridDisconnectSupport.markReconnected(
+            state = afterExpiry.first,
+            records = afterExpiry.second,
+            playerId = "pg2",
+        )
+        assertFalse(reconnected.first.playerById("pg2")!!.isBot)
+        assertNull(reconnected.second["pg2"])
+
+        val ach = AchievementEvaluator.evaluatePowerGridMatchEnd(
+            playerName = "Ali 1",
+            avatarId = 0,
+            won = true,
+            localPowerableCities = 18,
+            localMoney = 160,
+            playerCount = 6,
+            modulesCount = 10,
+            existingState = LocalAchievementState(),
+        )
+        assertEquals(
+            setOf(
+                AchievementId.POWERGRID_FIRST_GRID,
+                AchievementId.POWERGRID_GRID_ARCHITECT,
+                AchievementId.POWERGRID_FULL_EXPANSION,
+                AchievementId.POWERGRID_FULL_TABLE,
+                AchievementId.POWERGRID_MASTER_ENGINEER,
+            ),
+            ach.newlyUnlocked.map { it.spec.id }.toSet(),
         )
     }
 

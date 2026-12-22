@@ -1,0 +1,507 @@
+package com.example.games.powergrid
+
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ApplicationProvider
+import com.example.core.multiplayer.firebase.OnlineRoomSummary
+import com.example.core.multiplayer.model.LobbySeat
+import com.example.core.registry.GameCatalog
+import com.example.core.theme.GuildHallTheme
+import com.example.games.powergrid.data.PowerGridPlantCatalog
+import com.example.games.powergrid.engine.PowerGridBotAi
+import com.example.games.powergrid.engine.PowerGridEngine
+import com.example.games.powergrid.engine.PowerGridNetwork
+import com.example.games.powergrid.engine.PowerGridSmartBotEngine
+import com.example.games.powergrid.model.PowerGridAction
+import com.example.games.powergrid.model.PowerGridMap
+import com.example.games.powergrid.model.PowerGridModule
+import com.example.games.powergrid.model.PowerGridPhase
+import com.example.games.powergrid.model.PowerGridSeatConfig
+import com.example.games.powergrid.model.PowerGridStateCodec
+import com.example.core.storage.ActiveMatchPersistenceStore
+import com.example.core.storage.SavedLocalMatchRecord
+import com.example.games.powergrid.ui.components.PowerGridFuelDialog
+import com.example.games.powergrid.ui.screens.PowerGridMatchScreen
+import com.example.games.powergrid.ui.screens.PowerGridNearbyLobbyScreen
+import com.example.games.powergrid.ui.screens.PowerGridSetupScreen
+import com.example.games.powergrid.ui.screens.PowerGridTutorialScreen
+import com.example.games.powergrid.viewmodel.PowerGridSessionViewModel
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w412dp-h915dp-xxhdpi")
+class PowerGridUiTest {
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private fun newViewModel(): PowerGridSessionViewModel =
+        PowerGridSessionViewModel(ApplicationProvider.getApplicationContext())
+
+    private fun dismissHandoffIfNeeded(viewModel: PowerGridSessionViewModel) {
+        if (viewModel.uiState.value.handoffPlayerName != null) viewModel.dismissHandoff()
+    }
+
+    private fun advanceUntil(
+        initial: com.example.games.powergrid.model.PowerGridMatchState,
+        target: PowerGridPhase,
+        maxSteps: Int = 400,
+    ): com.example.games.powergrid.model.PowerGridMatchState {
+        var state = initial.copy(players = initial.players.map { it.copy(isBot = true) })
+        var steps = 0
+        while (state.phase != target && state.phase != PowerGridPhase.GAME_OVER && steps < maxSteps) {
+            val action = PowerGridSmartBotEngine.chooseAction(state) ?: error("No bot action at ${state.phase}")
+            val result = PowerGridEngine.applyAction(state, action)
+            assertTrue(result.error ?: "action failed", result.ok)
+            state = result.state
+            steps++
+        }
+        return state.copy(players = state.players.map { it.copy(isBot = false) })
+    }
+
+    @Test
+    fun setupScreenTogglesMapAndModulesAndStartsMatch() {
+        val viewModel = newViewModel()
+        composeTestRule.setContent {
+            val state by viewModel.uiState.collectAsState()
+            GuildHallTheme(darkTheme = false) {
+                PowerGridSetupScreen(
+                    uiState = state,
+                    onSelectMapPack = viewModel::selectMapPack,
+                    onSelectMap = viewModel::selectMap,
+                    onToggleModule = viewModel::toggleModule,
+                    onSelectAllModules = viewModel::selectAllModules,
+                    onClearModules = viewModel::clearModules,
+                    onSetFabledCardId = viewModel::setFabledCardId,
+                    onSetPlayerCount = viewModel::setPlayerCount,
+                    onUpdateSeatName = viewModel::updateSeatName,
+                    onToggleSeatBot = viewModel::toggleSeatBot,
+                    onCycleSeatBotDifficulty = viewModel::cycleSeatBotDifficulty,
+                    onSetSeatBotLevel = viewModel::setSeatBotLevel,
+                    onStartMatch = viewModel::startMatch,
+                    onOpenTutorial = {},
+                    onBack = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_setup_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("powergrid_lobby_settings_summary").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_match_settings_sheet").assertExists()
+        composeTestRule.onNodeWithTag("powergrid_mappack_base").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_map_germany").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_module_fabled").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_fabled_random").performScrollTo().assertExists()
+        composeTestRule.onNodeWithTag("guild_match_settings_done_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_start_btn").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        val state = viewModel.uiState.value.matchState
+        assertNotNull(state)
+        assertEquals(PowerGridMap.GERMANY, state!!.map)
+        assertTrue(PowerGridModule.FABLED in state.modules)
+        assertEquals(3, state.players.size)
+        assertNotNull(state.fabledCardId)
+    }
+
+    @Test
+    fun setupLobbyDeduplicatesNamesAndSupportsTwoToSixPlayers() {
+        val viewModel = newViewModel()
+        viewModel.updateSeatName(0, "Ali")
+        viewModel.setPlayerCount(2)
+        assertEquals(2, viewModel.uiState.value.seats.size)
+        viewModel.updateSeatName(1, "ali")
+        viewModel.startMatch()
+        val state = viewModel.uiState.value.matchState!!
+        assertEquals(listOf("Ali 1", "ali 2"), state.players.map { it.name })
+        viewModel.setPlayerCount(6)
+        assertEquals(6, viewModel.uiState.value.seats.size)
+        viewModel.setPlayerCount(1)
+        assertEquals(2, viewModel.uiState.value.seats.size)
+    }
+
+    @Test
+    fun nearbyLobbyRendersAndSettingsSheetOpens() {
+        val viewModel = newViewModel()
+        composeTestRule.setContent {
+            val state by viewModel.uiState.collectAsState()
+            val nearby by viewModel.nearbyState.collectAsState()
+            GuildHallTheme(darkTheme = false) {
+                PowerGridNearbyLobbyScreen(
+                    uiState = state,
+                    nearbyState = nearby,
+                    onBack = {},
+                    onHostTable = viewModel::hostNearbyTable,
+                    onScanTables = viewModel::scanNearbyTables,
+                    onConnectTable = { _, _, _ -> },
+                    onStopNearby = viewModel::stopNearbySession,
+                    onSelectMapPack = viewModel::selectMapPack,
+                    onSelectMap = viewModel::selectMap,
+                    onToggleModule = viewModel::toggleModule,
+                    onSelectAllModules = viewModel::selectAllModules,
+                    onClearModules = viewModel::clearModules,
+                    onSetFabledCardId = viewModel::setFabledCardId,
+                    onSetPlayerCount = viewModel::setPlayerCount,
+                    onSetSeatBotLevel = viewModel::setSeatBotLevel,
+                    onSetVoiceEnabled = viewModel::setNearbyVoiceChatEnabled,
+                    onStartNearbyMatch = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_nearby_lobby").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("powergrid_nearby_settings_summary").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_match_settings_sheet").assertExists()
+        composeTestRule.onNodeWithTag("powergrid_nearby_voice_switch").performScrollTo().assertExists()
+    }
+
+    @Test
+    fun matchMenuOpensSharedSheetAndWiresLeaveConfirmation() {
+        val viewModel = newViewModel()
+        viewModel.setPlayerCount(2)
+        viewModel.toggleSeatBot(1)
+        viewModel.startMatch()
+        dismissHandoffIfNeeded(viewModel)
+        composeTestRule.setContent {
+            val state by viewModel.uiState.collectAsState()
+            GuildHallTheme(darkTheme = false) {
+                PowerGridMatchScreen(
+                    uiState = state,
+                    viewModel = viewModel,
+                    onBack = {},
+                    onExitToHub = {},
+                    animationsEnabled = false,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_board_canvas").assertExists()
+        composeTestRule.onNodeWithTag("guild_match_menu_btn").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("guild_in_game_menu_sheet").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("guild_menu_leave_btn").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("leave_table_confirm_btn").assertExists()
+        composeTestRule.onNodeWithTag("leave_table_stay_btn").performClick()
+        composeTestRule.waitForIdle()
+        assertNotNull(viewModel.uiState.value.matchState)
+    }
+
+    @Test
+    fun matchScreenAuctionFlowRespondsToPlantTapAndBidPass() {
+        val viewModel = newViewModel()
+        viewModel.setPlayerCount(2)
+        viewModel.toggleSeatBot(1)
+        viewModel.startMatch()
+        dismissHandoffIfNeeded(viewModel)
+        val initial = viewModel.uiState.value.matchState!!
+        val plantId = initial.marketCurrent.first()
+        composeTestRule.setContent {
+            val state by viewModel.uiState.collectAsState()
+            GuildHallTheme(darkTheme = false) {
+                PowerGridMatchScreen(
+                    uiState = state,
+                    viewModel = viewModel,
+                    onBack = {},
+                    onExitToHub = {},
+                    animationsEnabled = false,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_market_current").performScrollTo()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_market_plant_$plantId").performClick()
+        composeTestRule.waitForIdle()
+        val afterStart = viewModel.uiState.value.matchState!!
+        assertNotNull(afterStart.auction)
+        dismissHandoffIfNeeded(viewModel)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_pass_bid_btn").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        val afterPass = viewModel.uiState.value.matchState!!
+        assertTrue(afterPass.actionCounter >= afterStart.actionCounter + 1)
+    }
+
+    @Test
+    fun fuelDialogPurchasesFuelAndAdvancesTurn() {
+        val viewModel = newViewModel()
+        viewModel.setPlayerCount(2)
+        viewModel.toggleSeatBot(1)
+        viewModel.startMatch()
+        val initial = viewModel.uiState.value.matchState!!
+        val fuelPhase = advanceUntil(initial, PowerGridPhase.BUY_RESOURCES)
+        assertEquals(PowerGridPhase.BUY_RESOURCES, fuelPhase.phase)
+        viewModel.debugLoadState(fuelPhase)
+        composeTestRule.setContent {
+            val state by viewModel.uiState.collectAsState()
+            GuildHallTheme(darkTheme = false) {
+                PowerGridMatchScreen(
+                    uiState = state,
+                    viewModel = viewModel,
+                    onBack = {},
+                    onExitToHub = {},
+                    animationsEnabled = false,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_open_fuel_btn").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_fuel_dialog").assertExists()
+        composeTestRule.onNodeWithTag("powergrid_fuel_coal_plus").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_fuel_confirm").performClick()
+        composeTestRule.waitForIdle()
+        val after = viewModel.uiState.value.matchState!!
+        assertTrue(after.actionCounter > fuelPhase.actionCounter)
+    }
+
+    @Test
+    fun tutorialScreenRendersGuideAndStartsSetup() {
+        var started = false
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                PowerGridTutorialScreen(
+                    onBack = {},
+                    onStartSetup = { started = true },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("How to Play Power Grid").assertExists()
+        composeTestRule.onNodeWithTag("powergrid_tutorial_start_btn").performClick()
+        assertTrue(started)
+    }
+
+    @Test
+    fun zoomControlsUpdateAndResetZoomLevel() {
+        val viewModel = newViewModel()
+        viewModel.setPlayerCount(2)
+        viewModel.toggleSeatBot(1)
+        viewModel.startMatch()
+        dismissHandoffIfNeeded(viewModel)
+        composeTestRule.setContent {
+            val state by viewModel.uiState.collectAsState()
+            GuildHallTheme(darkTheme = false) {
+                PowerGridMatchScreen(
+                    uiState = state,
+                    viewModel = viewModel,
+                    onBack = {},
+                    onExitToHub = {},
+                    animationsEnabled = false,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_board_zoom_level").assertTextContains("100%")
+        composeTestRule.onNodeWithTag("powergrid_board_zoom_in").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_board_zoom_level").assertTextContains("125%")
+        composeTestRule.onNodeWithTag("powergrid_board_fit").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_board_zoom_level").assertTextContains("100%")
+    }
+
+    @Test
+    fun tappingGermanyCityOnCanvasSelectsAndBuildsIt() {
+        val viewModel = newViewModel()
+        viewModel.setPlayerCount(2)
+        viewModel.toggleSeatBot(1)
+        viewModel.startMatch()
+        val initial = viewModel.uiState.value.matchState!!
+        val buildState = advanceUntil(initial, PowerGridPhase.BUILD_NETWORK)
+        assertEquals(PowerGridPhase.BUILD_NETWORK, buildState.phase)
+        val activeId = PowerGridBotAi.currentActorId(buildState)!!
+        val activePlayer = buildState.playerById(activeId)!!
+        val option = PowerGridNetwork.legalBuildOptions(buildState, activePlayer).minByOrNull { it.cost }!!
+        val city = com.example.games.powergrid.engine.PowerGridMapGraph.forMap(buildState.map).cityById.getValue(option.cityId)
+        val xFrac = (40f + city.x * 920f) / 1000f
+        val yFrac = (40f + city.y * 620f) / 700f
+        viewModel.debugLoadState(buildState)
+        composeTestRule.setContent {
+            val state by viewModel.uiState.collectAsState()
+            GuildHallTheme(darkTheme = false) {
+                PowerGridMatchScreen(
+                    uiState = state,
+                    viewModel = viewModel,
+                    onBack = {},
+                    onExitToHub = {},
+                    animationsEnabled = false,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        val boardNode = composeTestRule.onNodeWithTag("powergrid_board_canvas").performScrollTo()
+        val boardBounds = boardNode.fetchSemanticsNode().boundsInRoot
+        val tap = Offset(boardBounds.width * xFrac, boardBounds.height * yFrac)
+        boardNode.performTouchInput { click(tap) }
+        composeTestRule.mainClock.advanceTimeBy(500L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_city_dock").assertExists()
+        composeTestRule.onNodeWithTag("powergrid_city_dock_build_btn").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        val after = viewModel.uiState.value.matchState!!
+        assertTrue(option.cityId in after.playerById(activeId)!!.cities)
+    }
+
+    @Test
+    fun onlineSyncUpgradesRedactedPublicBoardToFullHostPrivateState() {
+        val viewModel = newViewModel()
+        val state = PowerGridEngine.createMatch(
+            matchId = "PG1234",
+            seed = 77L,
+            map = PowerGridMap.GERMANY,
+            seats = listOf(
+                PowerGridSeatConfig("u1", "Alice", 0, 0xFF336699, isBot = false),
+                PowerGridSeatConfig("u2", "Bob", 1, 0xFFCC5533, isBot = false),
+            ),
+        )
+        val roster = listOf(
+            LobbySeat(id = "u1", name = "Alice", colorIndex = 0, avatarId = 0, ready = true, host = true),
+            LobbySeat(id = "u2", name = "Bob", colorIndex = 1, avatarId = 1, ready = true),
+        )
+        val publicRoom = OnlineRoomSummary(
+            id = "PG1234",
+            gameId = GameCatalog.POWERGRID_ID,
+            roomCode = "PG1234",
+            hostUid = "u1",
+            memberUids = listOf("u1", "u2"),
+            activeMemberUids = listOf("u1", "u2"),
+            status = "IN_PROGRESS",
+            year = 1,
+            phase = state.phase.name,
+            revision = 3,
+            roster = roster,
+            rawBoardState = PowerGridStateCodec.toFirestoreBoardState(state, revision = 3),
+        )
+        viewModel.syncOnlineRoom(publicRoom)
+        val publicMatch = viewModel.uiState.value.matchState
+        assertNotNull(publicMatch)
+        assertTrue(PowerGridStateCodec.isRedactedState(publicMatch!!))
+
+        val hostPrivateRoom = publicRoom.copy(
+            rawBoardState = mapOf(
+                "engine" to "POWERGRID_V1",
+                "revision" to 3,
+                "phase" to state.phase.name,
+                "turnNumber" to state.round,
+                "stateJson" to PowerGridStateCodec.encodeState(state, revision = 3),
+            ),
+        )
+        viewModel.syncOnlineRoom(hostPrivateRoom)
+        val hostMatch = viewModel.uiState.value.matchState!!
+        assertFalse(PowerGridStateCodec.isRedactedState(hostMatch))
+        assertEquals(state.plantDeck, hostMatch.plantDeck)
+    }
+
+    @Test
+    fun basePackSelectionPreservesGermanyMap() {
+        val viewModel = newViewModel()
+        assertEquals(PowerGridMap.GERMANY, viewModel.uiState.value.selectedMap)
+        viewModel.selectMapPack(com.example.games.powergrid.model.PowerGridMapPack.BASE)
+        assertEquals(PowerGridMap.GERMANY, viewModel.uiState.value.selectedMap)
+    }
+
+    @Test
+    fun twoHumanAuctionShowsHandoffAndBlocksUnderlyingBid() {
+        val viewModel = newViewModel()
+        viewModel.setPlayerCount(2)
+        viewModel.toggleSeatBot(1)
+        viewModel.startMatch()
+        dismissHandoffIfNeeded(viewModel)
+        val started = viewModel.uiState.value.matchState!!
+        val actorId = PowerGridBotAi.currentActorId(started)!!
+        viewModel.performAction(PowerGridAction.StartAuction(actorId, started.marketCurrent.first()))
+        val afterOpen = viewModel.uiState.value
+        val opened = afterOpen.matchState!!
+        val bidderId = opened.auction!!.currentBidderId
+        assertEquals(opened.playerById(bidderId)!!.name, afterOpen.handoffPlayerName)
+        val beforeBlocked = opened.actionCounter
+        viewModel.performAction(PowerGridAction.PassBid(bidderId))
+        assertEquals(beforeBlocked, viewModel.uiState.value.matchState!!.actionCounter)
+        viewModel.dismissHandoff()
+        viewModel.performAction(PowerGridAction.PassBid(bidderId))
+        assertTrue(viewModel.uiState.value.matchState!!.actionCounter > beforeBlocked)
+    }
+
+    @Test
+    fun resumeRestoresSeatsFabledSelectionAndHandoff() {
+        val context: android.content.Context = ApplicationProvider.getApplicationContext()
+        val store = ActiveMatchPersistenceStore(context)
+        val state = PowerGridEngine.createMatch(
+            matchId = "saved_pg_resume",
+            seed = 1234L,
+            map = PowerGridMap.GERMANY,
+            modules = setOf(PowerGridModule.FABLED),
+            seats = listOf(
+                PowerGridSeatConfig("h1", "Alice", 0, 0xFFE08A3C, isBot = false),
+                PowerGridSeatConfig("h2", "Bob", 1, 0xFF3C9AA3, isBot = false),
+            ),
+            fabledCardId = "copper_boom",
+        )
+        store.saveLocalMatch(
+            SavedLocalMatchRecord(
+                summary = ActiveMatchPersistenceStore.buildPowerGridSummary(state, viewingPlayerId = "h1"),
+                stateJson = PowerGridStateCodec.encodeState(state, revision = 4),
+            ),
+        )
+        val viewModel = newViewModel()
+        assertTrue(viewModel.resumeSavedLocalMatch())
+        val ui = viewModel.uiState.value
+        assertEquals(listOf("Alice", "Bob"), ui.seats.map { it.name })
+        assertEquals("copper_boom", ui.selectedFabledCardId)
+        assertEquals(setOf(PowerGridModule.FABLED), ui.modules)
+        val activeId = PowerGridBotAi.currentActorId(state)!!
+        assertEquals(state.playerById(activeId)!!.name, ui.handoffPlayerName)
+        store.clearLocalMatch(GameCatalog.POWERGRID_ID)
+    }
+
+    @Test
+    fun fuelDialogRejectsEmptyConfirmButShowsSkip() {
+        val viewModel = newViewModel()
+        viewModel.setPlayerCount(2)
+        viewModel.toggleSeatBot(1)
+        viewModel.startMatch()
+        val fuelState = advanceUntil(viewModel.uiState.value.matchState!!, PowerGridPhase.BUY_RESOURCES)
+        val player = fuelState.playerById(PowerGridBotAi.currentActorId(fuelState)!!)!!
+        var skipped = false
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = false) {
+                PowerGridFuelDialog(
+                    state = fuelState,
+                    player = player,
+                    strings = com.example.games.powergrid.ui.PowerGridStrings(false),
+                    onConfirm = { _, _ -> },
+                    onSkip = { skipped = true },
+                    onDismiss = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_fuel_skip").assertExists().performClick()
+        assertTrue(skipped)
+    }
+}

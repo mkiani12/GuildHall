@@ -3281,6 +3281,165 @@ test("Wingspan (wingspan): online room lifecycle, WINGSPAN_ACTION queue, and mat
   );
 });
 
+test("Power Grid (power_grid): online room lifecycle, POWERGRID_ACTION queue, phases, and match archive", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  const powerGridRoom = "PG1956";
+
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(powerGridRoom).set(
+      makeRoomPayload({
+        gameId: "power_grid",
+        roomCode: powerGridRoom,
+        phase: "AUCTION",
+      })
+    )
+  );
+
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(powerGridRoom).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(1700),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(powerGridRoom).update({
+      status: "IN_PROGRESS",
+      year: 1,
+      phase: "AUCTION",
+      revision: 1,
+      boardState: { engine: "POWERGRID_V1", stateJson: "{\"revision\":1,\"phase\":\"AUCTION\"}" },
+      updatedAt: nowPast(1600),
+    })
+  );
+
+  await assertSucceeds(
+    bobDb
+      .collection("onlineRooms")
+      .doc(powerGridRoom)
+      .collection("actions")
+      .doc("powergrid_act_1")
+      .set({
+        roomId: powerGridRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "POWERGRID_ACTION",
+        payload: { actionJson: "{\"type\":\"PASS_AUCTION\",\"playerId\":\"bob\"}" },
+        processed: false,
+        createdAt: nowPast(1500),
+        updatedAt: nowPast(1500),
+      })
+  );
+
+  await assertFails(
+    bobDb
+      .collection("onlineRooms")
+      .doc(powerGridRoom)
+      .collection("actions")
+      .doc("powergrid_bad_act")
+      .set({
+        roomId: powerGridRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "POWERGRID_GIVE_FREE_VP",
+        payload: {},
+        processed: false,
+        createdAt: nowPast(1450),
+        updatedAt: nowPast(1450),
+      })
+  );
+  await assertFails(carolDb.collection("onlineRooms").doc(powerGridRoom).get());
+
+  await assertSucceeds(
+    bobDb
+      .collection("onlineRooms")
+      .doc(powerGridRoom)
+      .collection("actions")
+      .doc("powergrid_heartbeat_1")
+      .set({
+        roomId: powerGridRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "POWERGRID_HEARTBEAT",
+        payload: { ts: 1700000000000 },
+        processed: false,
+        createdAt: nowPast(1300),
+        updatedAt: nowPast(1300),
+      })
+  );
+  await assertSucceeds(
+    bobDb
+      .collection("onlineRooms")
+      .doc(powerGridRoom)
+      .collection("actions")
+      .doc("powergrid_reclaim_1")
+      .set({
+        roomId: powerGridRoom,
+        senderUid: BOB_UID,
+        hostUid: ALICE_UID,
+        memberUids: [ALICE_UID, BOB_UID],
+        actionType: "POWERGRID_RECLAIM_SEAT",
+        payload: { ts: 1700000000001 },
+        processed: false,
+        createdAt: nowPast(1250),
+        updatedAt: nowPast(1250),
+      })
+  );
+
+  const phases = ["BUY_RESOURCES", "BUILD_NETWORK", "BUREAUCRACY", "AUCTION"];
+  for (let i = 0; i < phases.length; i++) {
+    await assertSucceeds(
+      aliceDb.collection("onlineRooms").doc(powerGridRoom).update({
+        phase: phases[i],
+        revision: i + 2,
+        boardState: { engine: "POWERGRID_V1", stateJson: JSON.stringify({ revision: i + 2, phase: phases[i] }) },
+        updatedAt: nowPast(1100 - i * 40),
+      })
+    );
+  }
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(powerGridRoom).update({
+      status: "FINISHED",
+      year: 12,
+      phase: "GAME_OVER",
+      revision: 8,
+      winnerUids: [ALICE_UID],
+      finishedPlayerCount: 2,
+      boardState: { engine: "POWERGRID_V1", stateJson: "{\"revision\":8,\"phase\":\"GAME_OVER\"}" },
+      updatedAt: nowPast(600),
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("matchHistory")
+      .doc("powergrid_match_1")
+      .set({
+        gameId: "power_grid",
+        mode: "ONLINE",
+        playerName: "Alice",
+        winnerName: "Alice",
+        finalCash: 17,
+        rank: 1,
+        playerCount: 2,
+        completedBusinesses: 17,
+        createdAt: nowPast(400),
+      })
+  );
+});
+
 test("SEC-01: Forged friendship doc ID rejected and cannot bypass direct-call friend gate", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
