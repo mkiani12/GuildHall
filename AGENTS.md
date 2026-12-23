@@ -112,6 +112,7 @@ Before finishing ANY code change, run these commands in order:
 - NEVER remove `MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API` from `metadata.json`.
 - NEVER request broad storage permissions (`READ_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`); use Android Photo Picker (`PickVisualMedia`).
 - NEVER add dead-end UI controls, hardcoded mock AI responses, or unverified third-party libraries.
+- NEVER bump the app version (`versionName` / `versionCode`), create or push version tags (`v*`), or publish a new GitHub release unless the user explicitly instructs a release in that request. Code fixes and features go to `main` without versioning by default.
 
 ---
 

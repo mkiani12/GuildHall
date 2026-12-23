@@ -867,7 +867,9 @@ service cloud.firestore {
       return m is list && m.size() >= 1 && m.size() <= 5 &&
         isValidMissionSlot(m[0]) &&
         (m.size() < 2 || isValidMissionSlot(m[1])) &&
-        (m.size() < 3 || isValidMissionSlot(m[2]));
+        (m.size() < 3 || isValidMissionSlot(m[2])) &&
+        (m.size() < 4 || isValidMissionSlot(m[3])) &&
+        (m.size() < 5 || isValidMissionSlot(m[4]));
     }
 
     function preservesClaimedSlot(incM, extM, idx) {
@@ -1074,6 +1076,8 @@ service cloud.firestore {
 
       function canApplyRoomUpdate(inc, ext, uid) {
         let changed = inc.diff(ext).affectedKeys();
+        let extActive = ext.get('activeMemberUids', []);
+        let incActive = inc.get('activeMemberUids', []);
         return (
           // Action 4: Host starts game or commits authoritative state update
           // (no LOBBY -> FINISHED shortcut; finishing requires IN_PROGRESS, revision advance, and a terminal game-over phase)
@@ -1102,6 +1106,10 @@ service cloud.firestore {
                 ext.memberUids.size() < maxPlayersForGame(ext.gameId) &&
                 inc.memberUids.size() == ext.memberUids.size() + 1 &&
                 inc.memberUids.hasAll(ext.memberUids) &&
+                (uid in incActive) &&
+                incActive.hasAll(extActive) &&
+                incActive.size() == extActive.size() + 1 &&
+                (!('emptySince' in inc) || inc.emptySince == null) &&
                 changed.hasOnly(['memberUids', 'activeMemberUids', 'emptySince', 'roster', 'updatedAt']) &&
                 request.time < ext.updatedAt + duration.value(1, 'h') &&
                 !isBlockedBetween(uid, ext.hostUid)
@@ -1113,6 +1121,22 @@ service cloud.firestore {
                 !(uid in inc.memberUids) &&
                 inc.memberUids.size() == ext.memberUids.size() - 1 &&
                 ext.memberUids.hasAll(inc.memberUids) &&
+                !(uid in incActive) &&
+                extActive.hasAll(incActive) &&
+                (
+                  ((uid in extActive) && incActive.size() == extActive.size() - 1) ||
+                  (!(uid in extActive) && incActive.size() == extActive.size())
+                ) &&
+                (
+                  (incActive.size() > 0 && (!('emptySince' in inc) || inc.emptySince == null)) ||
+                  (
+                    incActive.size() == 0 &&
+                    'emptySince' in inc &&
+                    inc.emptySince is timestamp &&
+                    inc.emptySince <= request.time &&
+                    inc.emptySince >= request.time - duration.value(10, 's')
+                  )
+                ) &&
                 changed.hasOnly(['memberUids', 'activeMemberUids', 'emptySince', 'roster', 'updatedAt'])
               ) ||
               // Action 3: Member updates lobby seat settings without altering seat count
