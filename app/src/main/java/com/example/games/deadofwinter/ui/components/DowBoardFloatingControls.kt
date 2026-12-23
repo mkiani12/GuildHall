@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -718,6 +719,7 @@ private fun DowBoardContextActionChip(
 ) {
     Surface(
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .defaultMinSize(minHeight = 40.dp)
             .clip(RoundedCornerShape(11.dp))
             .clickable(enabled = enabled, onClick = onClick)

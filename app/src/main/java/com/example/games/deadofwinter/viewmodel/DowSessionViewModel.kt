@@ -2663,6 +2663,10 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                         val decodedAction = DowStateCodec.actionFromJson(actionJson) ?: return@collect
                         val action = decodedAction.copy(senderId = boundSenderId)
                         val current = _uiState.value.gameState ?: return@collect
+                        val targetPlayer = current.playerById(boundSenderId)
+                        if (targetPlayer == null || (targetPlayer.isBot && targetPlayer.replacedByBotReason == null)) {
+                            return@collect
+                        }
                         if (action.actionType == DowActionTypes.RECLAIM_SEAT) {
                             val restored = DowEngine.reclaimSeatFromBot(current, boundSenderId)
                             _uiState.update { it.copy(gameState = restored) }
@@ -2678,13 +2682,15 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun handleNearbyHello(endpointId: String, packet: com.example.core.multiplayer.nearby.NearbyWirePacket) {
+        if (nearbyState.value.role != NearbyRole.HOST) return
         val playerId = packet.senderPlayerId ?: return
-        nearbyEndpointToPlayerId[endpointId] = playerId
         val state = _uiState.value
         val match = state.gameState
         if (match != null && match.modeEnum() == GameMode.NEARBY_LOCAL) {
             val player = match.playerById(playerId)
-            if (player != null) {
+            val isPureBotSeat = player != null && player.isBot && player.replacedByBotReason == null
+            if (player != null && !isPureBotSeat && playerId != state.localPlayerId) {
+                nearbyEndpointToPlayerId[endpointId] = playerId
                 val remapped = match.copy(
                     players = match.players.map {
                         if (it.id == playerId) it.copy(isBot = false, replacedByBotReason = null, disconnectedAtEpochMs = null) else it
@@ -2697,10 +2703,17 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                     DowStateCodec.stateToRedactedJson(remapped, viewerPlayerId = playerId),
                 )
                 maybeScheduleBotTurn()
+            } else {
+                nearbyManager.sendJoinRejected(
+                    endpointId,
+                    GameCatalog.DEAD_OF_WINTER_ID,
+                    "This match is already in progress and that seat cannot be claimed.",
+                )
+                nearbyManager.disconnectEndpoint(endpointId)
             }
             return
         }
-        if (nearbyState.value.role != NearbyRole.HOST) return
+        nearbyEndpointToPlayerId[endpointId] = playerId
         if (nearbyRawSeats.none { it.id == playerId } && nearbyRawSeats.size < 5) {
             val used = nearbyRawSeats.map { it.colorIndex }.toSet()
             val color = (0..4).firstOrNull { it !in used } ?: nearbyRawSeats.size
@@ -2710,7 +2723,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                     name = packet.senderName ?: "Survivor",
                     colorIndex = color,
                     avatarId = packet.senderAvatarId ?: 0,
-                    onlineUid = packet.senderOnlineUid,
+                    onlineUid = null,
                 ),
             )
             _uiState.update { it.copy(nearbyRoster = nearbyRawSeats.toList()) }

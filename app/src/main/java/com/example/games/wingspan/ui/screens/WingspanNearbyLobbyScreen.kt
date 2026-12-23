@@ -48,6 +48,8 @@ import com.example.core.ui.GuildLobbyScaffold
 import com.example.core.ui.GuildLobbySettingsSummaryCard
 import com.example.core.ui.GuildMatchSettingsSheet
 import com.example.core.ui.GuildMenuSectionHeader
+import com.example.core.ui.NearbyPermissionStatusBanner
+import com.example.core.ui.rememberNearbyPermissionGate
 import com.example.games.wingspan.data.WingspanCatalog
 import com.example.games.wingspan.ui.WingspanStrings
 import com.example.games.wingspan.ui.components.WingspanRulesDialog
@@ -71,6 +73,7 @@ fun WingspanNearbyLobbyScreen(
     val isPersian = appStrings.isPersian
     val strings = remember(isPersian) { WingspanStrings(isPersian) }
     val haptics = rememberBoardHaptics()
+    val permissionGate = rememberNearbyPermissionGate()
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showRules by remember { mutableStateOf(false) }
     val birdCount = remember(uiState.expansions) { WingspanCatalog.allBirdIdsFor(uiState.expansions).size }
@@ -139,6 +142,12 @@ fun WingspanNearbyLobbyScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            NearbyPermissionStatusBanner(
+                gate = permissionGate,
+                isPersian = isPersian,
+                testTagPrefix = "wingspan_nearby_permission",
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -146,7 +155,7 @@ fun WingspanNearbyLobbyScreen(
                 Button(
                     onClick = {
                         haptics.cardTap()
-                        onHostTable()
+                        permissionGate.runWithPermissions { onHostTable() }
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -158,7 +167,7 @@ fun WingspanNearbyLobbyScreen(
                 OutlinedButton(
                     onClick = {
                         haptics.cardTap()
-                        onScanTables()
+                        permissionGate.runWithPermissions { onScanTables() }
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -233,7 +242,9 @@ fun WingspanNearbyLobbyScreen(
                     Surface(
                         onClick = {
                             haptics.cardTap()
-                            onConnectTable(table.endpointId, table.tableName, table.hostPlayerId)
+                            permissionGate.runWithPermissions {
+                                onConnectTable(table.endpointId, table.tableName, table.hostPlayerId)
+                            }
                         },
                         shape = RoundedCornerShape(14.dp),
                         color = WingspanTokens.uiSurface.copy(alpha = 0.9f),

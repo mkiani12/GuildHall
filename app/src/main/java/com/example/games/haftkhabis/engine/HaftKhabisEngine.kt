@@ -100,6 +100,11 @@ object HaftKhabisEngine {
         val seatCount = state.seatCount
         val deck = HaftKhabisCard.fullDeck().shuffled(rng).toMutableList()
 
+        // Select guaranteed non-special starter discard card BEFORE dealing so 5-player hands
+        // (35 cards dealt) can never exhaust all 28 non-special cards from the deck.
+        val starterIdx = deck.indexOfFirst { !it.isSpecial }.let { if (it >= 0) it else 0 }
+        val starterCard = deck.removeAt(starterIdx)
+
         // Deal 7 cards to each player
         val hands = List(seatCount) { mutableListOf<HaftKhabisCard>() }
         repeat(HaftKhabisMatchState.INITIAL_HAND_SIZE) {
@@ -107,10 +112,6 @@ object HaftKhabisEngine {
                 hands[s].add(deck.removeAt(0))
             }
         }
-
-        // Starter discard card is guaranteed non-special (3, 4, 5, 6, 9, Q, K)
-        val starterIdx = deck.indexOfFirst { !it.isSpecial }.let { if (it >= 0) it else 0 }
-        val starterCard = deck.removeAt(starterIdx)
 
         val resetPlayers = state.players.mapIndexed { idx, player ->
             player.copy(

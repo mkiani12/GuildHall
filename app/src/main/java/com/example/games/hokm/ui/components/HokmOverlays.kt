@@ -108,9 +108,8 @@ fun HokmScoreboardDialog(
 ) {
     var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
 
-    Dialog(
+    com.example.core.ui.GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
@@ -524,9 +523,10 @@ fun HokmHandSummaryDialog(
     }
     val nextHakemName = state.playerAt(summary.nextHakemSeat)?.name.orEmpty()
 
-    Dialog(
+    com.example.core.ui.GuildEdgeToEdgeDialog(
         onDismissRequest = {},
-        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false),
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
     ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
@@ -666,9 +666,10 @@ fun HokmMatchOverDialog(
         state.lastRoundSummary?.outcome == HokmHandOutcome.PAR_BAAM
     val accent = if (wonByBaam) HokmPalette.BaamRoyalAccent else HokmPalette.TeamAGold
 
-    Dialog(
+    com.example.core.ui.GuildEdgeToEdgeDialog(
         onDismissRequest = {},
-        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false),
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -770,9 +771,8 @@ fun HokmLastTrickDialog(
     viewerSeat: Int = 0,
 ) {
     val winnerName = state.playerAt(lastTrick.winnerSeat)?.name.orEmpty()
-    Dialog(
+    com.example.core.ui.GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -1159,9 +1159,8 @@ fun HokmDeckStudioDialog(
     onSelectDeck: (ShelemDeckSkin) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Dialog(
+    com.example.core.ui.GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
@@ -1237,9 +1236,8 @@ fun HokmRulesCodexDialog(
     strings: HokmStringBundle,
     onDismiss: () -> Unit,
 ) {
-    Dialog(
+    com.example.core.ui.GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(22.dp),

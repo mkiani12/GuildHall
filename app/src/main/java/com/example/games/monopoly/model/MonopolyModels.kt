@@ -145,6 +145,7 @@ data class MonopolyDebtState(
     val returnPhase: String = MonopolyPhase.MANAGE_TURN.name,
     val pendingMoveSteps: Int = 0,
     val payEachOtherAmount: Int = 0,
+    val remainingCollectDebtorIds: List<String> = emptyList(),
 ) {
     fun reason(isPersian: Boolean): String = if (isPersian) reasonFa else reasonEn
 }

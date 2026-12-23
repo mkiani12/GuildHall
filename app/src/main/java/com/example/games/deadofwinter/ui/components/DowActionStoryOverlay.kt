@@ -413,9 +413,7 @@ fun DowActionStoryOverlay(
                     )
                     IconButton(
                         onClick = { latestOnFinished(storyId) },
-                        modifier = Modifier
-                            .size(30.dp)
-                            .testTag("dow_action_story_skip"),
+                        modifier = Modifier.testTag("dow_action_story_skip"),
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,

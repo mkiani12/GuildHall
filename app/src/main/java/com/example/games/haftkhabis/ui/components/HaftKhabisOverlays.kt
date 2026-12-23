@@ -79,9 +79,8 @@ fun HaftKhabisScoreboardDialog(
     var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
     val standings = remember(state.players) { state.standingsOrder() }
 
-    Dialog(
+    com.example.core.ui.GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -353,13 +352,10 @@ fun HaftKhabisRoundSummaryDialog(
     strings: HaftKhabisStringBundle,
     onNextRound: () -> Unit,
 ) {
-    Dialog(
+    com.example.core.ui.GuildEdgeToEdgeDialog(
         onDismissRequest = {},
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-        ),
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -419,13 +415,10 @@ fun HaftKhabisMatchOverDialog(
     val standings = remember(state.players) { state.standingsOrder() }
     val champion = state.playerAt(state.winnerSeat) ?: standings.firstOrNull()
 
-    Dialog(
+    com.example.core.ui.GuildEdgeToEdgeDialog(
         onDismissRequest = {},
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-        ),
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -528,9 +521,8 @@ fun HaftKhabisDeckStudioDialog(
     onSelectDeck: (ShelemDeckSkin) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Dialog(
+    com.example.core.ui.GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
@@ -604,9 +596,8 @@ fun HaftKhabisRulesCodexDialog(
     strings: HaftKhabisStringBundle,
     onDismiss: () -> Unit,
 ) {
-    Dialog(
+    com.example.core.ui.GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),

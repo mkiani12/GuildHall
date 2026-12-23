@@ -508,8 +508,9 @@ class NearbyConnectionsManager(context: Context) {
 
     private val pendingEndpointNames = mutableMapOf<String, String>()
     private val pendingHostIds = mutableMapOf<String, String>()
+    private val pendingSessionNonces = mutableMapOf<String, String>()
     private val endpointAuth = NearbyEndpointAuthRegistry()
-    // Guest-side cache of host-issued session tokens keyed by "$gameId|$hostPlayerId" for seamless authenticated reconnect
+    // Guest-side cache of host-issued session tokens keyed by "$gameId|$hostPlayerId|$sessionNonce"
     private val guestSessionTokensByHost = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     // Bounded voice send channel drops stale queued frames under congestion so voice latency never snowballs
@@ -520,6 +521,7 @@ class NearbyConnectionsManager(context: Context) {
     private var localOnlineUid: String? = null
     private var activeGameId: String = GameCatalog.CHINATOWN_ID
     private var hostSessionNonce: String = ""
+    private var connectedHostSessionNonce: String? = null
     private var hostInMatch: Boolean = false
     private var expectedMatchGuestCount: Int = 0
     private var autoReconnectTargetHostId: String? = null
@@ -573,7 +575,11 @@ class NearbyConnectionsManager(context: Context) {
                 if (packet.type == "SESSION_TOKEN") {
                     if (_state.value.role == NearbyRole.GUEST && endpointId == _state.value.hostEndpointId) {
                         val token = packet.sessionToken?.takeIf { it.isNotBlank() }
-                        val hostKey = guestHostTokenKey(activeGameId, _state.value.connectedHostPlayerId)
+                        val hostKey = guestHostTokenKey(
+                            activeGameId,
+                            _state.value.connectedHostPlayerId,
+                            connectedHostSessionNonce,
+                        )
                         if (token != null && hostKey != null) {
                             if (guestSessionTokensByHost.size >= 16) guestSessionTokensByHost.clear()
                             guestSessionTokensByHost[hostKey] = token
@@ -647,9 +653,34 @@ class NearbyConnectionsManager(context: Context) {
         override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) = Unit
     }
 
-    private fun guestHostTokenKey(gameId: String, hostPlayerId: String?): String? {
+    private fun guestHostTokenKey(
+        gameId: String,
+        hostPlayerId: String?,
+        sessionNonce: String? = null,
+    ): String? {
         val host = hostPlayerId?.trim()?.takeIf { it.isNotBlank() } ?: return null
-        return "$gameId|$host"
+        val nonce = sessionNonce?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        return "$gameId|$host|$nonce"
+    }
+
+    private fun authenticatedHostEndpoints(excludingEndpointId: String? = null): List<String> {
+        val authed = endpointAuth.authenticatedEndpoints()
+        return _state.value.connectedEndpoints.keys.filter { ep ->
+            ep in authed && ep != excludingEndpointId
+        }
+    }
+
+    fun authenticatedEndpointIds(): Set<String> = endpointAuth.authenticatedEndpoints()
+
+    fun isEndpointAuthenticated(endpointId: String): Boolean =
+        endpointAuth.playerForEndpoint(endpointId) != null
+
+    fun lockMatchSeats(allowedHumanPlayerIds: Set<String>, botPlayerIds: Set<String>) {
+        endpointAuth.lockMatchSeats(allowedHumanPlayerIds, botPlayerIds)
+    }
+
+    fun clearMatchSeatLock() {
+        endpointAuth.clearMatchSeatLock()
     }
 
     /**
@@ -760,8 +791,8 @@ class NearbyConnectionsManager(context: Context) {
                     }
                 }
             } else {
-                // Relay to other guests immediately via async voice queue, then deliver locally
-                val others = _state.value.connectedEndpoints.keys.filter { it != fromEndpointId }
+                // Relay to other HELLO-authenticated guests immediately via async voice queue, then deliver locally
+                val others = authenticatedHostEndpoints(excludingEndpointId = fromEndpointId)
                 if (others.isNotEmpty()) {
                     voiceSendChannel.trySend {
                         client.sendPayload(others, Payload.fromBytes(rawBytes))
@@ -784,7 +815,7 @@ class NearbyConnectionsManager(context: Context) {
             when {
                 targetId.isNullOrBlank() -> {
                     _incomingVoiceSignals.tryEmit(signal)
-                    val others = _state.value.connectedEndpoints.keys.filter { it != fromEndpointId }
+                    val others = authenticatedHostEndpoints(excludingEndpointId = fromEndpointId)
                     if (others.isNotEmpty()) {
                         sendPacketToMany(
                             others,
@@ -836,12 +867,14 @@ class NearbyConnectionsManager(context: Context) {
         override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
             val endpointName = pendingEndpointNames.remove(endpointId) ?: "Nearby Player"
             val hostIdForEndpoint = pendingHostIds.remove(endpointId)
+            val nonceForEndpoint = pendingSessionNonces.remove(endpointId)
             when (result.status.statusCode) {
                 ConnectionsStatusCodes.STATUS_OK -> {
                     val updated = _state.value.connectedEndpoints + (endpointId to endpointName)
                     val isGuest = _state.value.role == NearbyRole.GUEST
                     if (isGuest) {
                         autoReconnectRequested = false
+                        connectedHostSessionNonce = nonceForEndpoint ?: connectedHostSessionNonce
                     }
                     _state.value = _state.value.copy(
                         connectedEndpoints = updated,
@@ -861,9 +894,11 @@ class NearbyConnectionsManager(context: Context) {
                     if (isGuest) {
                         client.stopDiscovery()
                         val resolvedHostId = hostIdForEndpoint ?: _state.value.connectedHostPlayerId
-                        val cachedToken = guestHostTokenKey(activeGameId, resolvedHostId)?.let {
-                            guestSessionTokensByHost[it]
-                        }
+                        val cachedToken = guestHostTokenKey(
+                            activeGameId,
+                            resolvedHostId,
+                            connectedHostSessionNonce,
+                        )?.let { guestSessionTokensByHost[it] }
                         sendPacket(
                             endpointId,
                             NearbyWirePacket(
@@ -872,7 +907,7 @@ class NearbyConnectionsManager(context: Context) {
                                 senderName = localPlayerName,
                                 senderPlayerId = localPlayerId,
                                 senderAvatarId = localAvatarId,
-                                senderOnlineUid = localOnlineUid,
+                                senderOnlineUid = null,
                                 sessionToken = cachedToken,
                             )
                         )
@@ -1359,19 +1394,25 @@ class NearbyConnectionsManager(context: Context) {
         }
         pendingEndpointNames.clear()
         pendingHostIds.clear()
+        pendingSessionNonces.clear()
         endpointAuth.reset()
         hostInMatch = false
         expectedMatchGuestCount = 0
         hostSessionNonce = ""
+        connectedHostSessionNonce = null
         autoReconnectTargetHostId = null
         autoReconnectRequested = false
     }
 
     fun connectToTable(endpointId: String, tableName: String, hostPlayerId: String? = null) {
-        val resolvedHostId = hostPlayerId
-            ?: _state.value.discoveredTables.firstOrNull { it.endpointId == endpointId }?.hostPlayerId
+        val discovered = _state.value.discoveredTables.firstOrNull { it.endpointId == endpointId }
+        val resolvedHostId = hostPlayerId ?: discovered?.hostPlayerId
         if (!resolvedHostId.isNullOrBlank()) {
             pendingHostIds[endpointId] = resolvedHostId
+        }
+        val resolvedNonce = discovered?.sessionNonce
+        if (!resolvedNonce.isNullOrBlank()) {
+            pendingSessionNonces[endpointId] = resolvedNonce
         }
         _state.value = _state.value.copy(
             statusMessage = "Requesting seat at $tableName...",
@@ -1380,6 +1421,7 @@ class NearbyConnectionsManager(context: Context) {
         client.requestConnection(localPlayerName, endpointId, connectionLifecycleCallback)
             .addOnFailureListener { e ->
                 pendingHostIds.remove(endpointId)
+                pendingSessionNonces.remove(endpointId)
                 _state.value = _state.value.copy(
                     reconnecting = false,
                     errorMessage = "Failed to connect to $tableName: ${e.localizedMessage}",
@@ -1393,14 +1435,15 @@ class NearbyConnectionsManager(context: Context) {
         prepEnabled: Boolean? = null,
         riskOptionsJson: String? = null,
     ) {
-        val endpoints = _state.value.connectedEndpoints.keys.toList()
+        val endpoints = authenticatedHostEndpoints()
         if (endpoints.isEmpty()) return
+        val sanitizedRoster = roster.map { it.copy(onlineUid = null) }
         sendPacketToMany(
             endpoints,
             NearbyWirePacket(
                 type = "ROSTER_SYNC",
                 gameId = activeGameId,
-                roster = roster,
+                roster = sanitizedRoster,
                 voiceChatEnabled = voiceChatEnabled,
                 prepEnabled = prepEnabled,
                 riskOptionsJson = riskOptionsJson,
@@ -1413,7 +1456,7 @@ class NearbyConnectionsManager(context: Context) {
         prepStateJson: String?,
         voiceChatEnabled: Boolean? = null,
     ) {
-        val endpoints = _state.value.connectedEndpoints.keys.toList()
+        val endpoints = authenticatedHostEndpoints()
         if (endpoints.isEmpty()) return
         sendPacketToMany(
             endpoints,
@@ -1457,7 +1500,7 @@ class NearbyConnectionsManager(context: Context) {
     }
 
     fun broadcastGameState(gameState: GameState, voiceChatEnabled: Boolean? = null) {
-        val endpoints = _state.value.connectedEndpoints.keys.toList()
+        val endpoints = authenticatedHostEndpoints()
         if (endpoints.isEmpty()) return
         sendPacketToMany(
             endpoints,
@@ -1488,7 +1531,7 @@ class NearbyConnectionsManager(context: Context) {
     }
 
     fun broadcastRiskState(riskStateJson: String, voiceChatEnabled: Boolean? = null) {
-        val endpoints = _state.value.connectedEndpoints.keys.toList()
+        val endpoints = authenticatedHostEndpoints()
         if (endpoints.isEmpty()) return
         sendPacketToMany(
             endpoints,
@@ -1544,7 +1587,7 @@ class NearbyConnectionsManager(context: Context) {
     }
 
     fun broadcastMarsState(marsStateJson: String, voiceChatEnabled: Boolean? = null) {
-        val endpoints = _state.value.connectedEndpoints.keys.toList()
+        val endpoints = authenticatedHostEndpoints()
         if (endpoints.isEmpty()) return
         sendPacketToMany(
             endpoints,
@@ -1578,7 +1621,7 @@ class NearbyConnectionsManager(context: Context) {
     }
 
     fun broadcastDowState(dowStateJson: String, voiceChatEnabled: Boolean? = null) {
-        val endpoints = _state.value.connectedEndpoints.keys.toList()
+        val endpoints = authenticatedHostEndpoints()
         if (endpoints.isEmpty()) return
         sendPacketToMany(
             endpoints,
@@ -1612,7 +1655,7 @@ class NearbyConnectionsManager(context: Context) {
     }
 
     fun broadcastGameStateJson(gameId: String, stateJson: String, voiceChatEnabled: Boolean? = null) {
-        val endpoints = _state.value.connectedEndpoints.keys.toList()
+        val endpoints = authenticatedHostEndpoints()
         if (endpoints.isEmpty()) return
         sendPacketToMany(
             endpoints,
@@ -1666,7 +1709,7 @@ class NearbyConnectionsManager(context: Context) {
                         client.sendPayload(endpoint, Payload.fromBytes(raw))
                     }
                 } else {
-                    val endpoints = current.connectedEndpoints.keys.toList()
+                    val endpoints = authenticatedHostEndpoints()
                     if (endpoints.isNotEmpty()) {
                         voiceSendChannel.trySend {
                             client.sendPayload(endpoints, Payload.fromBytes(raw))
@@ -1699,7 +1742,7 @@ class NearbyConnectionsManager(context: Context) {
                 NearbyRole.HOST -> {
                     val targetId = signal.toPlayerId
                     if (targetId.isNullOrBlank()) {
-                        val endpoints = current.connectedEndpoints.keys.toList()
+                        val endpoints = authenticatedHostEndpoints()
                         if (endpoints.isNotEmpty()) {
                             ioScope.launch { runCatching { client.sendPayload(endpoints, Payload.fromBytes(raw)) } }
                         }
@@ -1726,7 +1769,7 @@ class NearbyConnectionsManager(context: Context) {
             NearbyRole.HOST -> {
                 val targetId = signal.toPlayerId
                 if (targetId.isNullOrBlank()) {
-                    val endpoints = current.connectedEndpoints.keys.toList()
+                    val endpoints = authenticatedHostEndpoints()
                     if (endpoints.isNotEmpty()) sendPacketToMany(endpoints, packet)
                 } else {
                     val endpoint = endpointAuth.endpointForPlayer(targetId) ?: return

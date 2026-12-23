@@ -36,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -532,6 +533,7 @@ private fun ActivityLogRow(
                     ),
                     modifier = if (inspectableOuter) {
                         Modifier
+                            .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(999.dp))
                             .clickable { onInspectLocation(locId) }
                             .testTag("dow_activity_inspect_${item.entry.id}")
@@ -593,6 +595,7 @@ private fun ActivityFilterChip(
             color = if (selected) BurnishedGoldBright else DeadOfWinterPalette.WeatheredInkMuted.copy(alpha = 0.35f),
         ),
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .defaultMinSize(minHeight = 32.dp)
             .clip(RoundedCornerShape(999.dp))
             .clickable(onClick = onClick)

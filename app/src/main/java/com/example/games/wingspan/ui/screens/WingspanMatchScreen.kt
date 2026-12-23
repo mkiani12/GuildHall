@@ -63,6 +63,7 @@ import com.example.R
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.i18n.LocalAppStrings
 import com.example.core.ui.AsyncDrawableImage
+import com.example.core.ui.GameImmersiveFullscreenEffect
 import com.example.core.ui.GuildEdgeToEdgeDialog
 import com.example.core.ui.GuildInGameMenuSheet
 import com.example.core.ui.GuildMenuActionItem
@@ -129,6 +130,7 @@ fun WingspanMatchScreen(
     val isPersian = appStrings.isPersian
     val strings = remember(isPersian) { WingspanStrings(isPersian) }
     val haptics = rememberBoardHaptics()
+    GameImmersiveFullscreenEffect()
     val state = uiState.matchState
 
     if (state == null) {
@@ -603,16 +605,17 @@ fun WingspanMatchScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    val rawHandHeader = if (handHidden) {
+                        "${player.name} · ${strings.handHidden}"
+                    } else {
+                        strings.handLabel
+                    }
                     Text(
-                        text = if (handHidden) {
-                            "${player.name} · ${strings.handHidden}".uppercase()
-                        } else {
-                            strings.handLabel.uppercase()
-                        },
+                        text = if (isPersian) rawHandHeader else rawHandHeader.uppercase(),
                         color = WingspanTokens.accentGold(),
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = 1.4.sp,
+                        letterSpacing = if (isPersian) 0.sp else 1.4.sp,
                         maxLines = 1,
                     )
                     Text(
@@ -736,7 +739,7 @@ fun WingspanMatchScreen(
                     .fillMaxSize()
                     .testTag("wingspan_round_banner")
                     .background(WingspanArtPalette.C_55101B17)
-                    .pointerInput(Unit) { this.awaitPointerEventScope { while (true) { awaitPointerEvent().changes.forEach { it.consume() } } } },
+                    .clickable { roundBanner = null },
                 contentAlignment = Alignment.Center,
             ) {
                 Column(

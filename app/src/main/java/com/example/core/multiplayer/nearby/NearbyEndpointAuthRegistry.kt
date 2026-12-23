@@ -49,6 +49,11 @@ class NearbyEndpointAuthRegistry(
     private val endpointToPlayerId = ConcurrentHashMap<String, String>()
     private val playerIdToEndpoint = ConcurrentHashMap<String, String>()
     private val issuedTokensByPlayerId = ConcurrentHashMap<String, String>()
+    private val reservedBotPlayerIds = ConcurrentHashMap.newKeySet<String>()
+    private val allowedMatchHumanIds = ConcurrentHashMap.newKeySet<String>()
+
+    @Volatile
+    private var matchSeatLockActive: Boolean = false
 
     @Volatile
     private var hostPlayerId: String = ""
@@ -59,6 +64,34 @@ class NearbyEndpointAuthRegistry(
             endpointToPlayerId.clear()
             playerIdToEndpoint.clear()
             issuedTokensByPlayerId.clear()
+            reservedBotPlayerIds.clear()
+            allowedMatchHumanIds.clear()
+            matchSeatLockActive = false
+        }
+    }
+
+    /**
+     * Locks Nearby authentication to a live match's known human seats and explicitly blocks
+     * any bot/CPU seat IDs from being claimed via unauthenticated HELLO packets.
+     */
+    fun lockMatchSeats(
+        allowedHumanPlayerIds: Set<String>,
+        botPlayerIds: Set<String>,
+    ) {
+        synchronized(lock) {
+            allowedMatchHumanIds.clear()
+            allowedMatchHumanIds.addAll(allowedHumanPlayerIds.map { it.trim() }.filter { it.isNotBlank() })
+            reservedBotPlayerIds.clear()
+            reservedBotPlayerIds.addAll(botPlayerIds.map { it.trim() }.filter { it.isNotBlank() })
+            matchSeatLockActive = true
+        }
+    }
+
+    fun clearMatchSeatLock() {
+        synchronized(lock) {
+            allowedMatchHumanIds.clear()
+            reservedBotPlayerIds.clear()
+            matchSeatLockActive = false
         }
     }
 
@@ -75,6 +108,9 @@ class NearbyEndpointAuthRegistry(
         synchronized(lock) {
             if (hostPlayerId.isNotBlank() && cleanPid == hostPlayerId) {
                 return HelloAuthResult.Rejected("Cannot claim host seat identity.")
+            }
+            if (isReservedBotSeatId(cleanPid)) {
+                return HelloAuthResult.Rejected("Cannot claim bot seat identity.")
             }
 
             val existingPidForEndpoint = endpointToPlayerId[cleanEndpoint]
@@ -99,6 +135,10 @@ class NearbyEndpointAuthRegistry(
                 )
             }
 
+            if (matchSeatLockActive && allowedMatchHumanIds.isNotEmpty() && cleanPid !in allowedMatchHumanIds) {
+                return HelloAuthResult.Rejected("Match already in progress; unknown seat identity.")
+            }
+
             val freshToken = tokenGenerator()
             issuedTokensByPlayerId[cleanPid] = freshToken
             playerIdToEndpoint[cleanPid] = cleanEndpoint
@@ -115,8 +155,8 @@ class NearbyEndpointAuthRegistry(
      * Authoritative host-VM rebind used when a game lobby/reconciler associates a canonical seat ID
      * with a connected endpoint.
      *
-     * Security invariant (NEW-02):
-     * - Never allows rebinding a guest endpoint to `hostPlayerId`.
+     * Security invariant (NEW-02 / SEC-03):
+     * - Never allows rebinding a guest endpoint to `hostPlayerId` or a reserved bot seat.
      * - If [canonicalPlayerId] ALREADY has a host-issued session token and [endpointId] is not
      *   already bound to [canonicalPlayerId], [presentedToken] MUST match that existing token
      *   (constant-time check). This prevents an attacker with a fresh unclaimed `senderPlayerId`
@@ -134,6 +174,9 @@ class NearbyEndpointAuthRegistry(
 
         synchronized(lock) {
             if (hostPlayerId.isNotBlank() && cleanPid == hostPlayerId) {
+                return null
+            }
+            if (isReservedBotSeatId(cleanPid)) {
                 return null
             }
 
@@ -191,6 +234,14 @@ class NearbyEndpointAuthRegistry(
 
     fun endpointForPlayer(playerId: String): String? = playerIdToEndpoint[playerId]
 
+    fun authenticatedEndpoints(): Set<String> = endpointToPlayerId.keys.toSet()
+
+    private fun isReservedBotSeatId(playerId: String): Boolean {
+        if (playerId in reservedBotPlayerIds) return true
+        val lower = playerId.lowercase()
+        return BOT_ID_PREFIXES.any { lower.startsWith(it) }
+    }
+
     fun onEndpointDisconnected(endpointId: String): DisconnectResult {
         synchronized(lock) {
             val removedPid = endpointToPlayerId.remove(endpointId)
@@ -220,6 +271,20 @@ class NearbyEndpointAuthRegistry(
     companion object {
         private val secureRandom = SecureRandom()
         private val hexChars = "0123456789abcdef".toCharArray()
+        private val BOT_ID_PREFIXES = listOf(
+            "bot_",
+            "catan_bot_",
+            "mono_bot_",
+            "wingspan_bot_",
+            "mars_bot_",
+            "risk_bot_",
+            "dow_bot_",
+            "hokm_bot_",
+            "shelem_bot_",
+            "hearts_bot_",
+            "haft_bot_",
+            "powergrid_bot_",
+        )
 
         fun generateSecureSessionToken(): String {
             val bytes = ByteArray(16)

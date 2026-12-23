@@ -34,6 +34,8 @@ private val PII_PARENT_COLLECTIONS = setOf(
     "matchHistory",
     "hokmMatches",
     "onlineMatchReceipts",
+    "privateVoice",
+    "packets",
 )
 
 internal fun redactFirestorePathPii(path: String?, currentUid: String? = null): String? {
