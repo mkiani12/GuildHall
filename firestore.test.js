@@ -4506,6 +4506,92 @@ test("33. Host-only action reads, privateVoice isolation, per-game caps, and ext
   );
 });
 
+test("34. SEC-04 & SEC-11: Join/Leave emptySince anti-deletion bypass and 4-5 slot mission validation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  const roomCode = "SEC04A";
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(roomCode).set(
+      makeRoomPayload({ roomCode })
+    )
+  );
+
+  // SEC-04: Joiner Bob CANNOT clear activeMemberUids or backdate emptySince to delete Alice's room
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(roomCode).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [],
+      emptySince: nowPast(120_000),
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: false },
+      ],
+      updatedAt: nowPast(500),
+    })
+  );
+  // SEC-04: Joiner Bob CANNOT omit himself from activeMemberUids
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(roomCode).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: false },
+      ],
+      updatedAt: nowPast(500),
+    })
+  );
+
+  // Valid Join by Bob succeeds
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(roomCode).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: false },
+      ],
+      updatedAt: nowPast(400),
+    })
+  );
+
+  // SEC-04: Leaving member Bob CANNOT leave himself in activeMemberUids or set backdated emptySince when emptying room
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(roomCode).update({
+      memberUids: [ALICE_UID],
+      activeMemberUids: [],
+      emptySince: nowPast(120_000),
+      roster: [{ uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true }],
+      updatedAt: nowPast(300),
+    })
+  );
+
+  // Valid Leave by Bob succeeds (Alice stays active -> emptySince remains null)
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(roomCode).update({
+      memberUids: [ALICE_UID],
+      activeMemberUids: [ALICE_UID],
+      emptySince: null,
+      roster: [{ uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true }],
+      updatedAt: nowPast(200),
+    })
+  );
+
+  // SEC-11: Daily missions with malformed slot index 3 or 4 are rejected
+  const badMissions = makeInitialMissionsPayload(BOB_UID);
+  badMissions.missions = [
+    ...badMissions.missions,
+    { templateId: "", titleEn: "", progress: -5, target: 0, rewardCoins: 99999, claimed: false },
+  ];
+  await assertFails(
+    bobDb.collection("users").doc(BOB_UID).collection("dailyMissions").doc("current").set(badMissions)
+  );
+});
+
+
 
 
 

@@ -405,8 +405,7 @@ object DowCrossroadsEngine {
         if (livingDefs.any { it.id == "felicia_day" }) return true
         return livingDefs.any { def ->
             def.role.contains("pilot", ignoreCase = true) ||
-                def.tags.any { it.contains("pilot", ignoreCase = true) || it.contains("travel", ignoreCase = true) } ||
-                def.abilityKind.name.contains("MOVE")
+                def.tags.any { it.contains("pilot", ignoreCase = true) || it.contains("travel", ignoreCase = true) }
         }
     }
 

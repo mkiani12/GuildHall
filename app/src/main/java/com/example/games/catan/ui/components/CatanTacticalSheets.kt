@@ -82,9 +82,8 @@ fun CatanTacticalAnalyticsDialog(
         CatanEngine.computeProductionForecast(state, viewingPlayer.id)
     }
 
-    Dialog(
+    com.example.core.ui.GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
@@ -519,13 +518,10 @@ fun CatanGoldHarvestDialog(
     }
     val selectedTotal = chosen.values.sum()
 
-    Dialog(
+    com.example.core.ui.GuildEdgeToEdgeDialog(
         onDismissRequest = {},
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-        ),
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),

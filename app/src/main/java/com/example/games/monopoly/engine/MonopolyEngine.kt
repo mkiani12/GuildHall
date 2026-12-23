@@ -656,13 +656,35 @@ object MonopolyEngine {
             is MonopolyCardEffect.CollectFromEachPlayer -> {
                 val others = next.activeNonBankruptPlayers.filter { it.id != playerId }
                 var totalCollected = 0
+                val shortfallDebtors = mutableListOf<String>()
                 for (other in others) {
-                    val paid = minOf(other.cash, effect.amount)
-                    totalCollected += paid
-                    next = updatePlayer(next, other.id) { it.copy(cash = it.cash - paid) }
+                    if (other.cash >= effect.amount) {
+                        totalCollected += effect.amount
+                        next = updatePlayer(next, other.id) { it.copy(cash = it.cash - effect.amount) }
+                    } else {
+                        shortfallDebtors += other.id
+                    }
                 }
-                updatePlayer(next, playerId) { it.copy(cash = it.cash + totalCollected) }
-                    .copy(phase = postPhase.name)
+                if (totalCollected > 0) {
+                    next = updatePlayer(next, playerId) { it.copy(cash = it.cash + totalCollected) }
+                }
+                if (shortfallDebtors.isEmpty()) {
+                    next.copy(phase = postPhase.name)
+                } else {
+                    val firstDebtor = shortfallDebtors.first()
+                    next.copy(
+                        phase = MonopolyPhase.DEBT_RECOVERY.name,
+                        pendingDebt = MonopolyDebtState(
+                            debtorId = firstDebtor,
+                            creditorId = playerId,
+                            amount = effect.amount,
+                            reasonEn = spec.titleEn,
+                            reasonFa = spec.titleFa,
+                            returnPhase = postPhase.name,
+                            remainingCollectDebtorIds = shortfallDebtors.drop(1),
+                        ),
+                    )
+                }
             }
             is MonopolyCardEffect.PayEachPlayer -> {
                 val others = next.activeNonBankruptPlayers.filter { it.id != playerId }
@@ -1294,15 +1316,55 @@ object MonopolyEngine {
             fa = "${debtor.name} بدهی $effectiveAmount دلاری (${debt.reasonFa}) را تسویه کرد.",
             actorId = playerId,
         )
+        val afterQueue = advanceCollectFromEachQueue(logged, debt)
+        if (afterQueue.pendingDebt != null) {
+            return afterQueue
+        }
         return if (debt.pendingMoveSteps > 0) {
-            movePlayerBySteps(logged, playerId, debt.pendingMoveSteps, allowExtraRoll = false)
+            movePlayerBySteps(afterQueue, playerId, debt.pendingMoveSteps, allowExtraRoll = false)
         } else {
-            logged
+            afterQueue
         }
     }
 
+    private fun advanceCollectFromEachQueue(
+        state: MonopolyGameState,
+        completedDebt: MonopolyDebtState?,
+    ): MonopolyGameState {
+        val debt = completedDebt ?: return state
+        val creditorId = debt.creditorId ?: return state
+        if (debt.remainingCollectDebtorIds.isEmpty() || state.phaseEnum() == MonopolyPhase.GAME_OVER) return state
+        var next = state
+        val remaining = debt.remainingCollectDebtorIds.toMutableList()
+        while (remaining.isNotEmpty()) {
+            val nextDebtorId = remaining.removeAt(0)
+            val debtor = next.playerById(nextDebtorId) ?: continue
+            if (debtor.bankrupt) continue
+            if (debtor.cash >= debt.amount) {
+                next = updatePlayer(next, nextDebtorId) { it.copy(cash = it.cash - debt.amount) }
+                next = updatePlayer(next, creditorId) { it.copy(cash = it.cash + debt.amount) }
+            } else {
+                return next.copy(
+                    phase = MonopolyPhase.DEBT_RECOVERY.name,
+                    pendingDebt = MonopolyDebtState(
+                        debtorId = nextDebtorId,
+                        creditorId = creditorId,
+                        amount = debt.amount,
+                        reasonEn = debt.reasonEn,
+                        reasonFa = debt.reasonFa,
+                        returnPhase = debt.returnPhase,
+                        remainingCollectDebtorIds = remaining.toList(),
+                    ),
+                )
+            }
+        }
+        return next
+    }
+
     fun declareBankruptcy(state: MonopolyGameState, playerId: String): MonopolyGameState {
-        if (state.phaseEnum() == MonopolyPhase.GAME_OVER) return state
+        val currentPhase = state.phaseEnum()
+        if (currentPhase == MonopolyPhase.GAME_OVER) return state
+        if (currentPhase == MonopolyPhase.AUCTION || state.activeAuction != null) return state
         val debtor = state.playerById(playerId) ?: return state
         if (debtor.bankrupt) return state
         val isActivePlayer = state.activePlayer?.id == playerId
@@ -1406,10 +1468,14 @@ object MonopolyEngine {
             )
         }
 
+        val afterQueue = advanceCollectFromEachQueue(next, debt)
+        if (afterQueue.pendingDebt != null) {
+            return afterQueue
+        }
         return if (state.activePlayer?.id == playerId) {
-            advanceToNextPlayer(next)
+            advanceToNextPlayer(afterQueue)
         } else {
-            next
+            afterQueue
         }
     }
 

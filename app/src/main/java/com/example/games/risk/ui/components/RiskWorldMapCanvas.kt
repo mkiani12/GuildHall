@@ -2987,19 +2987,22 @@ private fun RiskMapOptionsPopover(
                         maxLines = 1,
                     )
                 }
-                Surface(
+                IconButton(
                     onClick = onClose,
-                    shape = CircleShape,
-                    color = IvoryCardSurface.copy(alpha = 0.10f),
-                    modifier = Modifier.size(28.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = strings.cancelBtn,
-                            tint = IvoryCardSurface.copy(alpha = 0.85f),
-                            modifier = Modifier.size(15.dp),
-                        )
+                    Surface(
+                        shape = CircleShape,
+                        color = IvoryCardSurface.copy(alpha = 0.10f),
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = strings.cancelBtn,
+                                tint = IvoryCardSurface.copy(alpha = 0.85f),
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
                     }
                 }
             }

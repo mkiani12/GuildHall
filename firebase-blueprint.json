@@ -492,7 +492,11 @@
     },
     "/onlineRooms/{roomId}/voicePackets/{packetId}": {
       "schema": { "$ref": "#/entities/RoomVoicePacket" },
-      "description": "Short-lived Walkie-Talkie voice chunks and private-call signals between room members."
+      "description": "Short-lived Walkie-Talkie public broadcast voice chunks and signals between room members."
+    },
+    "/onlineRooms/{roomId}/privateVoice/{recipientUid}/packets/{packetId}": {
+      "schema": { "$ref": "#/entities/RoomVoicePacket" },
+      "description": "Private 1-to-1 room voice chunks and signaling packets readable strictly by senderUid or recipientUid."
     },
     "/onlineRooms/{roomId}/privateSeats/{seatUid}": {
       "schema": { "$ref": "#/entities/PrivateSeatState" },

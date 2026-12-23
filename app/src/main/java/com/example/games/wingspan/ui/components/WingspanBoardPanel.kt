@@ -111,11 +111,11 @@ fun WingspanCenterBoard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = strings.roundTrackerLabel.uppercase(),
+                    text = if (strings.isPersian) strings.roundTrackerLabel else strings.roundTrackerLabel.uppercase(),
                     color = WingspanTokens.GoldBright,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Black,
-                    letterSpacing = 2.0.sp,
+                    letterSpacing = if (strings.isPersian) 0.sp else 2.0.sp,
                     maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
@@ -190,11 +190,11 @@ fun WingspanCenterBoard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = strings.currentGoal.uppercase(),
+                            text = if (strings.isPersian) strings.currentGoal else strings.currentGoal.uppercase(),
                             color = WingspanTokens.GoldBright.copy(alpha = 0.85f),
                             fontSize = 8.5.sp,
                             fontWeight = FontWeight.Black,
-                            letterSpacing = 1.0.sp,
+                            letterSpacing = if (strings.isPersian) 0.sp else 1.0.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
@@ -213,7 +213,7 @@ fun WingspanCenterBoard(
                                 fontSize = 7.5.sp,
                                 lineHeight = 9.sp,
                                 fontWeight = FontWeight.Black,
-                                letterSpacing = 0.6.sp,
+                                letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                             )
                             Text(
                                 text = strings.scoringMode(goal.mode),
@@ -244,11 +244,11 @@ fun WingspanCenterBoard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = strings.birdTray.uppercase(),
+                    text = if (strings.isPersian) strings.birdTray else strings.birdTray.uppercase(),
                     color = WingspanTokens.GoldBright.copy(alpha = 0.9f),
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Black,
-                    letterSpacing = 1.4.sp,
+                    letterSpacing = if (strings.isPersian) 0.sp else 1.4.sp,
                 )
                 Box(
                     modifier = Modifier
@@ -333,11 +333,11 @@ fun WingspanCenterBoard(
                             )
                         }
                         Text(
-                            text = strings.birdfeeder.uppercase(),
+                            text = if (strings.isPersian) strings.birdfeeder else strings.birdfeeder.uppercase(),
                             color = WingspanTokens.GoldBright.copy(alpha = 0.9f),
                             fontSize = 8.5.sp,
                             fontWeight = FontWeight.Black,
-                            letterSpacing = 1.1.sp,
+                            letterSpacing = if (strings.isPersian) 0.sp else 1.1.sp,
                         )
                         if (state.nectarEnabled) {
                             Text(

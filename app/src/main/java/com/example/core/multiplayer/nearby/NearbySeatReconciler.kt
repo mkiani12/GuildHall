@@ -97,8 +97,12 @@ object NearbySeatReconciler {
         incomingName: String,
         incomingAvatarId: Int,
     ): LiveReconnectMatch {
-        // 1. Primary: exact persistent device playerId match
-        val exact = seats.firstOrNull { it.playerId == incomingPlayerId && !it.isHost }
+        // 1. Primary: exact persistent device playerId match (never allow claiming a pure bot seat)
+        val exact = seats.firstOrNull {
+            it.playerId == incomingPlayerId &&
+                !it.isHost &&
+                (!it.isBot || it.isOriginalHumanSeat)
+        }
         if (exact != null) {
             return LiveReconnectMatch.Reclaimed(
                 canonicalPlayerId = exact.playerId,

@@ -63,10 +63,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import com.example.core.audio.rememberBoardHaptics
+import com.example.core.ui.GuildEdgeToEdgeDialog
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.HeartsPalette
@@ -103,9 +102,8 @@ fun HeartsScoreboardDialog(
     var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
     val standings = remember(state.players) { state.standingsOrder() }
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -491,13 +489,10 @@ fun HeartsMoonDecisionDialog(
     }
     val topRival = remember(rivals) { rivals.maxByOrNull { it.totalScore } }
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = {},
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-        ),
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
     ) {
         Surface(
             shape = RoundedCornerShape(26.dp),
@@ -752,13 +747,10 @@ fun HeartsHandSummaryDialog(
 ) {
     val moonShooter = summary.moonShooterSeat?.let { state.playerAt(it) }
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = {},
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-        ),
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -881,13 +873,10 @@ fun HeartsMatchOverDialog(
     val standings = remember(state.players) { state.standingsOrder() }
     val champion = state.playerAt(state.winnerSeat) ?: standings.firstOrNull()
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = {},
-        properties = DialogProperties(
-            dismissOnBackPress = false,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-        ),
+        dismissOnBackPress = false,
+        dismissOnClickOutside = false,
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -997,9 +986,8 @@ fun HeartsLastTrickDialog(
     val seatCount = state.seatCount.coerceIn(HeartsMatchState.MIN_PLAYERS, HeartsMatchState.MAX_PLAYERS)
     val ledSuitText = lastTrick.leadSuit?.let { "${it.symbol} ${strings.suitName(it)}" }.orEmpty()
 
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -1484,9 +1472,8 @@ fun HeartsDeckStudioDialog(
     onSelectDeck: (ShelemDeckSkin) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
@@ -1560,9 +1547,8 @@ fun HeartsRulesCodexDialog(
     strings: HeartsStringBundle,
     onDismiss: () -> Unit,
 ) {
-    Dialog(
+    GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),

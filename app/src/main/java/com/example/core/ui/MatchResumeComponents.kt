@@ -85,7 +85,7 @@ fun ResumeOrRestartMatchDialog(
     val progressText = if (isPersian) summary.progressFa else summary.progressEn
     val rosterText = summary.playerNames.filter { it.isNotBlank() }.joinToString(if (isPersian) "، " else ", ")
 
-    Dialog(onDismissRequest = onDismiss) {
+    GuildEdgeToEdgeDialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,

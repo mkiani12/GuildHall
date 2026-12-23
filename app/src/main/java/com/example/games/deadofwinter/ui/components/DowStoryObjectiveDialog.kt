@@ -143,14 +143,13 @@ fun DowStoryObjectiveDialog(
                 }
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .testTag("dow_story_objective_close"),
+                    modifier = Modifier.testTag("dow_story_objective_close"),
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = strings.close,
                         tint = DeadOfWinterPalette.WeatheredInkMuted,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -328,9 +327,14 @@ fun DowSecretObjectiveDialog(
                 }
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.size(32.dp).testTag("dow_secret_objective_close"),
+                    modifier = Modifier.testTag("dow_secret_objective_close"),
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = strings.close, tint = DeadOfWinterPalette.WeatheredInkMuted)
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = strings.close,
+                        tint = DeadOfWinterPalette.WeatheredInkMuted,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
             if (narrative.isNotBlank()) {
@@ -444,9 +448,14 @@ fun DowCrisisIntelRevealDialog(
                 }
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.size(32.dp).testTag("dow_crisis_intel_close"),
+                    modifier = Modifier.testTag("dow_crisis_intel_close"),
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = strings.close, tint = DeadOfWinterPalette.WeatheredInkMuted)
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = strings.close,
+                        tint = DeadOfWinterPalette.WeatheredInkMuted,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
             cardIds.forEachIndexed { index, id ->

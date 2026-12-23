@@ -3365,7 +3365,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         .firstOrNull()
                     if (fsErr == null && cause is CancellationException) throw cause
                     if (currentOnlineUser() == null || observedFriendUidKey != friendUids) return@retryWhen false
-                    Log.w("GuildHallVoice", "Friend profile listener error (attempt=${attempt + 1}): ${cause.message}")
+                    Log.w("GuildHallVoice", "Friend profile listener error (attempt=${attempt + 1}): ${cause::class.simpleName}")
                     delay(minOf(15_000L, 2_000L * (attempt + 1)))
                     currentOnlineUser() != null && observedFriendUidKey == friendUids
                 }

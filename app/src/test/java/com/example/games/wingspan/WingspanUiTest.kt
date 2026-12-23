@@ -11,8 +11,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.multiplayer.nearby.NearbyConnectionUiState
+import com.example.core.multiplayer.nearby.NearbyRadioHelper
 import com.example.core.multiplayer.nearby.NearbyRole
 import com.example.core.registry.GuildPlayMode
 import com.example.core.storage.SavedLocalMatchSummary
@@ -46,6 +48,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -360,6 +363,8 @@ class WingspanUiTest {
 
     @Test
     fun nearbyLobbyUsesSharedKitAndOpensSettingsSheet() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        Shadows.shadowOf(app).grantPermissions(*NearbyRadioHelper.requiredPermissions())
         val viewModel = newViewModel()
         var voiceEnabled = true
         var hosted = false

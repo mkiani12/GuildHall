@@ -1238,9 +1238,8 @@ private fun ChinatownLedgerModal(
 ) {
     val strings = LocalAppStrings.current
     val haptics = rememberBoardHaptics()
-    Dialog(
+    com.example.core.ui.GuildEdgeToEdgeDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(
             shape = RoundedCornerShape(18.dp),

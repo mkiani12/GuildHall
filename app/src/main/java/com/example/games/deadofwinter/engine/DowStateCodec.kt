@@ -62,6 +62,14 @@ object DowStateCodec {
             isGameOver || entry.privateToPlayerId == null ||
                 (viewerPlayerId != null && entry.privateToPlayerId == viewerPlayerId)
         }
+        val redactedNoiseRoll = state.lastNoiseDieRoll?.let { roll ->
+            val viewerName = viewerPlayerId?.let { state.playerById(it)?.name }
+            if (isGameOver || (viewerName != null && roll.playerName == viewerName)) {
+                roll
+            } else {
+                roll.copy(keptItemId = "HIDDEN")
+            }
+        }
         val redacted = state.copy(
             players = redactedPlayers,
             locations = redactedLocations,
@@ -77,6 +85,7 @@ object DowStateCodec {
             log = redactedLog,
             pendingSearch = state.pendingSearch?.takeIf { isGameOver || (viewerPlayerId != null && it.playerId == viewerPlayerId) },
             pendingScavenge = state.pendingScavenge?.takeIf { isGameOver || (viewerPlayerId != null && it.playerId == viewerPlayerId) },
+            lastNoiseDieRoll = redactedNoiseRoll,
             botMinds = emptyMap(),
             rng = com.example.games.deadofwinter.model.DowRngState(),
             raxxon = state.raxxon?.copy(experimentDeck = emptyList()),
