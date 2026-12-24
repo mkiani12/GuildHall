@@ -239,7 +239,7 @@ class VerifiedReviewFixesTest {
             redactFirestorePathPii("leaderboard/uid_other_999", uid),
         )
         assertEquals(
-            "onlineRooms/<redacted>/actions/act_1",
+            "onlineRooms/<redacted>/actions/<redacted>",
             redactFirestorePathPii("onlineRooms/ABC123/actions/act_1", uid),
         )
         assertEquals(

@@ -135,7 +135,7 @@ object MonopolyEngine {
                     spec.rents.getOrElse(prop.buildingLevel) { spec.rents.lastOrNull() ?: 0 }
                 } else {
                     val base = spec.rents.firstOrNull() ?: 0
-                    if (ownsFullColorGroup(state, ownerId, spec.group)) base * 2 else base
+                    if (ownsFullColorGroup(state, ownerId, spec.group) && !groupHasAnyMortgaged(state, spec.group)) base * 2 else base
                 }
             }
             MonopolySpaceType.RAILROAD -> {
@@ -284,14 +284,34 @@ object MonopolyEngine {
         if (state.phaseEnum() != MonopolyPhase.ROLL_DICE) return state
         val active = state.activePlayer ?: return state
         if (active.id != playerId || !active.inJail || active.getOutOfJailCards <= 0) return state
+        val originDeck = active.jailCardDecks.firstOrNull()
         var next = updatePlayer(state, playerId) {
-            it.copy(getOutOfJailCards = it.getOutOfJailCards - 1, inJail = false, jailTurns = 0)
+            it.copy(
+                getOutOfJailCards = it.getOutOfJailCards - 1,
+                jailCardDecks = if (it.jailCardDecks.isNotEmpty()) it.jailCardDecks.drop(1) else emptyList(),
+                inJail = false,
+                jailTurns = 0,
+            )
         }
-        // Return a jail-free card to Chance deck bottom if absent
-        if ("ch_jail_free" !in next.chanceDeck) {
-            next = next.copy(chanceDeck = next.chanceDeck + "ch_jail_free")
-        } else if ("cc_jail_free" !in next.communityChestDeck) {
-            next = next.copy(communityChestDeck = next.communityChestDeck + "cc_jail_free")
+        // Return the Get Out of Jail Free card to its exact origin deck when tracked, falling back for legacy saves.
+        when (originDeck) {
+            MonopolyCardDeck.COMMUNITY_CHEST.name -> {
+                if ("cc_jail_free" !in next.communityChestDeck) {
+                    next = next.copy(communityChestDeck = next.communityChestDeck + "cc_jail_free")
+                }
+            }
+            MonopolyCardDeck.CHANCE.name -> {
+                if ("ch_jail_free" !in next.chanceDeck) {
+                    next = next.copy(chanceDeck = next.chanceDeck + "ch_jail_free")
+                }
+            }
+            else -> {
+                if ("ch_jail_free" !in next.chanceDeck) {
+                    next = next.copy(chanceDeck = next.chanceDeck + "ch_jail_free")
+                } else if ("cc_jail_free" !in next.communityChestDeck) {
+                    next = next.copy(communityChestDeck = next.communityChestDeck + "cc_jail_free")
+                }
+            }
         }
         next = bumpRevision(next)
         return appendLog(
@@ -558,16 +578,32 @@ object MonopolyEngine {
                         )
                     }
                     else -> {
+                        var rentState = state
+                        val rentDiceTotal = if (spec.type == MonopolySpaceType.UTILITY && forceUtilityTenTimes) {
+                            val rng = Random(rentState.rngSeed)
+                            val d1 = rng.nextInt(1, 7)
+                            val d2 = rng.nextInt(1, 7)
+                            val nextSeed = rng.nextLong()
+                            rentState = appendLog(
+                                rentState.copy(lastDie1 = d1, lastDie2 = d2, rngSeed = nextSeed),
+                                en = "${player.name} rolled $d1 + $d2 = ${d1 + d2} for 10× Utility rent at ${spec.nameEn}.",
+                                fa = "${player.name} برای اجاره ۱۰ برابری ${spec.nameFa} تاس $d1 + $d2 = ${d1 + d2} ریخت.",
+                                actorId = playerId,
+                            )
+                            d1 + d2
+                        } else {
+                            rentState.lastDie1 + rentState.lastDie2
+                        }
                         val rent = calculateRent(
-                            state = state,
+                            state = rentState,
                             spaceIndex = spaceIndex,
-                            diceTotal = state.lastDie1 + state.lastDie2,
+                            diceTotal = rentDiceTotal,
                             doubleRailroadMultiplier = doubleRailroadRent,
                             forceUtilityTenTimes = forceUtilityTenTimes,
                         )
-                        val ownerName = state.playerById(ownerId)?.name ?: "Owner"
+                        val ownerName = rentState.playerById(ownerId)?.name ?: "Owner"
                         chargePlayer(
-                            state = state,
+                            state = rentState,
                             debtorId = playerId,
                             creditorId = ownerId,
                             amount = rent,
@@ -735,8 +771,12 @@ object MonopolyEngine {
             }
             MonopolyCardEffect.GoToJail -> sendToJail(next, playerId)
             MonopolyCardEffect.GetOutOfJailFree -> {
-                updatePlayer(next, playerId) { it.copy(getOutOfJailCards = it.getOutOfJailCards + 1) }
-                    .copy(phase = postPhase.name)
+                updatePlayer(next, playerId) {
+                    it.copy(
+                        getOutOfJailCards = it.getOutOfJailCards + 1,
+                        jailCardDecks = it.jailCardDecks + deckType.name,
+                    )
+                }.copy(phase = postPhase.name)
             }
         }
     }
@@ -1210,10 +1250,13 @@ object MonopolyEngine {
             updatedProps[idx] = p.copy(ownerId = from.id)
         }
 
+        val offeredDecks = from.jailCardDecks.take(trade.offerJailCards)
+        val requestedDecks = to.jailCardDecks.take(trade.requestJailCards)
         var next = updatePlayer(state, from.id) {
             it.copy(
                 cash = it.cash - trade.offerCash + trade.requestCash,
                 getOutOfJailCards = it.getOutOfJailCards - trade.offerJailCards + trade.requestJailCards,
+                jailCardDecks = it.jailCardDecks.drop(offeredDecks.size) + requestedDecks,
                 tradesCompleted = it.tradesCompleted + 1,
             )
         }
@@ -1221,6 +1264,7 @@ object MonopolyEngine {
             it.copy(
                 cash = it.cash - trade.requestCash + trade.offerCash,
                 getOutOfJailCards = it.getOutOfJailCards - trade.requestJailCards + trade.offerJailCards,
+                jailCardDecks = it.jailCardDecks.drop(requestedDecks.size) + offeredDecks,
                 tradesCompleted = it.tradesCompleted + 1,
             )
         }.copy(
@@ -1367,19 +1411,15 @@ object MonopolyEngine {
         if (currentPhase == MonopolyPhase.AUCTION || state.activeAuction != null) return state
         val debtor = state.playerById(playerId) ?: return state
         if (debtor.bankrupt) return state
-        val isActivePlayer = state.activePlayer?.id == playerId
-        val isPendingDebtor = state.pendingDebt?.debtorId == playerId
-        if (!isActivePlayer && !isPendingDebtor) return state
-        // If another player currently owes a debt, don't let someone else interrupt DEBT_RECOVERY.
-        if (state.pendingDebt != null && !isPendingDebtor) return state
-
-        val debt = state.pendingDebt?.takeIf { it.debtorId == playerId }
-        val creditorId = debt?.creditorId
+        // Bankruptcy requires an active pending debt belonging to this debtor.
+        val debt = state.pendingDebt?.takeIf { it.debtorId == playerId } ?: return state
+        val creditorId = debt.creditorId
 
         val updatedProps = state.properties.toMutableMap()
         var bankHouses = state.bankHousesRemaining
         var bankHotels = state.bankHotelsRemaining
         var liquidatedCash = debtor.cash.coerceAtLeast(0)
+        var mortgageTransferFeeTotal = 0
         val ownedIndices = mutableListOf<Int>()
 
         for ((idx, prop) in state.properties) {
@@ -1395,19 +1435,24 @@ object MonopolyEngine {
                 }
             }
             updatedProps[idx] = if (creditorId != null) {
+                if (prop.mortgaged) {
+                    mortgageTransferFeeTotal += ((spec.mortgageValue * 0.10).toInt()).coerceAtLeast(1)
+                }
                 prop.copy(ownerId = creditorId, buildingLevel = 0)
             } else {
+                // Official Monopoly rules: Bank cancels mortgages before auctioning bankrupted deeds.
                 prop.copy(ownerId = null, buildingLevel = 0, mortgaged = false)
             }
         }
 
         var next = updatePlayer(state, playerId) {
-            it.copy(cash = 0, bankrupt = true, inJail = false, getOutOfJailCards = 0)
+            it.copy(cash = 0, bankrupt = true, inJail = false, getOutOfJailCards = 0, jailCardDecks = emptyList())
         }.copy(
             properties = updatedProps,
             bankHousesRemaining = bankHouses,
             bankHotelsRemaining = bankHotels,
-            pendingDebt = state.pendingDebt?.takeIf { it.debtorId != playerId },
+            pendingDebt = null,
+            phase = debt.returnPhase,
             pendingTrade = state.pendingTrade?.takeIf {
                 it.fromPlayerId != playerId && it.toPlayerId != playerId
             },
@@ -1417,18 +1462,36 @@ object MonopolyEngine {
         )
 
         if (creditorId != null) {
+            val creditorBefore = next.playerById(creditorId)
+            val paidTransferFee = if (creditorBefore != null && mortgageTransferFeeTotal > 0) {
+                mortgageTransferFeeTotal.coerceAtMost((creditorBefore.cash + liquidatedCash).coerceAtLeast(0))
+            } else {
+                0
+            }
             next = updatePlayer(next, creditorId) {
                 it.copy(
-                    cash = it.cash + liquidatedCash,
+                    cash = (it.cash + liquidatedCash - paidTransferFee).coerceAtLeast(0),
                     getOutOfJailCards = it.getOutOfJailCards + debtor.getOutOfJailCards,
+                    jailCardDecks = it.jailCardDecks + debtor.jailCardDecks,
                     rentCollected = it.rentCollected + liquidatedCash,
                 )
+            }
+            if (paidTransferFee > 0 && next.config.freeParkingJackpotEnabled) {
+                next = next.copy(freeParkingPot = next.freeParkingPot + paidTransferFee)
             }
             val creditorName = next.playerById(creditorId)?.name ?: "Creditor"
             next = appendLog(
                 next,
-                en = "${debtor.name} declared bankruptcy! All assets transferred to $creditorName.",
-                fa = "${debtor.name} ورشکست شد! تمام دارایی‌ها به $creditorName منتقل شد.",
+                en = if (paidTransferFee > 0) {
+                    "${debtor.name} declared bankruptcy! All assets transferred to $creditorName ($$paidTransferFee mortgage transfer fee paid)."
+                } else {
+                    "${debtor.name} declared bankruptcy! All assets transferred to $creditorName."
+                },
+                fa = if (paidTransferFee > 0) {
+                    "${debtor.name} ورشکست شد! تمام دارایی‌ها به $creditorName منتقل شد (کارمزد انتقال رهن $paidTransferFee دلار)."
+                } else {
+                    "${debtor.name} ورشکست شد! تمام دارایی‌ها به $creditorName منتقل شد."
+                },
                 actorId = playerId,
             )
         } else {
@@ -1475,7 +1538,11 @@ object MonopolyEngine {
         return if (state.activePlayer?.id == playerId) {
             advanceToNextPlayer(afterQueue)
         } else {
-            afterQueue
+            if (afterQueue.phaseEnum() == MonopolyPhase.DEBT_RECOVERY) {
+                afterQueue.copy(phase = debt.returnPhase)
+            } else {
+                afterQueue
+            }
         }
     }
 

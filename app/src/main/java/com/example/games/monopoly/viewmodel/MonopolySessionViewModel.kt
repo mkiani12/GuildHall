@@ -1445,12 +1445,16 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
 
     fun canLocalUserControlActiveTurn(ui: MonopolyUiState, state: MonopolyGameState): Boolean {
         if (ui.handoffPlayerName != null) return false
-        val active = state.activePlayer ?: return false
-        if (active.bankrupt || active.isBot || active.disconnectedBotTakeover) return false
+        val controller = if (state.phaseEnum() == MonopolyPhase.DEBT_RECOVERY) {
+            state.pendingDebt?.debtorId?.let { state.playerById(it) }
+        } else {
+            state.activePlayer
+        } ?: return false
+        if (controller.bankrupt || controller.isBot || controller.disconnectedBotTakeover) return false
         return if (ui.playMode == GuildPlayMode.PASS_AND_PLAY) {
             true
         } else {
-            active.id == currentLocalSeatId(ui, state)
+            controller.id == currentLocalSeatId(ui, state)
         }
     }
 

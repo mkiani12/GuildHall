@@ -90,12 +90,13 @@ class PowerGridStateCodecTest {
     }
 
     @Test
-    fun redactionHidesDrawStackAndFutureMarket() {
-        val state = sampleState()
+    fun redactionHidesDrawStackSeedAndStep3WhileKeepingFutureMarketPublic() {
+        val state = sampleState().copy(pendingStep3 = true)
         val redacted = PowerGridStateCodec.redactState(state, viewerPlayerId = "p1")
         assertEquals(0L, redacted.seed)
+        assertFalse(redacted.pendingStep3)
         assertTrue(redacted.plantDeck.all { it.startsWith("hidden_") })
-        assertTrue(redacted.marketFuture.all { it.startsWith("hidden_") })
+        assertEquals(state.marketFuture, redacted.marketFuture)
         assertEquals(state.marketCurrent, redacted.marketCurrent)
         assertEquals(state.players.map { it.name }, redacted.players.map { it.name })
     }

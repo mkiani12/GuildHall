@@ -124,8 +124,15 @@ object PowerGridPlantCatalog {
 
     fun plantById(id: String): PowerGridPlant? = byId[id]
 
-    /** Builds the sorted plant deck and inserts the Step 3 marker after plant #29. */
-    fun buildDeck(map: PowerGridMap, modules: Set<PowerGridModule>): List<String> {
+    /**
+     * Builds the plant deck: keeps the opening market (3..10) sorted up front, deterministically
+     * shuffles the draw stack with [seed], and places the Step 3 card at the bottom.
+     */
+    fun buildDeck(
+        map: PowerGridMap,
+        modules: Set<PowerGridModule>,
+        seed: Long = 0L,
+    ): List<String> {
         val rules = PowerGridMapCatalog.specFor(map).rules
         val selected = buildList {
             addAll(basePlants)
@@ -138,12 +145,15 @@ object PowerGridPlantCatalog {
             .filterNot { rules.noUranium && it.type == PowerGridPlantType.URANIUM }
             .sortedBy { it.number }
             .map { it.id }
-            .toMutableList()
-        val insertAt = selected.indexOfFirst { id ->
-            (plantById(id)?.number ?: Int.MAX_VALUE) > 29
-        }.let { if (it < 0) selected.size else it }
-        selected.add(insertAt, PowerGridPlant.STEP3_CARD_ID)
-        return selected
+        val openingSize = (rules.marketCurrentSize + rules.marketFutureSize).coerceAtMost(selected.size)
+        val opening = selected.take(openingSize)
+        val drawPool = selected.drop(openingSize).toMutableList()
+        drawPool.shuffle(kotlin.random.Random(seed))
+        val deck = mutableListOf<String>()
+        deck.addAll(opening)
+        deck.addAll(drawPool)
+        deck.add(PowerGridPlant.STEP3_CARD_ID)
+        return deck
     }
 
     /** Fabled legacy chapters; one is drawn at setup when the Fabled module is enabled. */

@@ -346,6 +346,36 @@ service cloud.firestore {
         (gameId in ['chinatown_1965', 'terraforming_mars', 'dead_of_winter', 'shelem_classic', 'hearts_classic', 'haft_khabis', 'wingspan'] ? 5 : 6);
     }
 
+    function isValidRosterSeat(s) {
+      return s is map &&
+        s.uid is string && s.uid != '' &&
+        s.name is string && s.name != '' && s.name.size() <= 40 &&
+        s.colorIndex is int && s.colorIndex >= 0 && s.colorIndex <= 10 &&
+        s.ready is bool;
+    }
+
+    function preservesOtherRosterSeat(incR, extR, idx, uid) {
+      return extR.size() <= idx ||
+        (
+          extR[idx].uid == uid
+            ? (
+                incR[idx].uid == uid &&
+                incR[idx].get('isBot', false) == extR[idx].get('isBot', false) &&
+                isValidRosterSeat(incR[idx])
+              )
+            : incR[idx] == extR[idx]
+        );
+    }
+
+    function onlyUpdatesOwnRosterSeat(incR, extR, uid) {
+      return preservesOtherRosterSeat(incR, extR, 0, uid) &&
+        preservesOtherRosterSeat(incR, extR, 1, uid) &&
+        preservesOtherRosterSeat(incR, extR, 2, uid) &&
+        preservesOtherRosterSeat(incR, extR, 3, uid) &&
+        preservesOtherRosterSeat(incR, extR, 4, uid) &&
+        preservesOtherRosterSeat(incR, extR, 5, uid);
+    }
+
     // Pillar 2: Standalone Validation Blueprints
     function isValidOnlineRoom(data) {
       return data.keys().hasAll([
@@ -397,7 +427,8 @@ service cloud.firestore {
           (data.finishedPlayerCount is int && data.finishedPlayerCount >= 1 && data.finishedPlayerCount <= maxPlayersForGame(data.gameId))
         ) &&
         data.roster is list && data.roster.size() >= 1 && data.roster.size() <= maxPlayersForGame(data.gameId) &&
-        data.roster[0] is map &&
+        isValidRosterSeat(data.roster[0]) &&
+        (data.roster.size() < 2 || isValidRosterSeat(data.roster[data.roster.size() - 1])) &&
         isValidRoomStatus(data.status) &&
         data.year is int && data.year >= 1 && data.year <= 500 &&
         isValidPhase(data.phase) &&
@@ -856,7 +887,8 @@ service cloud.firestore {
 
     function isValidMissionSlot(s) {
       return s is map &&
-        s.templateId is string && s.templateId != '' && s.templateId != 'daily_chest_bonus' &&
+        s.keys().size() <= 16 &&
+        s.templateId is string && s.templateId != '' && s.templateId.size() <= 64 && s.templateId != 'daily_chest_bonus' &&
         s.target is int && s.target >= 1 &&
         s.progress is int && s.progress >= 0 && s.progress <= s.target &&
         s.claimed is bool &&
@@ -923,7 +955,9 @@ service cloud.firestore {
               (
                 preservesClaimedSlot(inc.missions, ext.missions, 0) &&
                 preservesClaimedSlot(inc.missions, ext.missions, 1) &&
-                preservesClaimedSlot(inc.missions, ext.missions, 2)
+                preservesClaimedSlot(inc.missions, ext.missions, 2) &&
+                preservesClaimedSlot(inc.missions, ext.missions, 3) &&
+                preservesClaimedSlot(inc.missions, ext.missions, 4)
               )
             )
           )
@@ -1139,11 +1173,12 @@ service cloud.firestore {
                 ) &&
                 changed.hasOnly(['memberUids', 'activeMemberUids', 'emptySince', 'roster', 'updatedAt'])
               ) ||
-              // Action 3: Member updates lobby seat settings without altering seat count
+              // Action 3: Member updates own lobby seat settings (host uses Action 4 for table-wide edits)
               (
+                changed.hasOnly(['roster', 'updatedAt']) &&
                 (uid in ext.memberUids) &&
                 inc.roster.size() == ext.roster.size() &&
-                changed.hasOnly(['roster', 'updatedAt'])
+                (uid == ext.hostUid || onlyUpdatesOwnRosterSeat(inc.roster, ext.roster, uid))
               )
             )
           ) ||

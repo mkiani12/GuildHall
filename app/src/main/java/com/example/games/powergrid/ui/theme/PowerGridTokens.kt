@@ -106,13 +106,13 @@ object PowerGridTokens {
         PowerGridPlantType.SOLAR -> PowerGridPalette.SignalAmberInk
     }
     val accentGold: Color
-        @Composable get() = if (isDark) BrassBright else Copper
+        @Composable get() = if (isDark) BrassBright else PowerGridPalette.BusbarCopperDeep
     val positiveText: Color
-        @Composable get() = if (isDark) GridGreenBright else GridGreen
+        @Composable get() = if (isDark) GridGreenBright else PowerGridPalette.SignalJade
     val dangerText: Color
-        @Composable get() = if (isDark) LiveWireBright else LiveWireRed
+        @Composable get() = if (isDark) LiveWireBright else PowerGridPalette.SignalRedDeep
     val warningText: Color
-        @Composable get() = if (isDark) CopperGlow else Copper
+        @Composable get() = if (isDark) CopperGlow else PowerGridPalette.SignalAmberInk
 
     fun displayFont() = PlayfairDisplayFontFamily
     fun bodyFont() = PlusJakartaSansFontFamily
@@ -134,21 +134,36 @@ object PowerGridTokens {
         PowerGridResource.URANIUM -> PowerGridPalette.FuelUraniumGlow
     }
 
-    fun resourceAccent(resource: PowerGridResource): Color = when (resource) {
-        PowerGridResource.COAL -> PowerGridPalette.FuelCoalLight
-        PowerGridResource.OIL -> PowerGridPalette.FuelOilLight
-        PowerGridResource.GARBAGE -> PowerGridPalette.FuelGarbageLight
-        PowerGridResource.URANIUM -> PowerGridPalette.FuelUraniumGlow
+    @Composable
+    fun resourceAccent(resource: PowerGridResource): Color = if (isDark) {
+        when (resource) {
+            PowerGridResource.COAL -> PowerGridPalette.FuelCoalLight
+            PowerGridResource.OIL -> PowerGridPalette.FuelOilLight
+            PowerGridResource.GARBAGE -> PowerGridPalette.FuelGarbageLight
+            PowerGridResource.URANIUM -> PowerGridPalette.FuelUraniumGlow
+        }
+    } else {
+        when (resource) {
+            PowerGridResource.COAL -> PowerGridPalette.FuelCoal
+            PowerGridResource.OIL -> PowerGridPalette.BusbarCopperDeep
+            PowerGridResource.GARBAGE -> PowerGridPalette.FuelGarbage
+            PowerGridResource.URANIUM -> PowerGridPalette.FuelUranium
+        }
     }
 
-    fun plantTypeColor(type: PowerGridPlantType): Color = when (type) {
-        PowerGridPlantType.COAL -> PowerGridPalette.FuelCoalLight
-        PowerGridPlantType.OIL -> PowerGridPalette.CopperBright
-        PowerGridPlantType.GARBAGE -> PowerGridPalette.FuelGarbageLight
-        PowerGridPlantType.URANIUM -> PowerGridPalette.FuelUraniumGlow
-        PowerGridPlantType.HYBRID -> PowerGridPalette.CopperGlow
-        PowerGridPlantType.WIND -> PowerGridPalette.SignalCyanBright
-        PowerGridPlantType.SOLAR -> PowerGridPalette.SolarGold
+    @Composable
+    fun plantTypeColor(type: PowerGridPlantType): Color = if (isDark) {
+        when (type) {
+            PowerGridPlantType.COAL -> PowerGridPalette.FuelCoalLight
+            PowerGridPlantType.OIL -> PowerGridPalette.CopperBright
+            PowerGridPlantType.GARBAGE -> PowerGridPalette.FuelGarbageLight
+            PowerGridPlantType.URANIUM -> PowerGridPalette.FuelUraniumGlow
+            PowerGridPlantType.HYBRID -> PowerGridPalette.CopperGlow
+            PowerGridPlantType.WIND -> PowerGridPalette.SignalCyanBright
+            PowerGridPlantType.SOLAR -> PowerGridPalette.SolarGold
+        }
+    } else {
+        plantTypeInk(type)
     }
 
     fun playerColor(colorHex: Long): Color = Color(colorHex)

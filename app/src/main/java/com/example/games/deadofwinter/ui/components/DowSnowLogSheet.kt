@@ -183,7 +183,10 @@ fun DowSnowLogSheet(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = strings.t("SNOW LOG", "دفتر برف"),
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black, letterSpacing = 1.1.sp),
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = if (strings.isPersian) 0.sp else 1.1.sp,
+                            ),
                             color = DeadOfWinterPalette.SnowdriftPaper,
                         )
                         Text(

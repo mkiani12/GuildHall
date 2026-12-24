@@ -38,7 +38,7 @@ Structural, theming, dialog, orientation, card-kit, and disconnect-core invarian
    - Keep all interactive touch targets at least `48.dp` with meaningful `contentDescription` and `Modifier.testTag(...)` labels.
 9. **Audio & Haptics**:
    - Trigger feedback through `GuildSoundManager` and `rememberBoardHaptics()` so the global audio and haptics toggles control every game uniformly.
-10. **Strict Unified Menu & HUD UI/UX Standard (All 10 Games)**:
+10. **Strict Unified Menu & HUD UI/UX Standard (All 12 Games)**:
     Every game **MUST** present the exact same pre-game lobby and in-game menu structure using `com.example.core.ui.GuildMenuComponents`:
     - **Pre-Game Lobbies (Pass-and-Play & Nearby P2P)**:
       - Wrap the screen in `GuildLobbyScaffold` (`TabletopAtmosphereBackground`, `GuildLobbyHeader`, centered `maxWidth = 620.dp` body, and sticky `GuildLobbyBottomBar` with `BeveledLacquerCtaButton`).

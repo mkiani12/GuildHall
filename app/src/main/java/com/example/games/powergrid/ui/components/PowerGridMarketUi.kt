@@ -112,7 +112,7 @@ fun PowerGridPlantMarketRow(
         }
         PowerGridSectionLabel(
             text = strings.futureMarketLabel,
-            trailing = strings.t("${rules.marketFutureSize} face-down", "${strings.digits(rules.marketFutureSize)} پشت‌رو"),
+            trailing = strings.t("${state.marketFuture.size} upcoming", "${strings.digits(state.marketFuture.size)} آتی"),
         )
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -122,15 +122,15 @@ fun PowerGridPlantMarketRow(
                 PowerGridPlantCard(
                     plantId = plantId,
                     strings = strings,
-                    faceDown = true,
+                    faceDown = false,
                     compact = true,
-                    modifier = Modifier.width(64.dp),
+                    modifier = Modifier.width(76.dp),
                     testTag = "powergrid_future_plant_$index",
                 )
             }
             if (state.marketFuture.isEmpty()) {
                 Text(
-                    text = strings.t("Step 3: all plants are face-up.", "مرحله ۳: همه نیروگاه‌ها رو هستند."),
+                    text = strings.t("Step 3: all plants are in the current market.", "مرحله ۳: همه نیروگاه‌ها در بازار فعلی هستند."),
                     color = PowerGridTokens.uiTextMuted,
                     fontSize = 10.sp,
                     modifier = Modifier.padding(vertical = 8.dp),
@@ -305,11 +305,11 @@ fun PowerGridAuctionPanel(
                             color = PowerGridTokens.uiTextFaint,
                             fontSize = 8.5.sp,
                             fontWeight = FontWeight.Black,
-                            letterSpacing = 1.sp,
+                            letterSpacing = if (strings.isPersian) 0.sp else 1.sp,
                         )
                         Text(
                             text = strings.money(auction.highBid),
-                            color = PowerGridTokens.BrassBright,
+                            color = PowerGridTokens.accentGold,
                             fontFamily = PowerGridTokens.monoFont(),
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Black,
@@ -599,7 +599,7 @@ fun PowerGridFuelDialog(
                     )
                     Text(
                         text = if (cost == Int.MAX_VALUE) "—" else strings.money(cost),
-                        color = if (cost <= player.money) PowerGridTokens.BrassBright else PowerGridTokens.dangerText,
+                        color = if (cost <= player.money) PowerGridTokens.accentGold else PowerGridTokens.dangerText,
                         fontFamily = PowerGridTokens.monoFont(),
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Black,
@@ -704,11 +704,11 @@ fun PowerGridFabledBanner(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            Icon(Icons.Default.Bolt, contentDescription = null, tint = PowerGridTokens.BrassBright, modifier = Modifier.size(16.dp))
+            Icon(Icons.Default.Bolt, contentDescription = null, tint = PowerGridTokens.accentGold, modifier = Modifier.size(16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "${strings.fabledChapterLabel}: ${strings.fabledCard(card)}",
-                    color = PowerGridTokens.BrassBright,
+                    color = PowerGridTokens.accentGold,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Black,
                 )

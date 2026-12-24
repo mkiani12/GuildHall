@@ -34,11 +34,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.games.powergrid.data.PowerGridPlantCatalog
@@ -252,7 +254,7 @@ fun PowerGridPlantCard(
                 color = PowerGridTokens.BrassBright.copy(alpha = 0.85f),
                 fontSize = if (compact) 7.5.sp else 9.sp,
                 fontWeight = FontWeight.Black,
-                letterSpacing = 1.2.sp,
+                letterSpacing = if (strings.isPersian) 0.sp else 1.2.sp,
             )
             if (!compact) {
                 Icon(
@@ -366,7 +368,7 @@ fun PowerGridPlantCard(
                     color = PowerGridTokens.boardInkMuted,
                     fontSize = 7.5.sp,
                     fontWeight = FontWeight.Black,
-                    letterSpacing = 0.8.sp,
+                    letterSpacing = if (strings.isPersian) 0.sp else 0.8.sp,
                 )
                 Text(
                     text = strings.money(minBid ?: plant.number),
@@ -386,17 +388,19 @@ fun PowerGridSectionLabel(
     modifier: Modifier = Modifier,
     trailing: String? = null,
 ) {
+    val isPersianText = LocalLayoutDirection.current == LayoutDirection.Rtl ||
+        text.any { it in '\u0600'..'\u06FF' }
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
-            text = text.uppercase(),
+            text = if (isPersianText) text else text.uppercase(),
             color = PowerGridTokens.accentGold,
             fontSize = 9.5.sp,
             fontWeight = FontWeight.Black,
-            letterSpacing = 1.4.sp,
+            letterSpacing = if (isPersianText) 0.sp else 1.4.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),

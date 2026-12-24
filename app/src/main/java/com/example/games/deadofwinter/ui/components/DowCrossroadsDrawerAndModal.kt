@@ -190,7 +190,7 @@ fun DowCrossroadsDeckDockButton(
                     },
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.5.sp,
+                        letterSpacing = if (strings.isPersian) 0.sp else 0.5.sp,
                     ),
                     color = DeadOfWinterPalette.SnowdriftPaper,
                     maxLines = 1,
@@ -1033,7 +1033,7 @@ fun DowCrossroadsEventModal(
                                             text = strings.crossroads.uppercase(),
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.Black,
-                                                letterSpacing = 1.1.sp,
+                                                letterSpacing = if (strings.isPersian) 0.sp else 1.1.sp,
                                             ),
                                             color = BurnishedGoldBright,
                                         )

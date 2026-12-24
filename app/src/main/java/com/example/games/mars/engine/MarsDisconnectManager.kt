@@ -77,6 +77,7 @@ object MarsDisconnectManager {
         playerId: String,
         reasonEn: String? = null,
         reasonFa: String? = null,
+        hostKicked: Boolean = false,
     ): MarsMatchState {
         if (state.phase == MarsPhase.MARS_GAME_OVER) return state
         val target = state.playerById(playerId) ?: return state
@@ -91,7 +92,7 @@ object MarsDisconnectManager {
                     p.copy(
                         isBot = true,
                         disconnectedAtEpochMs = null,
-                        replacedByBotFromHuman = true,
+                        replacedByBotFromHuman = !hostKicked,
                     )
                 } else p
             },

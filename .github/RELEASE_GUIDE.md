@@ -20,7 +20,7 @@
 
 Android only allows updating an installed APK in-place (without uninstalling first) when:
 1. The **package name (`applicationId`)** is unchanged (`com.aistudio.applet.augdtl`),
-2. The new **`versionCode`** is strictly greater than or equal to the installed version (`release.yml` uses the `1,000,000+` band while `android-ci.yml` uses the `200,000`–`999,999` band, so tagged releases never collide with CI builds and always upgrade cleanly over CI APKs), and
+2. The new **`versionCode`** is strictly greater than or equal to the installed version (`release.yml` uses the `1,000,000+` band while `android-ci.yml` uses the `200,000`–`999,999` band, so tagged releases never collide with CI builds and upgrade cleanly over CI APKs **when both workflows sign with the same `RELEASE_KEYSTORE_BASE64`** — CI builds signed with an ephemeral fallback key require uninstalling first), and
 3. The **signing certificate SHA-256** is 100% identical to the previously installed APK.
 
 ### One-Time Setup: Configure Required GitHub Secrets

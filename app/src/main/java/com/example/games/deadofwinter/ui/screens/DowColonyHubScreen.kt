@@ -430,7 +430,7 @@ fun DowColonyHubScreen(
                                     text = "${strings.moraleRail.uppercase()} (${strings.digit(colony.morale)} / ${strings.digit(10)})",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = 0.6.sp,
+                                        letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                                     ),
                                     color = if (colony.morale <= 2) DeadOfWinterPalette.BiohazardCrimson else DeadOfWinterPalette.SnowdriftPaper,
                                 )
@@ -786,7 +786,7 @@ fun DowColonyHubScreen(
                     text = strings.t("COLONY WORKSPACE DRAWERS", "کشوهای مدیریت کلنی"),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.6.sp,
+                        letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1322,7 +1322,7 @@ fun DowColonyHubScreen(
                                 ),
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 0.5.sp,
+                                    letterSpacing = if (strings.isPersian) 0.sp else 0.5.sp,
                                 ),
                                 color = MaterialTheme.colorScheme.onBackground,
                             )

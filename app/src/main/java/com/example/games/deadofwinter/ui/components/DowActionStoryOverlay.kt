@@ -387,7 +387,7 @@ fun DowActionStoryOverlay(
                                 text = strings.t(current.labelEn, current.labelFa).uppercase(),
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.0.sp,
+                                letterSpacing = if (strings.isPersian) 0.sp else 1.0.sp,
                                 color = BurnishedGoldBright,
                                 maxLines = 1,
                             )

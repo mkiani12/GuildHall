@@ -310,11 +310,11 @@ fun ChinatownLandscapeTopHud(
                                 color = if (isViewer) BurnishedGoldBright else clanColor(player.colorIndex).copy(alpha = 0.6f),
                             ),
                             modifier = Modifier
-                                .height(28.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("hud_clan_chip_${player.id}"),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 7.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {

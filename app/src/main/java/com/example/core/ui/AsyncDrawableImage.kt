@@ -66,8 +66,8 @@ internal object AsyncDrawableBitmapCache {
         cache.put(key, bitmap)
     }
 
-    fun bucketPx(px: Int): Int {
-        val clamped = px.coerceIn(96, 1080)
+    fun bucketPx(px: Int, maxPx: Int = 1088): Int {
+        val clamped = px.coerceIn(96, maxPx)
         return ((clamped + 63) / 64) * 64
     }
 
@@ -219,4 +219,42 @@ fun AsyncDrawableImage(
             )
         }
     }
+}
+
+/**
+ * Off-main-thread, LRU-cached drawable [ImageBitmap] loader for Compose `Canvas` board art.
+ * Avoids synchronous main-thread `ImageBitmap.imageResource(...)` stalls on large `drawable-nodpi` maps.
+ */
+@Composable
+fun rememberAsyncDrawableBitmap(
+    @DrawableRes resId: Int,
+    reqWidthPx: Int = 1280,
+    reqHeightPx: Int = 900,
+): ImageBitmap? {
+    val context = LocalContext.current
+    val bucketW = AsyncDrawableBitmapCache.bucketPx(reqWidthPx, maxPx = 1408)
+    val bucketH = AsyncDrawableBitmapCache.bucketPx(reqHeightPx, maxPx = 1408)
+    val cacheKey = remember(resId, bucketW, bucketH) {
+        DrawableBitmapCacheKey(resId, bucketW, bucketH)
+    }
+    var bitmap by remember(cacheKey) {
+        mutableStateOf(AsyncDrawableBitmapCache.get(cacheKey))
+    }
+    LaunchedEffect(cacheKey) {
+        if (bitmap == null) {
+            val decoded = withContext(Dispatchers.IO) {
+                AsyncDrawableBitmapCache.get(cacheKey)
+                    ?: AsyncDrawableBitmapCache.decodeSubsampled(
+                        resources = context.resources,
+                        resId = resId,
+                        reqWidthPx = bucketW,
+                        reqHeightPx = bucketH,
+                    )?.also { AsyncDrawableBitmapCache.put(cacheKey, it) }
+            }
+            if (decoded != null) {
+                bitmap = decoded
+            }
+        }
+    }
+    return bitmap
 }

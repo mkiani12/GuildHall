@@ -336,6 +336,7 @@ object CatanEngine {
         if (state.players.size >= 5) EXTENDED_BANK_MAX_PER_RESOURCE else BANK_MAX_PER_RESOURCE
 
     fun bankRemaining(state: CatanGameState, resource: CatanResource): Int {
+        state.publicBankRemaining?.get(resource)?.let { return it.coerceAtLeast(0) }
         val held = state.players.sumOf { it.resourceCount(resource) }
         return (bankMaxPerResource(state) - held).coerceAtLeast(0)
     }

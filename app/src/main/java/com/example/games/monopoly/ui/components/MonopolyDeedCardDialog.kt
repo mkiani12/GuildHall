@@ -340,7 +340,7 @@ fun MonopolyDeedInspectorDialog(
                                 fontFamily = FontFamily.Serif,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Black,
-                                letterSpacing = 1.6.sp,
+                                letterSpacing = if (isPersian) 0.sp else 1.6.sp,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             )
                         }
@@ -480,7 +480,7 @@ private fun DeedVintageHeaderBanner(
                         fontFamily = FontFamily.Serif,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.4.sp,
+                        letterSpacing = if (isPersian) 0.sp else 1.4.sp,
                     )
                 }
 
@@ -491,7 +491,7 @@ private fun DeedVintageHeaderBanner(
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Black,
                     textAlign = TextAlign.Center,
-                    letterSpacing = 0.6.sp,
+                    letterSpacing = if (isPersian) 0.sp else 0.6.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )

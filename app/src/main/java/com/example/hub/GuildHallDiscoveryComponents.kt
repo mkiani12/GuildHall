@@ -320,14 +320,14 @@ internal fun GuildHallStreamlinedHeader(
                     border = BorderStroke(1.dp, BurnishedGoldBright.copy(alpha = 0.50f)),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("guildhall_profile_card"),
                 ) {
                     Row(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .fillMaxWidth()
                             .clickable(onClick = onProfileClick)
-                            .padding(start = 6.dp, end = 5.dp),
+                            .padding(start = 6.dp, end = 5.dp, top = 5.dp, bottom = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {

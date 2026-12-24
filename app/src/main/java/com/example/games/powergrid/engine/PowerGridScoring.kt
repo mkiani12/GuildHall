@@ -35,7 +35,19 @@ object PowerGridScoring {
                 .thenByDescending { it.cityCount }
                 .thenBy { orderIndex[it.playerId] ?: Int.MAX_VALUE },
         )
-        return scored.mapIndexed { index, score -> score.copy(rank = index + 1) }
+        var currentRank = 1
+        return scored.mapIndexed { index, score ->
+            if (index > 0) {
+                val prev = scored[index - 1]
+                val isExactTie = prev.powerableCities == score.powerableCities &&
+                    prev.money == score.money &&
+                    prev.cityCount == score.cityCount
+                if (!isExactTie) {
+                    currentRank = index + 1
+                }
+            }
+            score.copy(rank = currentRank)
+        }
     }
 
     fun winner(state: PowerGridMatchState): PowerGridScore? = finalScores(state).firstOrNull()

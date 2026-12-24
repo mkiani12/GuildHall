@@ -456,7 +456,11 @@ fun MonopolyMatchWorkspaceScreen(
                 state = state,
                 spaceIndex = inspectedIdx,
                 canManage = canLocalControlTurn,
-                activePlayerId = state.activePlayer?.id,
+                activePlayerId = if (phase == MonopolyPhase.DEBT_RECOVERY) {
+                    state.pendingDebt?.debtorId ?: state.activePlayer?.id
+                } else {
+                    state.activePlayer?.id
+                },
                 isPersian = isPersian,
                 onBuildHouse = onBuildHouse,
                 onSellHouse = onSellHouse,

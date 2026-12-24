@@ -80,7 +80,11 @@ object DowStateCodec {
             panicDeck = emptyList(),
             scavengerDeck = emptyList(),
             drawnCrossroadsId = null,
-            activeCrossroads = state.activeCrossroads?.takeIf { isGameOver || (viewerPlayerId != null && it.playerId == viewerPlayerId) },
+            activeCrossroads = state.activeCrossroads?.takeIf { xr ->
+                val isVotingCard = xr.waitingFor.isNotEmpty() || xr.votes.isNotEmpty() ||
+                    com.example.games.deadofwinter.data.DowContent.crossroadsById(xr.cardId)?.vote == true
+                isGameOver || isVotingCard || (viewerPlayerId != null && xr.playerId == viewerPlayerId)
+            },
             crisisContributions = redactedCrisis,
             log = redactedLog,
             pendingSearch = state.pendingSearch?.takeIf { isGameOver || (viewerPlayerId != null && it.playerId == viewerPlayerId) },

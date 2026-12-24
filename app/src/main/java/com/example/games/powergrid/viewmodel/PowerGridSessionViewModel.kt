@@ -644,7 +644,9 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
             return
         }
         botJob = viewModelScope.launch {
-            while (true) {
+            var burstCount = 0
+            while (burstCount < 40) {
+                burstCount++
                 val latest = _uiState.value.matchState ?: break
                 if (latest.phase == PowerGridPhase.GAME_OVER) break
                 val actorId = PowerGridBotAi.currentActorId(latest) ?: break

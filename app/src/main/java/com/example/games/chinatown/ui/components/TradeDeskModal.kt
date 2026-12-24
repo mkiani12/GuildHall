@@ -366,7 +366,6 @@ fun ParchmentTradeDeskModal(
                                             }
                                         },
                                         label = { Text(p.name.take(8), style = MaterialTheme.typography.labelSmall) },
-                                        modifier = Modifier.height(30.dp),
                                     )
                                 }
                                 Spacer(Modifier.width(6.dp))

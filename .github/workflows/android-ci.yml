@@ -234,11 +234,11 @@ jobs:
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
           test -f "$APK_PATH"
           APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
-          if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
-          else
-            jarsigner -verify "$APK_PATH"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found under ${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools; refusing to skip v2/v3 APK signature verification." >&2
+            exit 1
           fi
+          "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
 
       - name: Run Android Lint (release variant)
         run: >-

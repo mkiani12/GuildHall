@@ -2886,6 +2886,7 @@ object RiskEngine {
         if (state.phaseEnum() == RiskPhase.GAME_OVER) return state
         val target = state.playerById(playerId) ?: return state
         if (target.isEliminated) return state
+        if (target.replacedByBotReason == BOT_REASON_HOST_KICKED) return state
         val needsReclaim = target.isBot && (target.originalHumanSeat || target.replacedByBotReason != null)
         if (!needsReclaim && target.disconnectedAtEpochMs == null) return state
 

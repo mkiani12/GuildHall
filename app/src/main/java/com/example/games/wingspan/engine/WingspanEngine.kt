@@ -687,25 +687,14 @@ object WingspanEngine {
                 if (action.allocations.values.any { it < 0 }) {
                     return ActionResult(false, state, error = "Egg allocations cannot be negative.")
                 }
-                if (action.allocations.values.sum() > totalEggs) {
+                val requestedEggs = action.allocations.values.sum()
+                if (requestedEggs > totalEggs) {
                     return ActionResult(false, state, error = "You may place only $totalEggs egg(s).")
                 }
-                if (useExtra) {
-                    // Pay 1 food (choose the most abundant, avoiding nectar when possible).
-                    val payType = actor.food.entries
-                        .filter { it.value > 0 }
-                        .sortedWith(compareBy<Map.Entry<FoodType, Int>> { it.key == FoodType.NECTAR }.thenByDescending { it.value })
-                        .firstOrNull()?.key
-                        ?: return ActionResult(false, state, error = "No food available.")
-                    actor.food[payType] = (actor.food[payType] ?: 0) - 1
-                }
-                var placedTotal = 0
                 if (action.allocations.isEmpty()) {
-                    // Validate capacity for at least one egg.
                     if (!actor.hasEggCapacity()) {
                         return ActionResult(false, state, error = "None of your birds can hold another egg.")
                     }
-                    placedTotal = actor.placeEggsAuto(totalEggs)
                 } else {
                     for ((birdId, count) in action.allocations) {
                         if (count == 0) continue
@@ -717,6 +706,29 @@ object WingspanEngine {
                             return ActionResult(false, state, error = "${card.nameEn} can hold at most ${card.eggLimit} egg(s).")
                         }
                     }
+                }
+                val totalFreeCapacity = actor.birds.values.flatten().sumOf { pb ->
+                    val limit = cardOf(pb.cardId)?.eggLimit ?: 0
+                    (limit - pb.eggs).coerceAtLeast(0)
+                }
+                val willLayCount = if (action.allocations.isEmpty()) minOf(totalEggs, totalFreeCapacity) else requestedEggs
+                val actuallyNeedsExtra = useExtra && willLayCount > strength
+                if (useExtra && action.allocations.isNotEmpty() && requestedEggs <= strength) {
+                    return ActionResult(false, state, error = "Allocate the extra egg (more than $strength) when paying food for an extra egg.")
+                }
+                if (actuallyNeedsExtra) {
+                    // Pay 1 food (choose the most abundant, avoiding nectar when possible).
+                    val payType = actor.food.entries
+                        .filter { it.value > 0 }
+                        .sortedWith(compareBy<Map.Entry<FoodType, Int>> { it.key == FoodType.NECTAR }.thenByDescending { it.value })
+                        .firstOrNull()?.key
+                        ?: return ActionResult(false, state, error = "No food available.")
+                    actor.food[payType] = (actor.food[payType] ?: 0) - 1
+                }
+                var placedTotal = 0
+                if (action.allocations.isEmpty()) {
+                    placedTotal = actor.placeEggsAuto(if (actuallyNeedsExtra) totalEggs else strength)
+                } else {
                     for ((birdId, count) in action.allocations) {
                         if (count <= 0) continue
                         actor.updateBird(birdId) { it.copy(eggs = it.eggs + count) }

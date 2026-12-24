@@ -463,8 +463,12 @@ object ChinatownEngine {
         if (rawOffer.fromPlayerId == rawOffer.toPlayerId) {
             return Result.failure(IllegalArgumentException("Cannot trade with yourself."))
         }
+        val existingIds = state.tradeOffers.mapTo(mutableSetOf()) { it.offerId }
+        val uniqueOfferId = rawOffer.offerId
+            .takeIf { it.isNotBlank() && it !in existingIds }
+            ?: UUID.randomUUID().toString()
         val offer = rawOffer.copy(
-            offerId = rawOffer.offerId.ifBlank { UUID.randomUUID().toString() },
+            offerId = uniqueOfferId,
             status = TradeStatus.PENDING.name,
             createdYear = state.year,
         )
@@ -537,7 +541,20 @@ object ChinatownEngine {
             val updatedOffers = state.tradeOffers.map {
                 if (it.offerId == offerId) it.copy(status = TradeStatus.CANCELLED.name) else it
             }
-            return Result.success(state.copy(tradeOffers = updatedOffers))
+            val fromName = state.playerById(offer.fromPlayerId)?.name ?: "Player"
+            val toName = state.playerById(offer.toPlayerId)?.name ?: "Player"
+            val cancelEvent = LedgerEvent(
+                id = UUID.randomUUID().toString(),
+                year = state.year,
+                summary = "$fromName withdrew a trade offer to $toName.",
+                category = "TRADE",
+            )
+            return Result.success(
+                state.copy(
+                    tradeOffers = updatedOffers,
+                    ledger = (state.ledger + cancelEvent).takeLast(60),
+                ),
+            )
         }
 
         if (responderId != offer.toPlayerId) {
@@ -652,6 +669,21 @@ object ChinatownEngine {
         val allDone = updatedPlayers.all { it.doneTrading }
         val nextIndex = updatedPlayers.indexOfFirst { !it.doneTrading }.coerceAtLeast(0)
 
+        val cancelledPendingCount = if (allDone) {
+            state.tradeOffers.count { it.status == TradeStatus.PENDING.name }
+        } else 0
+        val nextLedger = if (allDone && cancelledPendingCount > 0) {
+            val event = LedgerEvent(
+                id = UUID.randomUUID().toString(),
+                year = state.year,
+                summary = "Trade phase closed ($cancelledPendingCount pending offer(s) cancelled).",
+                category = "TRADE",
+            )
+            (state.ledger + event).takeLast(60)
+        } else {
+            state.ledger
+        }
+
         val nextState = state.copy(
             phase = if (allDone) GamePhase.BUILD.name else GamePhase.TRADE.name,
             players = updatedPlayers,
@@ -660,6 +692,7 @@ object ChinatownEngine {
                     if (it.status == TradeStatus.PENDING.name) it.copy(status = TradeStatus.CANCELLED.name) else it
                 }
             } else state.tradeOffers,
+            ledger = nextLedger,
             activeTurnPlayerIndex = if (allDone) 0 else nextIndex,
             stagedBuilds = if (allDone) emptyList() else state.stagedBuilds,
         )

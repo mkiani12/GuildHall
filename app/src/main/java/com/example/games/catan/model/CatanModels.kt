@@ -248,6 +248,7 @@ data class CatanGameState(
     val winnerId: String? = null,
     val log: List<CatanLogEntry> = emptyList(),
     val rngSeed: Long = 1L,
+    val publicBankRemaining: Map<CatanResource, Int>? = null,
 ) {
     val activePlayer: CatanPlayerState
         get() = players[activePlayerIndex.coerceIn(0, players.lastIndex)]

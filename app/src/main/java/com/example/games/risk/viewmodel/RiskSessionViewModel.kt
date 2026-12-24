@@ -2061,6 +2061,9 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
             reason = RiskEngine.BOT_REASON_HOST_KICKED,
         )
         if (updated.revision != state.revision) {
+            if (mode == GameMode.NEARBY_LOCAL) {
+                nearbyManager.revokeSeatAndDisconnect(playerId)
+            }
             playSfx(BoardSfx.BUTTON_CLICK)
             publishAuthoritativeState(
                 nextState = updated,

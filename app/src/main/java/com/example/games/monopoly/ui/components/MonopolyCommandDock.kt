@@ -209,11 +209,21 @@ fun MonopolyCommandDock(
                             onInspectSpace(idx)
                         },
                     )
-                    1 -> PortfolioTab(
-                        state = state,
-                        playerId = focusPlayer?.id,
-                        canManage = canControlActiveTurn && focusPlayer?.id == activePlayer?.id,
-                        isPersian = isPersian,
+                    1 -> {
+                        val isDebtRecovery = state.phaseEnum() == MonopolyPhase.DEBT_RECOVERY
+                        val debtActorId = state.pendingDebt?.debtorId
+                        val portfolioPlayerId = if (isDebtRecovery && debtActorId != null) debtActorId else focusPlayer?.id
+                        val canManagePortfolio = canControlActiveTurn &&
+                            if (isDebtRecovery && debtActorId != null) {
+                                portfolioPlayerId == debtActorId
+                            } else {
+                                focusPlayer?.id == activePlayer?.id
+                            }
+                        PortfolioTab(
+                            state = state,
+                            playerId = portfolioPlayerId,
+                            canManage = canManagePortfolio,
+                            isPersian = isPersian,
                         onInspectSpace = { idx ->
                             haptics.cardTap()
                             onInspectSpace(idx)
@@ -230,11 +240,12 @@ fun MonopolyCommandDock(
                             haptics.tradeRejected()
                             onMortgage(idx)
                         },
-                        onUnmortgage = { idx ->
-                            haptics.tradeAccepted()
-                            onUnmortgage(idx)
-                        },
-                    )
+                            onUnmortgage = { idx ->
+                                haptics.tradeAccepted()
+                                onUnmortgage(idx)
+                            },
+                        )
+                    }
                     else -> StandingsTab(
                         state = state,
                         isPersian = isPersian,
@@ -573,6 +584,12 @@ private fun TurnControlTab(
                 MonopolyPhase.DEBT_RECOVERY -> {
                     val debt = state.pendingDebt
                     if (debt != null) {
+                        val debtor = state.playerById(debt.debtorId) ?: active
+                        val effectiveAmount = if (debt.payEachOtherAmount > 0) {
+                            state.activeNonBankruptPlayers.count { it.id != debt.debtorId } * debt.payEachOtherAmount
+                        } else {
+                            debt.amount
+                        }
                         item {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
@@ -584,7 +601,7 @@ private fun TurnControlTab(
                                     verticalArrangement = Arrangement.spacedBy(7.dp),
                                 ) {
                                     Text(
-                                        text = MonopolyStrings.raiseFundsPrompt(isPersian, debt.amount),
+                                        text = MonopolyStrings.raiseFundsPrompt(isPersian, effectiveAmount),
                                         color = WarmIvoryText,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp,
@@ -596,7 +613,7 @@ private fun TurnControlTab(
                                     )
                                     BeveledLacquerCtaButton(
                                         onClick = onSettleDebt,
-                                        enabled = active.cash >= debt.amount,
+                                        enabled = debtor.cash >= effectiveAmount,
                                         shimmer = false,
                                         accentStart = ImperialJade,
                                         accentEnd = MonopolyPalette.GoEmerald,
@@ -607,7 +624,7 @@ private fun TurnControlTab(
                                             .testTag("monopoly_settle_debt_btn"),
                                     ) {
                                         Text(
-                                            text = MonopolyStrings.settleDebt(isPersian, debt.amount),
+                                            text = MonopolyStrings.settleDebt(isPersian, effectiveAmount),
                                             color = OnImperialJade,
                                             fontWeight = FontWeight.Bold,
                                         )

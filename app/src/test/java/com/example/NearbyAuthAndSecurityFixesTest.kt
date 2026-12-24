@@ -151,11 +151,11 @@ class NearbyAuthAndSecurityFixesTest {
     fun firestorePathRedactionMasksRoomsCallsInvitesAndUserSubcollections() {
         val uid = "uid_player_alpha"
         assertEquals(
-            "onlineRooms/<redacted>/actions/act_42",
+            "onlineRooms/<redacted>/actions/<redacted>",
             redactFirestorePathPii("onlineRooms/K9X2PQ/actions/act_42", uid),
         )
         assertEquals(
-            "directCalls/<redacted>/voicePackets/pkt_9",
+            "directCalls/<redacted>/voicePackets/<redacted>",
             redactFirestorePathPii("directCalls/call_uid1_uid2/voicePackets/pkt_9", uid),
         )
         assertEquals(

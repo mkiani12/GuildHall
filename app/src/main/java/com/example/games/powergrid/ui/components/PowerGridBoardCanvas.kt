@@ -65,7 +65,12 @@ fun PowerGridBoardCanvas(
     val graph = remember(state.map) { PowerGridMapGraph.forMap(state.map) }
     val typefaces = rememberGuildCanvasTypefaces(strings.isPersian)
     val inspection = LocalInspectionMode.current
-    val flowPhase = if (animationsEnabled && !inspection) {
+    val hasActiveFlow = animationsEnabled && !inspection && (
+        previewOption?.legal == true ||
+            state.players.any { it.cities.size >= 2 } ||
+            (state.lastBuildEvent?.pathCityIds?.size ?: 0) >= 2
+        )
+    val flowPhase = if (hasActiveFlow) {
         val transition = rememberInfiniteTransition(label = "powergrid_board_flow")
         transition.animateFloat(
             initialValue = 0f,
@@ -178,7 +183,7 @@ fun PowerGridBoardCanvas(
                 textSize = 8.sp.toPx()
                 typeface = typefaces.bodyBold
                 textAlign = Paint.Align.CENTER
-                letterSpacing = 0.08f
+                letterSpacing = if (strings.isPersian) 0f else 0.08f
             }
             drawContext.canvas.nativeCanvas.drawText(
                 if (strings.isPersian) region.nameFa else region.nameEn,

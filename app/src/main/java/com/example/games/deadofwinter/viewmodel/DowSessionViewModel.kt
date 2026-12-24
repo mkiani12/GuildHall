@@ -2293,6 +2293,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         val updated = DowEngine.replacePlayerWithBot(state, playerId, "HOST_KICKED")
         _uiState.update { it.copy(gameState = updated) }
         if (state.modeEnum() == GameMode.NEARBY_LOCAL) {
+            nearbyManager.revokeSeatAndDisconnect(playerId)
             broadcastRedactedNearbyState(updated, _uiState.value.nearbyVoiceChatEnabled)
         }
         latestOnlineRoom?.let { room ->
@@ -2865,6 +2866,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             map = room.rawBoardState,
         ) ?: return
         val current = _uiState.value.gameState
+        if (current != null && current.modeEnum() != GameMode.ONLINE) return
         if (current != null && decoded.sessionId == current.sessionId && decoded.revision <= current.revision) return
         val uid = currentOnlineUser()?.uid ?: _uiState.value.localPlayerId
         val newOnlineCrisisRevealed = decoded.currentCrisisId != null && !decoded.isOver() &&

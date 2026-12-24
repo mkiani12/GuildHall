@@ -1102,10 +1102,14 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
 
         val baseSeats = (overrideSeats ?: room.roster).ifEmpty { room.roster }
         val activeRules = _uiState.value.rules
+        val onlineMaxPlayers = minOf(
+            activeRules.maxPlayers(),
+            GameCatalog.gameById(GameCatalog.HEARTS_ID)?.maxPlayers ?: 5,
+        )
         val desiredCount = maxOf(
             baseSeats.size,
-            _uiState.value.playerCount.coerceIn(activeRules.minPlayers(), activeRules.maxPlayers()),
-        ).coerceIn(activeRules.minPlayers(), activeRules.maxPlayers())
+            _uiState.value.playerCount.coerceIn(activeRules.minPlayers(), onlineMaxPlayers),
+        ).coerceIn(activeRules.minPlayers(), onlineMaxPlayers)
         val seats = padSeatsForCount(baseSeats, desiredCount, uid, _uiState.value.localDisplayName, _uiState.value.localAvatarId)
         val drafts = seats.map { seat ->
             HeartsSeatDraft(
@@ -1633,7 +1637,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
             host = false,
             avatarId = avatar,
             isBot = false,
-            onlineUid = packet.senderOnlineUid,
+            onlineUid = null,
         )
         val roster = (existing.filterNot { it.id == playerId } + candidate).take(HeartsMatchState.MAX_PLAYERS)
         _uiState.update { it.copy(nearbyRoster = roster) }

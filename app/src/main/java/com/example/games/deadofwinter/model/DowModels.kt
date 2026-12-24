@@ -484,6 +484,10 @@ data class DowActiveCrossroads(
     val votes: Map<String, Int> = emptyMap(),
     /** Players who still need to cast a vote; empty for single-chooser Crossroads cards. */
     val waitingFor: List<String> = emptyList(),
+    /** Triggering survivor instance ID captured at Crossroads trigger time. */
+    val triggerSurvivorId: String? = null,
+    /** Triggering location ID captured at Crossroads trigger time. */
+    val triggerLocationId: String? = null,
 )
 
 @Immutable

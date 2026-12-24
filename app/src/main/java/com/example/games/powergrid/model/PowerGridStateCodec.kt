@@ -39,14 +39,14 @@ object PowerGridStateCodec {
         if (state.phase == PowerGridPhase.GAME_OVER) return state.copy(seed = 0L)
         return state.copy(
             seed = 0L,
+            pendingStep3 = false,
             plantDeck = List(state.plantDeck.size) { HIDDEN_PREFIX + it },
-            marketFuture = List(state.marketFuture.size) { HIDDEN_PREFIX + it },
         )
     }
 
     fun isRedactedState(state: PowerGridMatchState): Boolean =
         state.plantDeck.any { it.startsWith(HIDDEN_PREFIX) } ||
-            state.marketFuture.any { it.startsWith(HIDDEN_PREFIX) }
+            (state.seed == 0L && state.phase != PowerGridPhase.GAME_OVER)
 
     fun encodeRedactedState(
         state: PowerGridMatchState,

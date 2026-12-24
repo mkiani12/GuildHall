@@ -21,7 +21,7 @@ object PowerGridMarket {
                 PowerGridResource.COAL -> (1..8).associateWith { 3 }
                 PowerGridResource.OIL -> (3..8).associateWith { 3 }
                 PowerGridResource.GARBAGE -> (7..8).associateWith { 3 }
-                PowerGridResource.URANIUM -> mapOf(14 to 1, 15 to 1, 16 to 1)
+                PowerGridResource.URANIUM -> mapOf(14 to 1, 16 to 1)
             }.toMutableMap()
             initial
         }.toMutableMap()
@@ -72,7 +72,7 @@ object PowerGridMarket {
         applyDelta(PowerGridResource.OIL, rules.oilStartDelta)
         applyDelta(PowerGridResource.GARBAGE, rules.garbageStartDelta)
         applyDelta(PowerGridResource.URANIUM, rules.uraniumStartDelta)
-        if (rules.biogas) {
+        if (rules.biogas && rules.garbageStartDelta <= 0) {
             addCheap(PowerGridResource.GARBAGE, 9)
         }
         fabledCard?.startingResourceBonus?.forEach { (resource, amount) ->

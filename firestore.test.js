@@ -4591,6 +4591,132 @@ test("34. SEC-04 & SEC-11: Join/Leave emptySince anti-deletion bypass and 4-5 sl
   );
 });
 
+test("35. SEC-04 & SEC-09: Self-only non-host lobby roster updates, seat schema validation, and claimed mission slot 3-4 preservation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  const roomCode = "SEC04B";
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(roomCode).set(
+      makeRoomPayload({ roomCode })
+    )
+  );
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(roomCode).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: false },
+      ],
+      updatedAt: nowPast(900),
+    })
+  );
+
+  // SEC-04: Non-host Bob CANNOT modify host Alice's roster entry in Action 3
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(roomCode).update({
+      roster: [
+        { uid: ALICE_UID, name: "HackedAlice", colorIndex: 0, ready: false },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(700),
+    })
+  );
+
+  // SEC-04: Non-host Bob CANNOT spoof his own uid or flip isBot in Action 3
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(roomCode).update({
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true, isBot: true },
+      ],
+      updatedAt: nowPast(650),
+    })
+  );
+
+  // SEC-04: Non-host Bob CAN update his own ready/color/prepRequest fields while leaving Alice untouched
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(roomCode).update({
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        {
+          uid: BOB_UID,
+          name: "Bob",
+          colorIndex: 2,
+          ready: true,
+          prepReqNonce: "n1",
+          prepReqType: "PICK_COLOR",
+          prepReqColor: 2,
+        },
+      ],
+      updatedAt: nowPast(600),
+    })
+  );
+
+  // SEC-04: Malformed roster entry (empty name / invalid colorIndex) is rejected
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      roster: [
+        { uid: ALICE_UID, name: "", colorIndex: 99, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 2, ready: true },
+      ],
+      updatedAt: nowPast(550),
+    })
+  );
+
+  // SEC-09: Claimed mission slots 3 and 4 cannot be un-claimed or swapped on same day
+  const fiveSlotMissions = makeInitialMissionsPayload(BOB_UID);
+  fiveSlotMissions.missions = [
+    ...fiveSlotMissions.missions,
+    {
+      templateId: "bonus_slot_3",
+      gameId: "all_games",
+      objectiveType: "PLAY_MATCH",
+      target: 1,
+      coinReward: 50,
+      progress: 1,
+      claimed: true,
+    },
+    {
+      templateId: "bonus_slot_4",
+      gameId: "all_games",
+      objectiveType: "PLAY_MATCH",
+      target: 1,
+      coinReward: 50,
+      progress: 1,
+      claimed: true,
+    },
+  ];
+  const missionRef = bobDb
+    .collection("users")
+    .doc(BOB_UID)
+    .collection("dailyMissions")
+    .doc("current");
+  await assertSucceeds(missionRef.set(fiveSlotMissions));
+
+  // Attempting to reset claimed slot 4 to unclaimed on the same day is rejected
+  const tamperedSlot4 = {
+    ...fiveSlotMissions,
+    missions: fiveSlotMissions.missions.map((m, i) =>
+      i === 4 ? { ...m, claimed: false } : m
+    ),
+    updatedAt: nowPast(300),
+  };
+  await assertFails(missionRef.update(tamperedSlot4));
+
+  // Attempting to swap templateId of claimed slot 3 on the same day is rejected
+  const swappedSlot3 = {
+    ...fiveSlotMissions,
+    missions: fiveSlotMissions.missions.map((m, i) =>
+      i === 3 ? { ...m, templateId: "other_template" } : m
+    ),
+    updatedAt: nowPast(250),
+  };
+  await assertFails(missionRef.update(swappedSlot3));
+});
+
 
 
 

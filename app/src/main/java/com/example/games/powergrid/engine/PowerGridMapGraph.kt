@@ -59,7 +59,7 @@ data class PowerGridMapGraph(
             if (cityId == targetCityId) break
             for (edge in neighbors(cityId)) {
                 val next = if (edge.a == cityId) edge.b else edge.a
-                val candidate = distance + edgeCost(edge, costDelta)
+                val candidate = distance + edge.baseCost.coerceAtLeast(0)
                 if (candidate < (distances[next] ?: Int.MAX_VALUE)) {
                     distances[next] = candidate
                     previous[next] = cityId
@@ -67,7 +67,8 @@ data class PowerGridMapGraph(
                 }
             }
         }
-        val total = distances[targetCityId] ?: return null
+        val rawTotal = distances[targetCityId] ?: return null
+        val adjustedTotal = (rawTotal + costDelta).coerceIn(0, spec.rules.maxConnectionCost)
         val path = mutableListOf(targetCityId)
         var cursor = targetCityId
         while (previous[cursor] != null) {
@@ -75,7 +76,7 @@ data class PowerGridMapGraph(
             path.add(cursor)
         }
         path.reverse()
-        return PathResult(path, total)
+        return PathResult(path, adjustedTotal)
     }
 
     fun networkGroupsOwned(ownedCityIds: Set<String>): Set<Int> =

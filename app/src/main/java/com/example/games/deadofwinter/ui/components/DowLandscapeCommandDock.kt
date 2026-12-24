@@ -1137,7 +1137,7 @@ private fun LazyListScope.dowDockActionItems(
                                     ),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(32.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("dow_dock_gate_$gate"),
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {

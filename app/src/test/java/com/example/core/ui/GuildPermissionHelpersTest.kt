@@ -157,7 +157,7 @@ class GuildPermissionHelpersTest {
     }
 
     @Test
-    fun `All 10 games Nearby lobbies wire shared rememberNearbyPermissionGate and NearbyPermissionStatusBanner`() {
+    fun `All 12 games Nearby lobbies wire shared rememberNearbyPermissionGate and NearbyPermissionStatusBanner`() {
         val repoRoot = generateSequence(File(System.getProperty("user.dir") ?: ".")) { it.parentFile }
             .firstOrNull { File(it, "settings.gradle.kts").exists() }
             ?: File(".")
@@ -173,6 +173,8 @@ class GuildPermissionHelpersTest {
             "app/src/main/java/com/example/games/haftkhabis/ui/screens/HaftKhabisLobbyScreens.kt",
             "app/src/main/java/com/example/games/monopoly/ui/screens/MonopolyLobbyScreens.kt",
             "app/src/main/java/com/example/games/catan/ui/screens/CatanLobbyScreens.kt",
+            "app/src/main/java/com/example/games/wingspan/ui/screens/WingspanNearbyLobbyScreen.kt",
+            "app/src/main/java/com/example/games/powergrid/ui/screens/PowerGridLobbyScreens.kt",
         )
 
         nearbyLobbyFiles.forEach { relPath ->

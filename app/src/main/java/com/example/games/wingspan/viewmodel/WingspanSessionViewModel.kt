@@ -754,6 +754,10 @@ class WingspanSessionViewModel(application: Application) : AndroidViewModel(appl
             if (_uiState.value.isOnline) detachOnlineRuntime()
             return
         }
+        val ui = _uiState.value
+        if (ui.matchState != null && ui.playMode != GuildPlayMode.ONLINE) {
+            return
+        }
         attachToOnlineRoom(room)
     }
 
@@ -1371,10 +1375,17 @@ class WingspanSessionViewModel(application: Application) : AndroidViewModel(appl
         val guestId = packet.senderPlayerId?.takeIf { it.isNotBlank() } ?: "nearby_${endpointId.take(6)}"
         val guestName = packet.senderName?.trim().takeUnless { it.isNullOrBlank() } ?: "Naturalist"
         val guestAvatar = packet.senderAvatarId ?: 1
-        nearbyEndpointToPlayerId[endpointId] = guestId
 
         val currentState = _uiState.value.matchState
         if (currentState != null) {
+            val isKnownSeat = guestId in humanPlayerIds ||
+                currentState.players.any { it.id == guestId && !it.isBot }
+            if (!isKnownSeat) {
+                nearbyEndpointToPlayerId.remove(endpointId)
+                nearbyManager.disconnectEndpoint(endpointId)
+                return
+            }
+            nearbyEndpointToPlayerId[endpointId] = guestId
             val (restored, nextRecs) = WingspanDisconnectSupport.markReconnected(
                 state = currentState,
                 records = _uiState.value.disconnectedRecords,
@@ -1390,6 +1401,8 @@ class WingspanSessionViewModel(application: Application) : AndroidViewModel(appl
             }
             return
         }
+
+        nearbyEndpointToPlayerId[endpointId] = guestId
 
         _uiState.update { ui ->
             val withoutOld = ui.nearbyRoster.filterNot { it.id == guestId }

@@ -11,7 +11,9 @@ Engine / UI touched: `DowEngine.kt`, `DowSurvivors.kt`, `DowModels.kt`, `DowSess
 - `./gradlew :app:assembleDebug` — PASS
 - Phone deploy script — no device attached (`EXIT:2`), so the dev APK was not installed on a phone.
 
-## Key fixes
+## Key fixes & current scope note
+
+> **Scope clarification (reconciled in 2026-12-24 audit):** All 74 survivors are wired with unit tests in `DowSurvivorAbilityAuditTest.kt` and `ReviewAuditRegressionTest.kt` (including Ruckus Burley's active Junk-discard attack, Atticus's entry hook on setup/recruit/replacement, Sparky-before-KD-James bite precedence, and Forest Plum's last-survivor gear/replacement cleanup). Several interactive choice abilities (e.g., extra-card keep selection on search specialists, explicit opponent-card/survivor pickers for some Long Night abilities, and narrative `FLAVOR` hooks) use streamlined automatic/fallback resolution in the current mobile UI and remain tracked as incremental follow-ups rather than full tabletop modal parity.
 
 - Optional search specialists (Alexis, Andrew, Arthur, Blue, Carla, Janet, Jenny, David) no longer trigger automatically on the first search. A confirmation dialog lets the player use the bonus now or save it for a later search in the same round. David's non-once-per-round passive remains available on every search.
 - Sophie Robinson now peeks at the top card of a chosen location deck, leaves the card on top, adds a private log, and the result is displayed in the action story popup.

@@ -26,9 +26,13 @@ object CatanStateCodec {
 
     fun encodeRedactedState(state: CatanGameState, viewerPlayerId: String?): String {
         val isGameOver = state.phase == CatanPhase.GAME_OVER
+        val publicBank = state.publicBankRemaining ?: CatanResource.entries.associateWith { res ->
+            com.example.games.catan.engine.CatanEngine.bankRemaining(state, res)
+        }
         val redacted = state.copy(
             devDeck = List(state.devDeck.size) { CatanDevCardType.KNIGHT },
             rngSeed = 0L,
+            publicBankRemaining = publicBank,
             lastDevCardReveal = state.lastDevCardReveal?.takeIf { reveal ->
                 isGameOver || !reveal.isPurchase || (viewerPlayerId != null && reveal.playerId == viewerPlayerId)
             },
@@ -272,6 +276,7 @@ object CatanStateCodec {
         log = log,
         rngSeed = rngSeed,
         revision = revision,
+        publicBankRemaining = publicBankRemaining?.let { encodeResMap(it) },
     )
 
     private fun CatanGameStateWire.toDomain(): CatanGameState = CatanGameState(
@@ -355,6 +360,7 @@ object CatanStateCodec {
         log = log,
         rngSeed = rngSeed,
         revision = revision,
+        publicBankRemaining = publicBankRemaining?.let { decodeResMap(it) },
     )
 }
 
@@ -438,6 +444,7 @@ private data class CatanGameStateWire(
     val log: List<CatanLogEntry> = emptyList(),
     val rngSeed: Long = 1L,
     val revision: Int = 0,
+    val publicBankRemaining: Map<String, Int>? = null,
 )
 
 private data class CatanActionWire(

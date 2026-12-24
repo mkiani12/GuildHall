@@ -59,7 +59,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +69,7 @@ import com.example.R
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.theme.PowerGridPalette
 import com.example.core.theme.rememberGuildCanvasTypefaces
+import com.example.core.ui.rememberAsyncDrawableBitmap
 import com.example.games.powergrid.engine.PowerGridBuildOption
 import com.example.games.powergrid.engine.PowerGridMapGraph
 import com.example.games.powergrid.model.PowerGridBuildEvent
@@ -277,11 +277,20 @@ fun PowerGridGermanyBoardCanvas(
 ) {
     val graph = remember(state.map) { PowerGridMapGraph.forMap(state.map) }
     val typefaces = rememberGuildCanvasTypefaces(strings.isPersian)
-    val mapBitmap = ImageBitmap.imageResource(id = R.drawable.img_powergrid_germany_map)
+    val mapBitmap = rememberAsyncDrawableBitmap(
+        resId = R.drawable.img_powergrid_germany_map,
+        reqWidthPx = 1280,
+        reqHeightPx = 900,
+    )
     val haptics = rememberBoardHaptics()
     val inspection = LocalInspectionMode.current
     val density = LocalDensity.current
-    val flowPhase = if (animationsEnabled && !inspection) {
+    val hasActiveFlow = animationsEnabled && !inspection && (
+        previewOption?.legal == true ||
+            state.players.any { it.cities.size >= 2 } ||
+            (state.lastBuildEvent?.pathCityIds?.size ?: 0) >= 2
+        )
+    val flowPhase = if (hasActiveFlow) {
         val transition = rememberInfiniteTransition(label = "powergrid_germany_flow")
         transition.animateFloat(
             initialValue = 0f,
@@ -453,17 +462,21 @@ fun PowerGridGermanyBoardCanvas(
                 native.scale(scale, scale)
 
                 // Illustrated map sheet asset (paper, Germany outline, terrain, rivers, region washes, compass)
-                val bitmapPaint = Paint().apply {
-                    isAntiAlias = true
-                    isFilterBitmap = true
-                    isDither = true
+                if (mapBitmap != null) {
+                    val bitmapPaint = Paint().apply {
+                        isAntiAlias = true
+                        isFilterBitmap = true
+                        isDither = true
+                    }
+                    native.drawBitmap(
+                        mapBitmap.asAndroidBitmap(),
+                        null,
+                        RectF(0f, 0f, SHEET_W, SHEET_H),
+                        bitmapPaint,
+                    )
+                } else {
+                    drawRect(paper, Offset.Zero, Size(SHEET_W, SHEET_H))
                 }
-                native.drawBitmap(
-                    mapBitmap.asAndroidBitmap(),
-                    null,
-                    RectF(0f, 0f, SHEET_W, SHEET_H),
-                    bitmapPaint,
-                )
 
                 // Base connection busbars
                 graph.edges.forEach { edge ->

@@ -279,6 +279,7 @@ object ShelemEngine {
         state: ShelemMatchState,
         seat: Int,
         nowEpochMs: Long = System.currentTimeMillis(),
+        rng: Random = Random.Default,
     ): ShelemMoveResult {
         val bidding = state.bidding
             ?: return reject(state, "Bidding is not open.", "حراج باز نیست.")
@@ -318,7 +319,7 @@ object ShelemEngine {
                 redeal(
                     logged.copy(bidding = bidding.copy(passedSeats = passed, bids = entries)),
                     nowEpochMs,
-                    Random.Default,
+                    rng,
                 ).state,
             )
         }
@@ -357,7 +358,7 @@ object ShelemEngine {
                 redeal(
                     logged.copy(bidding = updatedBidding),
                     nowEpochMs,
-                    Random.Default,
+                    rng,
                 ).state,
             )
         }
@@ -521,6 +522,13 @@ object ShelemEngine {
         seat: Int,
         nowEpochMs: Long = System.currentTimeMillis(),
     ): ShelemMoveResult {
+        if (state.rules.playerCount != ShelemPlayerCount.FIVE) {
+            return reject(
+                state,
+                "Going solo is only available in 5-player Shelem.",
+                "تنها بازی فقط در شلم ۵ نفره امکان‌پذیر است.",
+            )
+        }
         if (
             state.phase != ShelemPhase.PARTNER_SELECTION &&
             state.phase != ShelemPhase.PARTNER_RESPONSE &&

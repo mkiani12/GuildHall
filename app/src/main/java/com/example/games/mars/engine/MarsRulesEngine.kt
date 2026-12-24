@@ -753,8 +753,44 @@ object MarsRulesEngine {
             }
             if (!hasTarget) return false
         }
+        if (act.stealCardResourceType != CardResourceType.NONE) {
+            if (eligibleStealCardTargets(state, player.id, cardId, act.stealCardResourceType).isEmpty()) {
+                return false
+            }
+        }
         return true
     }
+
+    private fun eligibleStealCardTargets(
+        state: MarsMatchState,
+        actorId: String,
+        sourceCardId: String,
+        resourceType: CardResourceType,
+    ): List<Pair<String, String>> {
+        val protectedTypes = setOf(CardResourceType.ANIMAL, CardResourceType.MICROBE)
+        val targets = mutableListOf<Pair<String, String>>()
+        for (owner in state.players) {
+            if (owner.id != actorId && resourceType in protectedTypes && hasProtectedHabitats(owner)) {
+                continue
+            }
+            for ((cid, count) in owner.cardResources) {
+                if (count <= 0 || cid == sourceCardId) continue
+                val matchesType = MarsCardCatalog.get(cid)?.cardResourceType == resourceType ||
+                    (cid == MarsCorpCatalog.RECYCLON && resourceType == CardResourceType.MICROBE)
+                if (matchesType) {
+                    targets += owner.id to cid
+                }
+            }
+        }
+        return targets
+    }
+
+    private fun enqueuePrompt(state: MarsMatchState, prompt: MarsPendingPrompt): MarsMatchState =
+        if (state.pendingPrompt == null) {
+            state.copy(pendingPrompt = prompt)
+        } else {
+            state.copy(queuedPrompts = state.queuedPrompts + prompt)
+        }
 
     // -------------------------------------------------------------------------
     // 3. Action Reducer (Pure Immutable State Transition)
@@ -1651,8 +1687,9 @@ object MarsRulesEngine {
                 // Auto-place single deterministic orbital/Noctis slot immediately!
                 working = placeTileOnHex(working, player.id, validHexes.first(), card.placeTile, card.id)
             } else if (validHexes.isNotEmpty()) {
-                working = working.copy(
-                    pendingPrompt = MarsPendingPrompt(
+                working = enqueuePrompt(
+                    working,
+                    MarsPendingPrompt(
                         kind = MarsPromptKind.PLACE_TILE,
                         playerId = player.id,
                         sourceCardId = card.id,
@@ -1674,8 +1711,9 @@ object MarsRulesEngine {
                 TharsisAtlas.validHexIdsForTile(MarsTileType.OCEAN, player.id, working.hexes)
             }
             if (validOceans.isNotEmpty()) {
-                working = working.copy(
-                    pendingPrompt = MarsPendingPrompt(
+                working = enqueuePrompt(
+                    working,
+                    MarsPendingPrompt(
                         kind = MarsPromptKind.PLACE_OCEAN,
                         playerId = player.id,
                         sourceCardId = card.id,
@@ -1913,6 +1951,26 @@ object MarsRulesEngine {
                 computeOptimalPayment(player, act.mcCost, allowSteel, allowTi)
             }
         } else MarsPayment()
+
+        // Steal 1 Animal / Microbe from another eligible card (Predators / Ants)
+        if (act.stealCardResourceType != CardResourceType.NONE) {
+            val stealTargets = eligibleStealCardTargets(working, player.id, cardId, act.stealCardResourceType)
+            if (stealTargets.isEmpty()) {
+                return Result.failure(IllegalStateException("No eligible card resource to steal."))
+            }
+            // Prefer targeting an opponent's card with the highest resource count
+            val chosenTarget = stealTargets.sortedWith(
+                compareBy<Pair<String, String>> { if (it.first == player.id) 1 else 0 }
+                    .thenByDescending { (ownerId, cid) -> working.playerById(ownerId)?.cardResources?.get(cid) ?: 0 }
+                    .thenBy { it.first }
+                    .thenBy { it.second },
+            ).first()
+            val (victimId, victimCardId) = chosenTarget
+            working = updatePlayer(working, victimId) { victim ->
+                val nextCount = ((victim.cardResources[victimCardId] ?: 1) - 1).coerceAtLeast(0)
+                victim.copy(cardResources = victim.cardResources + (victimCardId to nextCount))
+            }
+        }
 
         working = updatePlayer(working, player.id) { p ->
             var r = spendPayment(p.resources, pay)
@@ -2691,6 +2749,9 @@ object MarsRulesEngine {
 
     private fun handleResolveHexPrompt(state: MarsMatchState, action: MarsPlayerAction): Result<MarsMatchState> {
         val prompt = state.pendingPrompt ?: return Result.failure(IllegalStateException("No active prompt."))
+        if (prompt.kind !in setOf(MarsPromptKind.LAND_CLAIM, MarsPromptKind.PLACE_TILE, MarsPromptKind.PLACE_OCEAN)) {
+            return Result.failure(IllegalStateException("Active prompt ${prompt.kind} does not accept a hex choice."))
+        }
         if (prompt.playerId != action.playerId) return Result.failure(IllegalStateException("Prompt belongs to another player."))
         val hexId = action.hexId ?: return Result.failure(IllegalArgumentException("Missing hexId."))
         if (hexId !in prompt.validHexIds) return Result.failure(IllegalArgumentException("Selected hex is not valid."))
@@ -2753,66 +2814,85 @@ object MarsRulesEngine {
 
     private fun handleResolveTargetPlayerPrompt(state: MarsMatchState, action: MarsPlayerAction): Result<MarsMatchState> {
         val prompt = state.pendingPrompt ?: return Result.failure(IllegalStateException("No active prompt."))
+        if (prompt.kind !in setOf(MarsPromptKind.CHOOSE_TARGET_PLAYER_RESOURCE, MarsPromptKind.CHOOSE_TARGET_PLAYER_PRODUCTION)) {
+            return Result.failure(IllegalStateException("Active prompt ${prompt.kind} does not accept a target player choice."))
+        }
         if (prompt.playerId != action.playerId) return Result.failure(IllegalStateException("Prompt belongs to another player."))
         val targetId = action.targetPlayerId ?: return Result.failure(IllegalArgumentException("Missing targetPlayerId."))
         val resType = prompt.targetResourceType ?: return Result.failure(IllegalStateException("No resource type."))
 
         var working = state
-        if (targetId != "neutral") {
+        if (targetId == "neutral") {
+            if (!prompt.optional && !working.isSolo) {
+                return Result.failure(IllegalArgumentException("A target opponent must be selected."))
+            }
+        } else {
+            if (targetId == prompt.playerId) {
+                return Result.failure(IllegalArgumentException("Cannot target yourself."))
+            }
             val actor = working.playerById(prompt.playerId)
             val victim = working.playerById(targetId)
+                ?: return Result.failure(IllegalArgumentException("Unknown target player."))
+            if (prompt.candidateCardIds.isNotEmpty() && targetId !in prompt.candidateCardIds) {
+                return Result.failure(IllegalArgumentException("Selected player is not an eligible target."))
+            }
             val srcCard = MarsCardCatalog.get(prompt.sourceCardId)
             val resEn = MarsTelemetryLogFormatter.formatResourceName(resType, false)
             val resFa = MarsTelemetryLogFormatter.formatResourceName(resType, true)
             if (prompt.kind == MarsPromptKind.CHOOSE_TARGET_PLAYER_RESOURCE) {
+                if (resType == MarsResourceType.PLANTS && hasProtectedHabitats(victim)) {
+                    return Result.failure(IllegalStateException("Target player's plants are protected by Protected Habitats."))
+                }
+                if (victim.resources[resType] <= 0) {
+                    return Result.failure(IllegalArgumentException("Target player has no $resEn to remove."))
+                }
                 working = updatePlayer(working, targetId) {
                     it.copy(resources = it.resources.add(resType, -prompt.targetAmount, minVal = 0))
                 }
-                if (victim != null) {
-                    working = MarsTelemetryLogFormatter.appendLog(
-                        working,
-                        MarsLogEntry(
-                            generation = working.generation,
-                            category = MarsLogCategory.ATTACK,
-                            actorPlayerId = actor?.id ?: prompt.playerId,
-                            actorName = actor?.name.orEmpty(),
-                            actorColorHex = actor?.colorHex ?: 0xFFE05263L,
-                            cardId = srcCard?.id,
-                            targetPlayerName = victim.name,
-                            deltasSummary = "${victim.name}: -${prompt.targetAmount} $resEn",
-                            titleEn = "${actor?.name ?: "Player"} targeted ${victim.name}",
-                            titleFa = "${actor?.name ?: "بازیکن"} منابع ${victim.name} را هدف گرفت",
-                            detailEn = "${srcCard?.nameEn ?: "Card"} removed up to ${prompt.targetAmount} $resEn",
-                            detailFa = "${srcCard?.nameFa ?: "کارت"} تا ${prompt.targetAmount} $resFa را حذف کرد",
-                        ),
-                        plainLine = "${actor?.name ?: "Player"} removed ${prompt.targetAmount} $resEn from ${victim.name}.",
-                    )
-                }
+                working = MarsTelemetryLogFormatter.appendLog(
+                    working,
+                    MarsLogEntry(
+                        generation = working.generation,
+                        category = MarsLogCategory.ATTACK,
+                        actorPlayerId = actor?.id ?: prompt.playerId,
+                        actorName = actor?.name.orEmpty(),
+                        actorColorHex = actor?.colorHex ?: 0xFFE05263L,
+                        cardId = srcCard?.id,
+                        targetPlayerName = victim.name,
+                        deltasSummary = "${victim.name}: -${prompt.targetAmount} $resEn",
+                        titleEn = "${actor?.name ?: "Player"} targeted ${victim.name}",
+                        titleFa = "${actor?.name ?: "بازیکن"} منابع ${victim.name} را هدف گرفت",
+                        detailEn = "${srcCard?.nameEn ?: "Card"} removed up to ${prompt.targetAmount} $resEn",
+                        detailFa = "${srcCard?.nameFa ?: "کارت"} تا ${prompt.targetAmount} $resFa را حذف کرد",
+                    ),
+                    plainLine = "${actor?.name ?: "Player"} removed ${prompt.targetAmount} $resEn from ${victim.name}.",
+                )
             } else if (prompt.kind == MarsPromptKind.CHOOSE_TARGET_PLAYER_PRODUCTION) {
                 val minVal = if (resType == MarsResourceType.MC) -5 else 0
+                if (victim.production[resType] - prompt.targetAmount < minVal) {
+                    return Result.failure(IllegalArgumentException("Target player's $resEn production cannot be reduced further."))
+                }
                 working = updatePlayer(working, targetId) {
                     it.copy(production = it.production.add(resType, -prompt.targetAmount, minVal = minVal))
                 }
-                if (victim != null) {
-                    working = MarsTelemetryLogFormatter.appendLog(
-                        working,
-                        MarsLogEntry(
-                            generation = working.generation,
-                            category = MarsLogCategory.ATTACK,
-                            actorPlayerId = actor?.id ?: prompt.playerId,
-                            actorName = actor?.name.orEmpty(),
-                            actorColorHex = actor?.colorHex ?: 0xFFE05263L,
-                            cardId = srcCard?.id,
-                            targetPlayerName = victim.name,
-                            deltasSummary = "${victim.name}: -${prompt.targetAmount} $resEn prod",
-                            titleEn = "${actor?.name ?: "Player"} reduced ${victim.name}'s $resEn prod",
-                            titleFa = "${actor?.name ?: "بازیکن"} تولید $resFa ${victim.name} را کاهش داد",
-                            detailEn = "${srcCard?.nameEn ?: "Card"}: -${prompt.targetAmount} $resEn production",
-                            detailFa = "${srcCard?.nameFa ?: "کارت"}: -${prompt.targetAmount} تولید $resFa",
-                        ),
-                        plainLine = "${actor?.name ?: "Player"} reduced ${victim.name}'s $resEn production by ${prompt.targetAmount}.",
-                    )
-                }
+                working = MarsTelemetryLogFormatter.appendLog(
+                    working,
+                    MarsLogEntry(
+                        generation = working.generation,
+                        category = MarsLogCategory.ATTACK,
+                        actorPlayerId = actor?.id ?: prompt.playerId,
+                        actorName = actor?.name.orEmpty(),
+                        actorColorHex = actor?.colorHex ?: 0xFFE05263L,
+                        cardId = srcCard?.id,
+                        targetPlayerName = victim.name,
+                        deltasSummary = "${victim.name}: -${prompt.targetAmount} $resEn prod",
+                        titleEn = "${actor?.name ?: "Player"} reduced ${victim.name}'s $resEn prod",
+                        titleFa = "${actor?.name ?: "بازیکن"} تولید $resFa ${victim.name} را کاهش داد",
+                        detailEn = "${srcCard?.nameEn ?: "Card"}: -${prompt.targetAmount} $resEn production",
+                        detailFa = "${srcCard?.nameFa ?: "کارت"}: -${prompt.targetAmount} تولید $resFa",
+                    ),
+                    plainLine = "${actor?.name ?: "Player"} reduced ${victim.name}'s $resEn production by ${prompt.targetAmount}.",
+                )
             }
         }
         working = working.copy(pendingPrompt = null)
@@ -2941,7 +3021,7 @@ object MarsRulesEngine {
                     plainLine = "${actor?.name ?: "Player"} discarded 1 card and drew 1 replacement.",
                 )
             }
-            else -> Unit
+            else -> return Result.failure(IllegalStateException("Active prompt ${prompt.kind} does not accept a card choice."))
         }
         working = working.copy(pendingPrompt = null)
         return Result.success(advanceAfterPromptResolved(working))
@@ -3463,7 +3543,7 @@ object MarsRulesEngine {
         )
 
         // 2. Check endgame trigger!
-        val isSoloEnd = working.isSolo && working.generation >= working.maxSoloGenerations
+        val isSoloEnd = working.isSolo && (working.isTerraformingComplete || working.generation >= working.maxSoloGenerations)
         val isMultiEnd = !working.isSolo && working.isTerraformingComplete
 
         if (isSoloEnd || isMultiEnd) {
@@ -4607,41 +4687,20 @@ object MarsRulesEngine {
                 plainLine = "${actor?.name ?: "Player"} (${srcCard?.nameEn}) removed $removed $resEn from ${victim.name}.",
             )
         }
-        // Multiple targets: if no higher-priority placement prompt is active, ask player; otherwise hit highest stockpile
-        if (state.pendingPrompt == null) {
-            return state.copy(
-                pendingPrompt = MarsPendingPrompt(
-                    kind = MarsPromptKind.CHOOSE_TARGET_PLAYER_RESOURCE,
-                    playerId = actorId,
-                    sourceCardId = sourceCardId,
-                    targetResourceType = resType,
-                    targetAmount = amount,
-                    titleEn = "Remove up to $amount ${resType.name.lowercase()} from opponent",
-                    titleFa = "حذف حداکثر $amount منبع از یک حریف",
-                    optional = true,
-                ),
-            )
-        }
-        val topVictim = targets.maxBy { it.resources[resType] }
-        val removed = minOf(amount, topVictim.resources[resType])
-        val updated = updatePlayer(state, topVictim.id) { it.copy(resources = it.resources.add(resType, -amount, minVal = 0)) }
-        return MarsTelemetryLogFormatter.appendLog(
-            updated,
-            MarsLogEntry(
-                generation = state.generation,
-                category = MarsLogCategory.ATTACK,
-                actorPlayerId = actor?.id ?: actorId,
-                actorName = actor?.name.orEmpty(),
-                actorColorHex = actor?.colorHex ?: 0xFFE05263L,
-                cardId = srcCard?.id,
-                targetPlayerName = topVictim.name,
-                deltasSummary = "${topVictim.name}: -$removed $resEn",
-                titleEn = "${actor?.name ?: "Player"} removed $removed $resEn from ${topVictim.name}",
-                titleFa = "${actor?.name ?: "بازیکن"} $removed $resFa از ${topVictim.name} حذف کرد",
-                detailEn = srcCard?.nameEn.orEmpty(),
-                detailFa = srcCard?.nameFa.orEmpty(),
+        // Multiple targets: queue interactive target prompt so placement prompts never overwrite it
+        return enqueuePrompt(
+            state,
+            MarsPendingPrompt(
+                kind = MarsPromptKind.CHOOSE_TARGET_PLAYER_RESOURCE,
+                playerId = actorId,
+                sourceCardId = sourceCardId,
+                targetResourceType = resType,
+                targetAmount = amount,
+                candidateCardIds = targets.map { it.id },
+                titleEn = "Remove up to $amount ${resType.name.lowercase()} from opponent",
+                titleFa = "حذف حداکثر $amount منبع از یک حریف",
+                optional = true,
             ),
-            plainLine = "${actor?.name ?: "Player"} (${srcCard?.nameEn}) removed $removed $resEn from ${topVictim.name}.",
         )
     }
 
@@ -4684,38 +4743,18 @@ object MarsRulesEngine {
                 plainLine = "${actor?.name ?: "Player"} (${srcCard?.nameEn}) reduced ${victim.name}'s $resEn production by $amount.",
             )
         }
-        if (state.pendingPrompt == null) {
-            return state.copy(
-                pendingPrompt = MarsPendingPrompt(
-                    kind = MarsPromptKind.CHOOSE_TARGET_PLAYER_PRODUCTION,
-                    playerId = actorId,
-                    sourceCardId = sourceCardId,
-                    targetResourceType = resType,
-                    targetAmount = amount,
-                    titleEn = "Reduce an opponent's ${resType.name.lowercase()} production by $amount",
-                    titleFa = "کاهش $amount تولید از یک حریف",
-                ),
-            )
-        }
-        val topVictim = targets.maxBy { it.production[resType] }
-        val updated = updatePlayer(state, topVictim.id) { it.copy(production = it.production.add(resType, -amount, minVal = minVal)) }
-        return MarsTelemetryLogFormatter.appendLog(
-            updated,
-            MarsLogEntry(
-                generation = state.generation,
-                category = MarsLogCategory.ATTACK,
-                actorPlayerId = actor?.id ?: actorId,
-                actorName = actor?.name.orEmpty(),
-                actorColorHex = actor?.colorHex ?: 0xFFE05263L,
-                cardId = srcCard?.id,
-                targetPlayerName = topVictim.name,
-                deltasSummary = "${topVictim.name}: -$amount $resEn prod",
-                titleEn = "${actor?.name ?: "Player"} reduced ${topVictim.name}'s $resEn prod",
-                titleFa = "${actor?.name ?: "بازیکن"} تولید $resFa ${topVictim.name} را کاهش داد",
-                detailEn = "${srcCard?.nameEn.orEmpty()} (-$amount $resEn prod)",
-                detailFa = "${srcCard?.nameFa.orEmpty()} (-$amount تولید $resFa)",
+        return enqueuePrompt(
+            state,
+            MarsPendingPrompt(
+                kind = MarsPromptKind.CHOOSE_TARGET_PLAYER_PRODUCTION,
+                playerId = actorId,
+                sourceCardId = sourceCardId,
+                targetResourceType = resType,
+                targetAmount = amount,
+                candidateCardIds = targets.map { it.id },
+                titleEn = "Reduce an opponent's ${resType.name.lowercase()} production by $amount",
+                titleFa = "کاهش $amount تولید از یک حریف",
             ),
-            plainLine = "${actor?.name ?: "Player"} (${srcCard?.nameEn}) reduced ${topVictim.name}'s $resEn production by $amount.",
         )
     }
 

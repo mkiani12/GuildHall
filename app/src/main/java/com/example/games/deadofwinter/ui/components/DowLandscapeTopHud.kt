@@ -434,7 +434,7 @@ fun DowLandscapeTopHud(
                         color = p.FrostTableSlate.copy(alpha = 0.94f),
                         border = BorderStroke(1.dp, activeDotColor.copy(alpha = 0.8f)),
                         modifier = Modifier
-                            .height(34.dp)
+                            .heightIn(min = 34.dp)
                             .widthIn(min = 68.dp, max = 144.dp)
                             .testTag("dow_hud_turn_pill"),
                     ) {

@@ -632,7 +632,7 @@ fun DowExposureRollOverlay(
                         text = strings.t("EXPOSURE ROLL FOR", "تاس مواجهه برای"),
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = 1.1.sp,
+                        letterSpacing = if (strings.isPersian) 0.sp else 1.1.sp,
                         color = accent,
                         maxLines = 1,
                     )

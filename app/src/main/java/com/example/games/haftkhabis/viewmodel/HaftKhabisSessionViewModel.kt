@@ -1213,7 +1213,7 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
         val current = _uiState.value
         val activeMatch = current.matchState
         if (activeMatch != null && activeMatch.mode == HaftKhabisPlayMode.NEARBY && activeMatch.phase != HaftKhabisPhase.MATCH_OVER) {
-            val reconnectSeat = activeMatch.players.firstOrNull { it.playerId == guestId }
+            val reconnectSeat = activeMatch.players.firstOrNull { it.playerId == guestId && !it.isBot }
             if (reconnectSeat != null) {
                 val restored = activeMatch.copy(
                     players = activeMatch.players.map { p ->
@@ -1245,7 +1245,7 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
                 host = false,
                 avatarId = guestAvatar,
                 isBot = false,
-                onlineUid = packet.senderOnlineUid,
+                onlineUid = null,
             )).take(HaftKhabisMatchState.MAX_PLAYERS - 1)
         _uiState.update { it.copy(nearbyRoster = updatedRoster) }
         nearbyManager.sendSeatAssigned(endpointId, GameCatalog.HAFT_KHABIS_ID, guestId)

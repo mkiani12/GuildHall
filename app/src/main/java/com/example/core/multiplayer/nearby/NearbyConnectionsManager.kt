@@ -414,6 +414,7 @@ class NearbyConnectionsManager(context: Context) {
             return packet.copy(
                 senderName = cleanName,
                 senderAvatarId = cleanAvatar,
+                senderOnlineUid = null,
                 noticeMessage = cleanNotice,
             )
         }
@@ -625,14 +626,22 @@ class NearbyConnectionsManager(context: Context) {
                     }
                 }
 
+                val currentState = _state.value
                 if (packet.type == "VOICE_SIGNAL") {
+                    val isAllowedVoicePeer = when (currentState.role) {
+                        NearbyRole.HOST -> endpointAuth.playerForEndpoint(endpointId) != null
+                        NearbyRole.GUEST -> currentState.hostEndpointId != null && endpointId == currentState.hostEndpointId
+                        else -> false
+                    }
+                    if (!isAllowedVoicePeer) {
+                        Log.w(TAG, "Dropped unauthenticated/misdirected VOICE_SIGNAL")
+                        return
+                    }
                     packet.voiceSignal?.let { sig ->
                         handleIncomingVoiceSignal(endpointId, sig)
                     }
                     return
                 }
-
-                val currentState = _state.value
                 val filteredPacket = filterAuthenticatedIncomingPacket(
                     role = currentState.role,
                     hostEndpointId = currentState.hostEndpointId,
@@ -801,6 +810,8 @@ class NearbyConnectionsManager(context: Context) {
                 _incomingVoiceFrames.tryEmit(frame)
             }
         } else {
+            val hostEp = _state.value.hostEndpointId
+            if (hostEp == null || fromEndpointId != hostEp) return
             if (!frame.isPrivate || frame.targetPlayerId == localPlayerId) {
                 _incomingVoiceFrames.tryEmit(frame)
             }
@@ -837,6 +848,8 @@ class NearbyConnectionsManager(context: Context) {
                 }
             }
         } else {
+            val hostEp = _state.value.hostEndpointId
+            if (hostEp == null || fromEndpointId != hostEp) return
             if (signal.toPlayerId.isNullOrBlank() || signal.toPlayerId == localPlayerId) {
                 _incomingVoiceSignals.tryEmit(signal)
             }
@@ -1513,7 +1526,18 @@ class NearbyConnectionsManager(context: Context) {
         )
     }
 
+    fun revokeSeatAndDisconnect(playerId: String) {
+        val endpointId = endpointAuth.revokePlayerToken(playerId)
+        if (endpointId != null) {
+            disconnectEndpoint(endpointId)
+        }
+    }
+
+    private fun isAuthenticatedHostRecipient(endpointId: String): Boolean =
+        _state.value.role == NearbyRole.HOST && endpointAuth.playerForEndpoint(endpointId) != null
+
     fun sendGameStateToEndpoint(endpointId: String, gameState: GameState, voiceChatEnabled: Boolean? = null) {
+        if (!isAuthenticatedHostRecipient(endpointId)) return
         sendPacket(
             endpointId,
             NearbyWirePacket(
@@ -1545,6 +1569,7 @@ class NearbyConnectionsManager(context: Context) {
     }
 
     fun sendRiskStateToEndpoint(endpointId: String, riskStateJson: String, voiceChatEnabled: Boolean? = null) {
+        if (!isAuthenticatedHostRecipient(endpointId)) return
         sendPacket(
             endpointId,
             NearbyWirePacket(
@@ -1601,6 +1626,7 @@ class NearbyConnectionsManager(context: Context) {
     }
 
     fun sendMarsStateToEndpoint(endpointId: String, marsStateJson: String, voiceChatEnabled: Boolean? = null) {
+        if (!isAuthenticatedHostRecipient(endpointId)) return
         sendPacket(
             endpointId,
             NearbyWirePacket(
@@ -1635,6 +1661,7 @@ class NearbyConnectionsManager(context: Context) {
     }
 
     fun sendDowStateToEndpoint(endpointId: String, dowStateJson: String, voiceChatEnabled: Boolean? = null) {
+        if (!isAuthenticatedHostRecipient(endpointId)) return
         sendPacket(
             endpointId,
             NearbyWirePacket(
@@ -1674,6 +1701,7 @@ class NearbyConnectionsManager(context: Context) {
         stateJson: String,
         voiceChatEnabled: Boolean? = null,
     ) {
+        if (!isAuthenticatedHostRecipient(endpointId)) return
         sendPacket(
             endpointId,
             NearbyWirePacket(

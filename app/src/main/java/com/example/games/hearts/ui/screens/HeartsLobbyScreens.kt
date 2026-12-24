@@ -557,7 +557,8 @@ fun HeartsNearbyLobbyScreen(
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showRulesDialog by remember { mutableStateOf(false) }
     val isCancelling = uiState.variant == HeartsVariant.CANCELLING
-    val seatCount = uiState.playerCount.coerceIn(uiState.rules.minPlayers(), uiState.rules.maxPlayers())
+    val maxNearbyPlayers = minOf(uiState.rules.maxPlayers(), 5)
+    val seatCount = uiState.playerCount.coerceIn(uiState.rules.minPlayers(), maxNearbyPlayers)
     val summaryPills = remember(uiState.rules, uiState.deckSkin, appStrings.isPersian) {
         buildHeartsSummaryPills(uiState.rules, uiState.deckSkin, strings)
     }
@@ -565,7 +566,7 @@ fun HeartsNearbyLobbyScreen(
     GuildLobbyScaffold(
         title = if (isCancelling) strings.variantLabel(uiState.variant) else strings.title,
         subtitle = if (isCancelling) {
-            if (strings.isPersian) "بازی محلی نزدیک · هارتس حذفی (۴ تا ۱۰ نفر)" else "Nearby Local P2P · Cancelling (4–10P)"
+            if (strings.isPersian) "بازی محلی نزدیک · هارتس حذفی (۴ تا ۵ نفر؛ ۶ تا ۱۰ نفر در پاس‌وپلی)" else "Nearby Local P2P · Cancelling (4–5P; 6–10P in Pass-and-Play)"
         } else {
             if (strings.isPersian) "بازی محلی نزدیک (۲ تا ۵ نفر)" else "Nearby Local P2P Table (2–5P)"
         },

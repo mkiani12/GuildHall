@@ -58,7 +58,12 @@ internal class PowerGridMarketWorkspace(
                 val next = drawPlantCard() ?: break
                 pool += next
             }
-            current += pool.sortedBy { plantNumber(it) }.take(6)
+            val sorted = pool.sortedBy { plantNumber(it) }
+            current += sorted.take(6)
+            if (sorted.size > 6) {
+                // Preserve any overflow card on top of the draw stack instead of silently dropping it.
+                deck.addAll(0, sorted.drop(6))
+            }
             future.clear()
             return
         }
@@ -74,6 +79,23 @@ internal class PowerGridMarketWorkspace(
         sortAndFill()
     }
 
+    /** Official Bureaucracy market update: Steps 1-2 cycle highest future plant under the deck; Step 3 removes lowest. */
+    fun refreshAtBureaucracyEnd() {
+        if (step >= 3) {
+            discardLowestAndReplace()
+            return
+        }
+        val highest = future.maxByOrNull { plantNumber(it) } ?: return
+        future.remove(highest)
+        val step3Idx = deck.indexOf(PowerGridPlant.STEP3_CARD_ID)
+        if (step3Idx >= 0) {
+            deck.add(step3Idx, highest)
+        } else {
+            deck.add(highest)
+        }
+        sortAndFill()
+    }
+
     fun enforceCityCountDiscard(maxCities: Int) {
         var guard = 0
         while (guard < 50 && current.isNotEmpty() && deck.isNotEmpty()) {
@@ -85,7 +107,7 @@ internal class PowerGridMarketWorkspace(
     }
 
     fun applyDiscardsAtAuctionEnd() {
-        repeat(rules.marketDiscardCount.coerceAtLeast(0)) {
+        repeat(rules.marketDiscardCount.coerceAtLeast(1)) {
             discardLowestAndReplace()
         }
     }

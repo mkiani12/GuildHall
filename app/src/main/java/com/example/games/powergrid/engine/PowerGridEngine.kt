@@ -77,7 +77,7 @@ object PowerGridEngine {
                 money = startingMoney,
             )
         }
-        val deck = PowerGridPlantCatalog.buildDeck(map, modules)
+        val deck = PowerGridPlantCatalog.buildDeck(map, modules, seed)
         val workspace = PowerGridMarketWorkspace(
             deck = deck,
             current = emptyList(),
@@ -215,7 +215,9 @@ object PowerGridEngine {
     private fun raiseBid(state: PowerGridMatchState, action: PowerGridAction.RaiseBid): PowerGridActionResult {
         val auction = state.auction ?: return fail(state, "No auction is active.")
         if (action.playerId != auction.currentBidderId) return fail(state, "It is not your turn to bid.")
-        if (action.playerId in auction.passedPlayerIds) return fail(state, "You already passed this auction.")
+        if (action.playerId in auction.passedPlayerIds || action.playerId in state.auctionPassed || action.playerId in state.auctionBought) {
+            return fail(state, "You already passed or bought in this auction round.")
+        }
         if (action.amount <= auction.highBid) return fail(state, "Bid must be higher than ${auction.highBid}.")
         val player = state.playerById(action.playerId)!!
         if (action.amount > player.money) return fail(state, "You cannot bid more than your cash on hand.")
@@ -295,7 +297,7 @@ object PowerGridEngine {
         for (offset in 1..order.size) {
             val candidate = order[(startIndex + offset) % order.size]
             if (candidate == highBidderId) continue
-            if (candidate in passed || candidate in state.auctionBought) continue
+            if (candidate in passed || candidate in state.auctionPassed || candidate in state.auctionBought) continue
             return candidate
         }
         return null
@@ -371,11 +373,25 @@ object PowerGridEngine {
 
     private fun finishAuctionPhase(state: PowerGridMatchState): PowerGridActionResult {
         val workspace = workspaceFor(state)
-        workspace.applyDiscardsAtAuctionEnd()
+        // Official Power Grid rule: discard lowest plant only when no one bought a plant (after Round 1).
+        if (state.round > 1 && state.auctionBought.isEmpty()) {
+            workspace.applyDiscardsAtAuctionEnd()
+        }
         workspace.enforceCityCountDiscard(state.players.maxOfOrNull { it.cityCount } ?: 0)
+        // Official Round 1 rule: reorder turn order by highest power plant after the first auction.
+        val nextTurnOrder = if (state.round == 1) {
+            val oldOrder = state.turnOrder.withIndex().associate { it.value to it.index }
+            state.players.sortedWith(
+                compareByDescending<PowerGridPlayer> { it.highestPlantNumber }
+                    .thenBy { oldOrder[it.id] ?: Int.MAX_VALUE },
+            ).map { it.id }
+        } else {
+            state.turnOrder
+        }
         val updated = state.copy(
             phase = PowerGridPhase.BUY_RESOURCES,
             phasePlayerIndex = 0,
+            turnOrder = nextTurnOrder,
             auction = null,
             auctionPassed = emptySet(),
             auctionBought = emptySet(),
@@ -508,9 +524,18 @@ object PowerGridEngine {
             money = player.money - option.cost,
             cities = player.cities + action.cityId,
         )
+        val updatedPlayers = state.players.map { if (it.id == player.id) updatedPlayer else it }
+        val maxCities = updatedPlayers.maxOfOrNull { it.cityCount } ?: 0
+        val workspace = workspaceFor(state)
+        workspace.enforceCityCountDiscard(maxCities)
         val threshold = PowerGridRules.step2Threshold(state.players.size)
         val updated = state.copy(
-            players = state.players.map { if (it.id == player.id) updatedPlayer else it },
+            players = updatedPlayers,
+            plantDeck = workspace.deck,
+            marketCurrent = workspace.currentPlants(),
+            marketFuture = workspace.future,
+            step = workspace.step,
+            pendingStep3 = workspace.pendingStep3,
             lastBuildEvent = PowerGridBuildEvent(
                 playerId = player.id,
                 cityId = action.cityId,
@@ -519,7 +544,7 @@ object PowerGridEngine {
                 newNetwork = option.newNetwork,
             ),
             endGameTriggered = state.endGameTriggered || updatedPlayer.cityCount >= PowerGridRules.END_GAME_CITIES,
-            pendingStep2 = state.pendingStep2 || (state.step == 1 && updatedPlayer.cityCount >= threshold),
+            pendingStep2 = state.pendingStep2 || (workspace.step == 1 && updatedPlayer.cityCount >= threshold),
         )
         val logged = appendLog(
             updated,
@@ -567,7 +592,7 @@ object PowerGridEngine {
             workspace.discardLowestAndReplace()
             workspace.enforceCityCountDiscard(current.players.maxOfOrNull { it.cityCount } ?: 0)
             current = current.copy(
-                step = 2,
+                step = maxOf(2, workspace.step),
                 pendingStep2 = false,
                 plantDeck = workspace.deck,
                 marketCurrent = workspace.currentPlants(),
@@ -655,6 +680,8 @@ object PowerGridEngine {
                 }
             }
         }
+        val workspace = workspaceFor(current)
+        workspace.refreshAtBureaucracyEnd()
         val oldOrder = state.turnOrder.withIndex().associate { it.value to it.index }
         val newOrder = current.players.sortedWith(
             compareByDescending<PowerGridPlayer> { it.cityCount }
@@ -671,6 +698,11 @@ object PowerGridEngine {
             auctionBought = emptySet(),
             endedBuildPlayers = emptySet(),
             pendingStep2 = false,
+            plantDeck = workspace.deck,
+            marketCurrent = workspace.currentPlants(),
+            marketFuture = workspace.future,
+            step = workspace.step,
+            pendingStep3 = workspace.pendingStep3,
         )
         val logged = appendLog(
             nextRound,

@@ -1301,7 +1301,7 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
             host = false,
             avatarId = avatar,
             isBot = false,
-            onlineUid = packet.senderOnlineUid,
+            onlineUid = null,
         )
         val roster = (existing.filterNot { it.id == playerId } + candidate).take(4)
         _uiState.update { it.copy(nearbyRoster = roster) }

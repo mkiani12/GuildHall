@@ -34,7 +34,8 @@ object HokmBotEngine {
         val difficulty = player.difficulty
 
         if (difficulty == HokmDifficulty.EASY && random.nextFloat() < 0.30f) {
-            return HokmTrumpMode.CLASSIC_SUITS.random(random)
+            val heldModes = HokmTrumpMode.CLASSIC_SUITS.filter { mode -> hand.any { it.suit == mode.suit } }
+            return (heldModes.ifEmpty { HokmTrumpMode.CLASSIC_SUITS }).random(random)
         }
 
         // Score each classic suit by length (nonlinear bonus for 3-5 card suits) + top honors + connected honors

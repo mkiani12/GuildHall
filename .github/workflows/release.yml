@@ -412,23 +412,25 @@ jobs:
             exit 1
           fi
 
-          # Verify built APK embeds the exact expected versionCode and versionName (BUILD-05)
+          # Verify built APK embeds the exact expected versionCode and versionName (BUILD-04 / BUILD-05)
           AAPT2="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name aapt2 2>/dev/null | sort -V | tail -n 1 || true)"
-          if [ -n "$AAPT2" ]; then
-            APK_BADGING_FILE="$(mktemp)"
-            "$AAPT2" dump badging "$APK_PATH" > "$APK_BADGING_FILE"
-            BADGING="$(head -n 5 "$APK_BADGING_FILE")"
-            echo "$BADGING"
-            if ! grep -q "versionCode='${APP_VERSION_CODE}'" "$APK_BADGING_FILE"; then
-              echo "::error::APK versionCode does not match expected APP_VERSION_CODE=${APP_VERSION_CODE}" >&2
-              exit 1
-            fi
-            if ! grep -q "versionName='${APP_VERSION_NAME}'" "$APK_BADGING_FILE"; then
-              echo "::error::APK versionName does not match expected APP_VERSION_NAME=${APP_VERSION_NAME}" >&2
-              exit 1
-            fi
-            rm -f "$APK_BADGING_FILE"
+          if [ -z "$AAPT2" ]; then
+            echo "::error::aapt2 not found under ${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools; refusing to skip APK badging verification." >&2
+            exit 1
           fi
+          APK_BADGING_FILE="$(mktemp)"
+          "$AAPT2" dump badging "$APK_PATH" > "$APK_BADGING_FILE"
+          BADGING="$(head -n 5 "$APK_BADGING_FILE")"
+          echo "$BADGING"
+          if ! grep -q "versionCode='${APP_VERSION_CODE}'" "$APK_BADGING_FILE"; then
+            echo "::error::APK versionCode does not match expected APP_VERSION_CODE=${APP_VERSION_CODE}" >&2
+            exit 1
+          fi
+          if ! grep -q "versionName='${APP_VERSION_NAME}'" "$APK_BADGING_FILE"; then
+            echo "::error::APK versionName does not match expected APP_VERSION_NAME=${APP_VERSION_NAME}" >&2
+            exit 1
+          fi
+          rm -f "$APK_BADGING_FILE"
           echo "Verified APK (SHA-256=${ACTUAL_CLEAN}, versionCode=${APP_VERSION_CODE}, versionName=${APP_VERSION_NAME}) and AAB (SHA-256=${AAB_ACTUAL_CLEAN}) successfully."
 
       - name: Run Android Lint (release variant)

@@ -32,6 +32,19 @@ import com.example.games.monopoly.model.MonopolyAuctionState
 import com.example.games.monopoly.model.MonopolyDebtState
 import com.example.games.monopoly.model.MonopolyPhase
 import com.example.games.monopoly.model.MonopolyToken
+import com.example.games.catan.engine.CatanEngine
+import com.example.games.catan.engine.CatanSeatSpec
+import com.example.games.catan.model.CatanResource
+import com.example.games.catan.model.CatanStateCodec
+import com.example.games.deadofwinter.model.DowActiveCrossroads
+import com.example.games.monopoly.model.MonopolyCardDeck
+import com.example.games.powergrid.data.PowerGridPlantCatalog
+import com.example.games.powergrid.engine.PowerGridEngine
+import com.example.games.powergrid.model.PowerGridAction
+import com.example.games.powergrid.model.PowerGridMap
+import com.example.games.powergrid.model.PowerGridPlant
+import com.example.games.powergrid.model.PowerGridSeatConfig
+import com.example.games.powergrid.model.PowerGridStateCodec
 import com.example.games.risk.engine.RiskEngine
 import com.example.games.risk.model.RiskAction
 import com.example.games.risk.model.RiskActionTypes
@@ -39,8 +52,16 @@ import com.example.games.risk.model.RiskCard
 import com.example.games.risk.model.RiskCardType
 import com.example.games.risk.model.RiskPhase
 import com.example.games.risk.model.RiskVictoryMode
+import com.example.games.shelem.engine.ShelemEngine
+import com.example.games.shelem.model.ShelemLobbyConfig
+import com.example.games.shelem.model.ShelemPhase
+import com.example.games.shelem.model.ShelemPlayMode
+import com.example.games.shelem.model.ShelemPlayerCount
+import com.example.games.shelem.model.ShelemRules
+import com.example.games.shelem.model.ShelemSeatDraft
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -496,5 +517,278 @@ class ReviewAuditRegressionTest {
             assertNotNull(state.topDiscard)
             assertFalse("Seed $seed produced a special starter discard card", state.topDiscard!!.isSpecial)
         }
+    }
+
+    @Test
+    fun nearbyAuthRevokesKickedSeatAndBlocksAllBotPrefixes() {
+        val registry = NearbyEndpointAuthRegistry()
+        registry.reset(hostPlayerId = "host_p0")
+
+        // SEC-02: Missing bot prefixes hk_bot_, dow_nearby_bot_, powergrid_robot are blocked
+        assertTrue(registry.authenticateHello("ep1", "hk_bot_1", null) is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected)
+        assertTrue(registry.authenticateHello("ep2", "dow_nearby_bot_2", null) is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected)
+        assertTrue(registry.authenticateHello("ep3", "powergrid_robot", null) is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected)
+
+        // SEC-03: Revoking a kicked player disconnects token and blocks reconnect even with old token
+        val accepted = registry.authenticateHello("ep_bob", "bob_1", null)
+        assertTrue(accepted is NearbyEndpointAuthRegistry.HelloAuthResult.Accepted)
+        val oldToken = (accepted as NearbyEndpointAuthRegistry.HelloAuthResult.Accepted).sessionToken
+        registry.revokePlayerToken("bob_1")
+        assertFalse("Revoked endpoint must no longer be authenticated", "ep_bob" in registry.authenticatedEndpoints())
+        val reconnect = registry.authenticateHello("ep_bob_2", "bob_1", oldToken)
+        assertTrue("Kicked player must be rejected on reconnect", reconnect is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected)
+    }
+
+    @Test
+    fun firestorePathRedactionMasksActionsMessagesAndVoicePacketIds() {
+        assertEquals(
+            "onlineRooms/<redacted>/actions/<redacted>",
+            redactFirestorePathPii("onlineRooms/ABCD12/actions/act_99", null),
+        )
+        assertEquals(
+            "onlineRooms/<redacted>/messages/<redacted>",
+            redactFirestorePathPii("onlineRooms/ABCD12/messages/msg_77", null),
+        )
+        assertEquals(
+            "onlineRooms/<redacted>/voicePackets/<redacted>",
+            redactFirestorePathPii("onlineRooms/ABCD12/voicePackets/vp_42", null),
+        )
+    }
+
+    @Test
+    fun dowVotingCrossroadsIsVisibleToNonTriggeringVotersAndHostKickedCannotReclaim() {
+        val base = DowEngine.createNewMatch(
+            seats = listOf(
+                LobbySeat("p1", "Aria", 0, host = true),
+                LobbySeat("p2", "Bram", 1),
+            ),
+            mode = GameMode.PASS_AND_PLAY,
+            settings = DowGameSettings(randomSeed = 77L, crossroadsEnabled = true),
+            sessionId = "dow_vote_redaction",
+        )
+        val votingCard = DowContent.crossroads.first { it.vote }
+        val withVote = base.copy(
+            activeCrossroads = DowActiveCrossroads(
+                cardId = votingCard.id,
+                playerId = "p1",
+                triggeredByAction = DowActionTypes.MOVE,
+                waitingFor = listOf("p1", "p2"),
+                triggerSurvivorId = base.players.first().survivors.firstOrNull()?.instanceId,
+                triggerLocationId = DowBoard.COLONY_ID,
+            ),
+        )
+        val guestJson = DowStateCodec.stateToRedactedJson(withVote, viewerPlayerId = "p2")
+        val guestView = DowStateCodec.stateFromJson(guestJson)
+        assertNotNull(guestView)
+        assertEquals(
+            "GAME-17: Non-triggering guest voter must receive voting activeCrossroads",
+            votingCard.id,
+            guestView!!.activeCrossroads?.cardId,
+        )
+
+        // SEC-03: Host-kicked seat cannot reclaim
+        val kicked = DowEngine.replacePlayerWithBot(base, "p2", reason = "HOST_KICKED")
+        val reclaimed = DowEngine.reclaimSeatFromBot(kicked, "p2")
+        assertTrue(
+            "SEC-03: HOST_KICKED player in DoW must remain bot-controlled",
+            reclaimed.players.first { it.id == "p2" }.isBot,
+        )
+    }
+
+    @Test
+    fun monopolyNonActiveBankruptcyMortgageRentCreditorFeeAndVoluntaryGuard() {
+        val base = MonopolyEngine.createMatch(
+            seats = listOf(
+                MonopolySeatSpec("p0", "Alice", 0, false, MonopolyToken.forSeat(0)),
+                MonopolySeatSpec("p1", "Bob", 1, false, MonopolyToken.forSeat(1)),
+                MonopolySeatSpec("p2", "Cara", 2, false, MonopolyToken.forSeat(2)),
+            ),
+            matchId = "mono_audit_fixes",
+            seed = 23L,
+        )
+
+        // GAME-47: Voluntary bankruptcy with no pendingDebt is rejected
+        val noDebtState = base.copy(phase = MonopolyPhase.MANAGE_TURN.name, pendingDebt = null)
+        val afterVoluntary = MonopolyEngine.declareBankruptcy(noDebtState, "p0")
+        assertFalse("GAME-47: Cannot declare bankruptcy without active debt", afterVoluntary.playerById("p0")!!.bankrupt)
+
+        // GAME-37: Non-active debtor bankruptcy with drained queue restores returnPhase (no softlock)
+        val nonActiveDebtState = base.copy(
+            phase = MonopolyPhase.DEBT_RECOVERY.name,
+            activePlayerIndex = 0,
+            players = base.players.map { p -> if (p.id == "p1") p.copy(cash = 0) else p },
+            pendingDebt = MonopolyDebtState(
+                debtorId = "p1",
+                creditorId = "p0",
+                amount = 50,
+                reasonEn = "Grand Opera Opening ($50)",
+                reasonFa = "افتتاحیه اپرا",
+                returnPhase = MonopolyPhase.MANAGE_TURN.name,
+                remainingCollectDebtorIds = emptyList(),
+            ),
+        )
+        val afterNonActiveBankrupt = MonopolyEngine.declareBankruptcy(nonActiveDebtState, "p1")
+        assertTrue(afterNonActiveBankrupt.playerById("p1")!!.bankrupt)
+        assertNull(afterNonActiveBankrupt.pendingDebt)
+        assertEquals(
+            "GAME-37: Drained collect queue must restore returnPhase instead of deadlocking in DEBT_RECOVERY",
+            MonopolyPhase.MANAGE_TURN.name,
+            afterNonActiveBankrupt.phase,
+        )
+
+        // GAME-45: Mortgaged color-group sibling prevents doubled unimproved rent (Mediterranean=1, Baltic=3)
+        val mortgagedGroupState = base.copy(
+            properties = base.properties +
+                (1 to base.properties.getValue(1).copy(ownerId = "p0", mortgaged = false, buildingLevel = 0)) +
+                (3 to base.properties.getValue(3).copy(ownerId = "p0", mortgaged = true, buildingLevel = 0)),
+        )
+        assertEquals(
+            "GAME-45: Base rent must NOT double when sibling in color group is mortgaged",
+            2,
+            MonopolyEngine.calculateRent(mortgagedGroupState, 1, diceTotal = 7),
+        )
+
+        // GAME-46: Creditor bankruptcy transfers mortgaged property and charges 10% transfer fee
+        val creditorFeeState = base.copy(
+            phase = MonopolyPhase.DEBT_RECOVERY.name,
+            activePlayerIndex = 1,
+            players = base.players.map { p ->
+                when (p.id) {
+                    "p0" -> p.copy(cash = 500)
+                    "p1" -> p.copy(cash = 0)
+                    else -> p
+                }
+            },
+            properties = base.properties +
+                (39 to base.properties.getValue(39).copy(ownerId = "p1", mortgaged = true, buildingLevel = 0)),
+            pendingDebt = MonopolyDebtState(
+                debtorId = "p1",
+                creditorId = "p0",
+                amount = 100,
+                reasonEn = "Rent",
+                reasonFa = "اجاره",
+                returnPhase = MonopolyPhase.MANAGE_TURN.name,
+            ),
+        )
+        val afterCreditorTransfer = MonopolyEngine.declareBankruptcy(creditorFeeState, "p1")
+        // Boardwalk mortgage value is $200 -> 10% transfer fee = $20; p0 cash: 500 + 0 - 20 = 480
+        assertEquals("p0", afterCreditorTransfer.properties.getValue(39).ownerId)
+        assertTrue(afterCreditorTransfer.properties.getValue(39).mortgaged)
+        assertEquals(480, afterCreditorTransfer.playerById("p0")!!.cash)
+
+        // GAME-53: Jail Free card tracks exact origin deck (Community Chest returns to Community Chest)
+        val ccJailState = base.copy(
+            phase = MonopolyPhase.ROLL_DICE.name,
+            activePlayerIndex = 0,
+            players = base.players.map { p ->
+                if (p.id == "p0") {
+                    p.copy(inJail = true, getOutOfJailCards = 1, jailCardDecks = listOf(MonopolyCardDeck.COMMUNITY_CHEST.name))
+                } else {
+                    p
+                }
+            },
+            chanceDeck = base.chanceDeck.filterNot { it == "ch_jail_free" },
+            communityChestDeck = base.communityChestDeck.filterNot { it == "cc_jail_free" },
+        )
+        val afterUseJailCard = MonopolyEngine.useJailCard(ccJailState, "p0")
+        assertTrue(
+            "GAME-53: Community Chest jail card must return to Community Chest deck",
+            "cc_jail_free" in afterUseJailCard.communityChestDeck,
+        )
+        assertFalse(
+            "GAME-53: Community Chest jail card must NOT return to Chance deck",
+            "ch_jail_free" in afterUseJailCard.chanceDeck,
+        )
+    }
+
+    @Test
+    fun powerGridDeckShufflePublicFutureMarketAndAuctionPassExclusion() {
+        val seats = listOf(
+            PowerGridSeatConfig(id = "p0", name = "Alice", avatarId = 0, colorHex = 0xFFE53935, isBot = false),
+            PowerGridSeatConfig(id = "p1", name = "Bob", avatarId = 1, colorHex = 0xFF1E88E5, isBot = false),
+            PowerGridSeatConfig(id = "p2", name = "Cara", avatarId = 2, colorHex = 0xFF43A047, isBot = false),
+        )
+        val m1 = PowerGridEngine.createMatch("pg1", seed = 101L, map = PowerGridMap.GERMANY, seats = seats)
+        val m2 = PowerGridEngine.createMatch("pg2", seed = 202L, map = PowerGridMap.GERMANY, seats = seats)
+
+        // GAME-02: Deck is deterministically shuffled by seed and Step 3 sits at the bottom
+        assertNotEquals("GAME-02: Different seeds must shuffle draw deck differently", m1.plantDeck, m2.plantDeck)
+        assertEquals(PowerGridPlant.STEP3_CARD_ID, m1.plantDeck.last())
+
+        // GAME-09: Future Market stays public/unredacted for guests while deck/seed stay redacted
+        val guestJson = PowerGridStateCodec.encodeRedactedState(m1, viewerPlayerId = "p1")
+        val guestState = PowerGridStateCodec.decodeState(guestJson)
+        assertNotNull(guestState)
+        assertEquals(m1.marketFuture, guestState!!.marketFuture)
+        assertTrue(PowerGridStateCodec.isRedactedState(guestState))
+
+        // GAME-08: Player who passed auction phase (round 2+) is skipped and cannot bid in a subsequent auction
+        val round2 = m1.copy(round = 2)
+        val p0 = round2.turnOrder[0]
+        val p1 = round2.turnOrder[1]
+        val passed = PowerGridEngine.applyAction(round2, PowerGridAction.PassAuction(p0))
+        assertTrue(passed.ok)
+        val firstPlantId = passed.state.marketCurrent.first()
+        val firstPlantNum = PowerGridPlantCatalog.plantById(firstPlantId)!!.number
+        val started = PowerGridEngine.applyAction(
+            passed.state,
+            PowerGridAction.StartAuction(p1, firstPlantId),
+        )
+        assertTrue(started.ok)
+        assertNotEquals("GAME-08: Passed-out player must be skipped as next bidder", p0, started.state.auction?.currentBidderId)
+        val illegalBid = PowerGridEngine.applyAction(
+            started.state,
+            PowerGridAction.RaiseBid(p0, firstPlantNum + 5),
+        )
+        assertFalse("GAME-08: Passed-out player must not be allowed to bid", illegalBid.ok)
+    }
+
+    @Test
+    fun catanGuestBankStockStaysAccurateAfterOpponentHandRedaction() {
+        val base = CatanEngine.createMatch(
+            seats = listOf(
+                CatanSeatSpec(id = "p0", name = "Alice", avatarId = 0, colorIndex = 0, isBot = false),
+                CatanSeatSpec(id = "p1", name = "Bob", avatarId = 1, colorIndex = 1, isBot = false),
+                CatanSeatSpec(id = "p2", name = "Cara", avatarId = 2, colorIndex = 2, isBot = false),
+            ),
+            matchId = "catan_bank_redaction",
+            seed = 17L,
+        )
+        val withResources = base.copy(
+            players = base.players.map { p ->
+                when (p.id) {
+                    "p0" -> p.copy(resources = mapOf(CatanResource.ORE to 5))
+                    "p1" -> p.copy(resources = mapOf(CatanResource.GRAIN to 4))
+                    else -> p.copy(resources = mapOf(CatanResource.BRICK to 3))
+                }
+            },
+        )
+        val guestJson = CatanStateCodec.encodeRedactedState(withResources, viewerPlayerId = "p1")
+        val guestState = CatanStateCodec.decodeState(guestJson)
+        assertNotNull(guestState)
+        assertEquals(19, CatanEngine.bankRemaining(guestState!!, CatanResource.LUMBER))
+        assertEquals(14, CatanEngine.bankRemaining(guestState, CatanResource.ORE))
+        assertEquals(15, CatanEngine.bankRemaining(guestState, CatanResource.GRAIN))
+        assertEquals(16, CatanEngine.bankRemaining(guestState, CatanResource.BRICK))
+    }
+
+    @Test
+    fun shelemFourPlayerTableRejectsGoSolo() {
+        val seats = (0 until 4).map { i ->
+            ShelemSeatDraft(id = "s$i", name = "Player ${i + 1}", avatarId = i, isBot = i > 0)
+        }
+        val state = ShelemEngine.createMatch(
+            config = ShelemLobbyConfig(
+                rules = ShelemRules(playerCount = ShelemPlayerCount.FOUR),
+                seats = seats,
+                mode = ShelemPlayMode.PASS_AND_PLAY,
+            ),
+            sessionId = "shelem_4p_nosolo",
+            random = Random(11),
+        )
+        val bidderSeat = 0
+        val inWidow = state.copy(phase = ShelemPhase.WIDOW_DISCARD, declarerSeat = bidderSeat)
+        val res = ShelemEngine.goSolo(inWidow, bidderSeat)
+        assertFalse("GAME-33: GoSolo must be rejected on 4-player tables", res.accepted)
     }
 }

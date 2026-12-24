@@ -162,9 +162,10 @@ object MarsStateCodec {
             players = state.players.map { p ->
                 val canSee = isGameOver || (viewerPlayerId != null && (p.id == viewerPlayerId || p.onlineUid == viewerPlayerId))
                 if (canSee) {
-                    p
+                    p.copy(onlineUid = null)
                 } else {
                     p.copy(
+                        onlineUid = null,
                         handCardIds = List(p.handCardIds.size) { idx -> "HIDDEN_${p.id}_$idx" },
                         offeredCorpIds = emptyList(),
                         offeredCardIds = emptyList(),
@@ -1367,10 +1368,12 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
             playerId = playerId,
             reasonEn = "${target.name} was handed over to Mars Smart Bot by Host.",
             reasonFa = "میزبان صندلی ${target.name} را به ربات هوشمند سپرد.",
+            hostKicked = true,
         )
         if (updated.revision == state.revision) return
         _uiState.update { it.copy(matchState = updated) }
         if (state.mode == MarsPlayMode.NEARBY_LOCAL) {
+            nearbyManager.revokeSeatAndDisconnect(playerId)
             broadcastRedactedNearbyState(updated, _uiState.value.nearbyVoiceChatEnabled)
         } else if (state.mode == MarsPlayMode.ONLINE) {
             _uiState.value.activeOnlineRoomCode?.let { code -> commitOnlineStateToFirestore(code, updated) }

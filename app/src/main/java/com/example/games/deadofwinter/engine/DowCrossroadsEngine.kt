@@ -34,6 +34,7 @@ data class DowCrossroadsTriggerContext(
     val triggerType: DowTriggerType,
     val actionType: String,
     val locationId: String? = null,
+    val survivorId: String? = null,
     val noiseAdded: Int = 0,
     val playedItemSymbols: List<DowSymbol> = emptyList(),
     val hasWeaponEquipped: Boolean = false,

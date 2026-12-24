@@ -108,6 +108,7 @@ data class MonopolyPlayerState(
     val inJail: Boolean = false,
     val jailTurns: Int = 0,
     val getOutOfJailCards: Int = 0,
+    val jailCardDecks: List<String> = emptyList(),
     val bankrupt: Boolean = false,
     val disconnectedBotTakeover: Boolean = false,
     // Career/Achievement match stats

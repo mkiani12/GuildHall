@@ -1051,7 +1051,7 @@ fun WingspanMatchScreen(
                         color = WingspanTokens.accentGold(),
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = 1.4.sp,
+                        letterSpacing = if (strings.isPersian) 0.sp else 1.4.sp,
                     )
                     Text(
                         text = nextHumanName,
@@ -1171,7 +1171,7 @@ private fun TurnBanner(
                     color = accentGold,
                     fontSize = 8.5.sp,
                     fontWeight = FontWeight.Black,
-                    letterSpacing = 0.8.sp,
+                    letterSpacing = if (strings.isPersian) 0.sp else 0.8.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
                         .background(accentGold.copy(alpha = 0.16f))
@@ -1199,7 +1199,7 @@ private fun TurnBanner(
                         color = badgeColor,
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = 0.8.sp,
+                        letterSpacing = if (strings.isPersian) 0.sp else 0.8.sp,
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .background(badgeColor.copy(alpha = 0.16f))
@@ -1236,12 +1236,12 @@ private fun TurnBanner(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 28.dp)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(9.dp))
                     .background(toneColor.copy(alpha = 0.08f))
                     .testTag("wingspan_last_action")
                     .clickable(onClick = onLogClick)
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {

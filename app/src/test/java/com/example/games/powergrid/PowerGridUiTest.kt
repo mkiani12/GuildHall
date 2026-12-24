@@ -20,12 +20,15 @@ import com.example.core.theme.GuildHallTheme
 import com.example.games.powergrid.data.PowerGridPlantCatalog
 import com.example.games.powergrid.engine.PowerGridBotAi
 import com.example.games.powergrid.engine.PowerGridEngine
+import com.example.games.powergrid.engine.PowerGridMarket
 import com.example.games.powergrid.engine.PowerGridNetwork
 import com.example.games.powergrid.engine.PowerGridSmartBotEngine
 import com.example.games.powergrid.model.PowerGridAction
 import com.example.games.powergrid.model.PowerGridMap
 import com.example.games.powergrid.model.PowerGridModule
 import com.example.games.powergrid.model.PowerGridPhase
+import com.example.games.powergrid.model.PowerGridResource
+import com.example.games.powergrid.model.PowerGridRules
 import com.example.games.powergrid.model.PowerGridSeatConfig
 import com.example.games.powergrid.model.PowerGridStateCodec
 import com.example.core.storage.ActiveMatchPersistenceStore
@@ -271,7 +274,12 @@ class PowerGridUiTest {
         composeTestRule.onNodeWithTag("powergrid_open_fuel_btn").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("powergrid_fuel_dialog").assertExists()
-        composeTestRule.onNodeWithTag("powergrid_fuel_coal_plus").performClick()
+        val activePlayer = fuelPhase.playerById(fuelPhase.currentPhasePlayerId()!!)!!
+        val buyableFuel = PowerGridResource.entries.first { res ->
+            PowerGridMarket.availableUnits(fuelPhase.resourceSlots[res]) > 0 &&
+                PowerGridRules.storageCapacityForResource(activePlayer, res, fuelPhase.modules) > 0
+        }
+        composeTestRule.onNodeWithTag("powergrid_fuel_${buyableFuel.key}_plus").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("powergrid_fuel_confirm").performClick()
         composeTestRule.waitForIdle()

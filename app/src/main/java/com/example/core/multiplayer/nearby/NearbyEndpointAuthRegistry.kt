@@ -51,6 +51,7 @@ class NearbyEndpointAuthRegistry(
     private val issuedTokensByPlayerId = ConcurrentHashMap<String, String>()
     private val reservedBotPlayerIds = ConcurrentHashMap.newKeySet<String>()
     private val allowedMatchHumanIds = ConcurrentHashMap.newKeySet<String>()
+    private val revokedPlayerIds = ConcurrentHashMap.newKeySet<String>()
 
     @Volatile
     private var matchSeatLockActive: Boolean = false
@@ -66,6 +67,7 @@ class NearbyEndpointAuthRegistry(
             issuedTokensByPlayerId.clear()
             reservedBotPlayerIds.clear()
             allowedMatchHumanIds.clear()
+            revokedPlayerIds.clear()
             matchSeatLockActive = false
         }
     }
@@ -108,6 +110,9 @@ class NearbyEndpointAuthRegistry(
         synchronized(lock) {
             if (hostPlayerId.isNotBlank() && cleanPid == hostPlayerId) {
                 return HelloAuthResult.Rejected("Cannot claim host seat identity.")
+            }
+            if (cleanPid in revokedPlayerIds) {
+                return HelloAuthResult.Rejected("Seat was removed by the host.")
             }
             if (isReservedBotSeatId(cleanPid)) {
                 return HelloAuthResult.Rejected("Cannot claim bot seat identity.")
@@ -174,6 +179,9 @@ class NearbyEndpointAuthRegistry(
 
         synchronized(lock) {
             if (hostPlayerId.isNotBlank() && cleanPid == hostPlayerId) {
+                return null
+            }
+            if (cleanPid in revokedPlayerIds) {
                 return null
             }
             if (isReservedBotSeatId(cleanPid)) {
@@ -268,6 +276,26 @@ class NearbyEndpointAuthRegistry(
         }
     }
 
+    /**
+     * Revokes a host-kicked player's session token, unbinds any active endpoint, and blocks
+     * the player ID from reclaiming or re-authenticating in this session.
+     * Returns the previously bound endpointId if one was connected.
+     */
+    fun revokePlayerToken(playerId: String): String? {
+        val cleanPid = playerId.trim().take(64)
+        if (cleanPid.isBlank()) return null
+        synchronized(lock) {
+            revokedPlayerIds.add(cleanPid)
+            allowedMatchHumanIds.remove(cleanPid)
+            issuedTokensByPlayerId.remove(cleanPid)
+            val endpointId = playerIdToEndpoint.remove(cleanPid)
+            if (endpointId != null) {
+                endpointToPlayerId.remove(endpointId, cleanPid)
+            }
+            return endpointId
+        }
+    }
+
     companion object {
         private val secureRandom = SecureRandom()
         private val hexChars = "0123456789abcdef".toCharArray()
@@ -279,11 +307,14 @@ class NearbyEndpointAuthRegistry(
             "mars_bot_",
             "risk_bot_",
             "dow_bot_",
+            "dow_nearby_bot_",
             "hokm_bot_",
             "shelem_bot_",
             "hearts_bot_",
             "haft_bot_",
+            "hk_bot_",
             "powergrid_bot_",
+            "powergrid_robot",
         )
 
         fun generateSecureSessionToken(): String {

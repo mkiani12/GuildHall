@@ -246,10 +246,10 @@ fun MonopolyLandscapeTopHud(
                                 width = if (isActive) 1.4.dp else 0.8.dp,
                                 color = if (isActive) BurnishedGoldBright else seatColor.copy(alpha = 0.6f),
                             ),
-                            modifier = Modifier.height(30.dp),
+                            modifier = Modifier.heightIn(min = 30.dp),
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 6.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {

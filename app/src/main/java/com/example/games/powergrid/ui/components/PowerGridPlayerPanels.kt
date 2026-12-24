@@ -113,8 +113,13 @@ fun PowerGridPlayerStrip(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = if (player.isBot) strings.botSeat else if (isViewer) strings.yourTurn else strings.humanSeat,
-                                color = if (isActive) PowerGridTokens.BrassBright else PowerGridTokens.uiTextMuted,
+                                text = when {
+                                    player.isBot -> strings.botSeat
+                                    isActive && isViewer -> strings.yourTurn
+                                    isViewer -> strings.t("You", "شما")
+                                    else -> strings.humanSeat
+                                },
+                                color = if (isActive) PowerGridTokens.accentGold else PowerGridTokens.uiTextMuted,
                                 fontSize = 8.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -127,7 +132,7 @@ fun PowerGridPlayerStrip(
                     ) {
                         Text(
                             text = strings.money(player.money),
-                            color = PowerGridTokens.BrassBright,
+                            color = PowerGridTokens.accentGold,
                             fontFamily = PowerGridTokens.monoFont(),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Black,
@@ -215,7 +220,7 @@ fun PowerGridOwnPlantsPanel(
                     )
                     Text(
                         text = strings.money(player.money),
-                        color = PowerGridTokens.BrassBright,
+                        color = PowerGridTokens.accentGold,
                         fontFamily = PowerGridTokens.monoFont(),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Black,
@@ -385,7 +390,7 @@ fun PowerGridOwnPlantsPanel(
                     }
                 }
                 if (rules.biogas) {
-                    PowerGridPill(text = strings.t("Biogas map", "نقشه بیوگاز"), accent = PowerGridTokens.GridGreenBright)
+                    PowerGridPill(text = strings.t("Biogas map", "نقشه بیوگاز"), accent = PowerGridTokens.positiveText)
                 }
             }
         }
@@ -451,7 +456,7 @@ fun PowerGridBuildPanel(
                             )
                             Text(
                                 text = if (previewOption.legal) strings.money(previewOption.cost) else strings.t("Unavailable", "ناموجود"),
-                                color = if (previewOption.legal) PowerGridTokens.BrassBright else PowerGridTokens.dangerText,
+                                color = if (previewOption.legal) PowerGridTokens.accentGold else PowerGridTokens.dangerText,
                                 fontFamily = PowerGridTokens.monoFont(),
                                 fontWeight = FontWeight.Black,
                                 fontSize = 13.sp,
@@ -462,7 +467,7 @@ fun PowerGridBuildPanel(
                             Text(
                                 text = "${strings.inspectorPathLabel}: " +
                                     if (pathNames.size >= 2) pathNames.joinToString(" → ") else (pathNames.firstOrNull() ?: strings.inspectorNoPathLabel),
-                                color = PowerGridTokens.CopperGlow,
+                                color = PowerGridTokens.warningText,
                                 fontSize = 9.5.sp,
                                 lineHeight = 13.sp,
                                 fontWeight = FontWeight.Bold,
@@ -613,7 +618,7 @@ fun PowerGridBureaucracyPanel(
                         Text(strings.poweredCitiesLabel, color = PowerGridTokens.uiTextMuted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
                         Text(
                             text = "${plan.poweredCities}/${player.cityCount}",
-                            color = PowerGridTokens.BrassBright,
+                            color = PowerGridTokens.accentGold,
                             fontFamily = PowerGridTokens.monoFont(),
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Black,
