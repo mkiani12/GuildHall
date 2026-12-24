@@ -1,9 +1,13 @@
 package com.example
 
 import com.example.core.multiplayer.firebase.redactFirestorePathPii
+import com.example.core.multiplayer.firebase.sanitizeFirestoreMessagePii
 import com.example.core.multiplayer.model.LobbySeat
 import com.example.core.multiplayer.nearby.NearbyEndpointAuthRegistry
 import com.example.core.multiplayer.nearby.NearbySeatReconciler
+import com.example.core.preparation.GamePreparationCodec
+import com.example.core.preparation.GamePreparationEngine
+import com.example.games.chinatown.engine.ChinatownEngine
 import com.example.games.chinatown.model.GameMode
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
@@ -19,7 +23,9 @@ import com.example.games.deadofwinter.model.DowLocationState
 import com.example.games.deadofwinter.model.DowNoiseDieRoll
 import com.example.games.deadofwinter.model.DowSurvivorState
 import com.example.games.deadofwinter.model.DowTriggerType
+import com.example.games.haftkhabis.engine.HaftKhabisAction
 import com.example.games.haftkhabis.engine.HaftKhabisEngine
+import com.example.games.haftkhabis.engine.HaftKhabisMoveResult
 import com.example.games.haftkhabis.model.HaftKhabisDifficulty
 import com.example.games.haftkhabis.model.HaftKhabisLobbyConfig
 import com.example.games.haftkhabis.model.HaftKhabisMatchMode
@@ -38,11 +44,19 @@ import com.example.games.catan.model.CatanResource
 import com.example.games.catan.model.CatanStateCodec
 import com.example.games.deadofwinter.model.DowActiveCrossroads
 import com.example.games.monopoly.model.MonopolyCardDeck
+import com.example.games.powergrid.data.PowerGridMapCatalog
 import com.example.games.powergrid.data.PowerGridPlantCatalog
 import com.example.games.powergrid.engine.PowerGridEngine
+import com.example.games.powergrid.engine.PowerGridMapGraph
+import com.example.games.powergrid.engine.PowerGridMarket
+import com.example.games.powergrid.engine.PowerGridMarketWorkspace
 import com.example.games.powergrid.model.PowerGridAction
 import com.example.games.powergrid.model.PowerGridMap
+import com.example.games.powergrid.model.PowerGridOwnedPlant
+import com.example.games.powergrid.model.PowerGridPhase
 import com.example.games.powergrid.model.PowerGridPlant
+import com.example.games.powergrid.model.PowerGridResource
+import com.example.games.powergrid.model.PowerGridRules
 import com.example.games.powergrid.model.PowerGridSeatConfig
 import com.example.games.powergrid.model.PowerGridStateCodec
 import com.example.games.risk.engine.RiskEngine
@@ -636,15 +650,15 @@ class ReviewAuditRegressionTest {
             afterNonActiveBankrupt.phase,
         )
 
-        // GAME-45: Mortgaged color-group sibling prevents doubled unimproved rent (Mediterranean=1, Baltic=3)
+        // GAME-32 (Official Hasbro rule): Unimproved color-group rent STILL doubles even if a sibling is mortgaged
         val mortgagedGroupState = base.copy(
             properties = base.properties +
                 (1 to base.properties.getValue(1).copy(ownerId = "p0", mortgaged = false, buildingLevel = 0)) +
                 (3 to base.properties.getValue(3).copy(ownerId = "p0", mortgaged = true, buildingLevel = 0)),
         )
         assertEquals(
-            "GAME-45: Base rent must NOT double when sibling in color group is mortgaged",
-            2,
+            "GAME-32: Official Hasbro rule doubles unimproved rent on unmortgaged property even if sibling is mortgaged",
+            4,
             MonopolyEngine.calculateRent(mortgagedGroupState, 1, diceTotal = 7),
         )
 
@@ -790,5 +804,207 @@ class ReviewAuditRegressionTest {
         val inWidow = state.copy(phase = ShelemPhase.WIDOW_DISCARD, declarerSeat = bidderSeat)
         val res = ShelemEngine.goSolo(inWidow, bidderSeat)
         assertFalse("GAME-33: GoSolo must be rejected on 4-player tables", res.accepted)
+    }
+
+    @Test
+    fun nearbyRegistryLockRevokesUnlistedPreIssuedTokenAndHandlesEmptyAllowedSet() {
+        val registry = NearbyEndpointAuthRegistry()
+        registry.reset(hostPlayerId = "host_p0")
+        val preIssued = registry.authenticateHello("ep_early", "p_removed", presentedToken = null)
+        assertTrue(preIssued is NearbyEndpointAuthRegistry.HelloAuthResult.Accepted)
+        val token = (preIssued as NearbyEndpointAuthRegistry.HelloAuthResult.Accepted).sessionToken
+
+        // Locking match seats revokes unlisted players even if they already received a token
+        registry.lockMatchSeats(
+            allowedHumanPlayerIds = setOf("p1"),
+            botPlayerIds = setOf("bot_2"),
+        )
+        assertFalse("SEC-06: Unlisted endpoint must be evicted on lockMatchSeats", "ep_early" in registry.authenticatedEndpoints())
+        val replay = registry.authenticateHello("ep_early", "p_removed", presentedToken = token)
+        assertTrue("SEC-06: Re-auth with pre-issued token for unlisted player must be rejected", replay is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected)
+
+        // Locking with an empty allowed human set (all-bot lobby) must still lock and reject everyone
+        val allBotRegistry = NearbyEndpointAuthRegistry()
+        allBotRegistry.reset(hostPlayerId = "host_p0")
+        allBotRegistry.lockMatchSeats(allowedHumanPlayerIds = emptySet(), botPlayerIds = setOf("bot_1"))
+        val stranger = allBotRegistry.authenticateHello("ep_x", "p_any", presentedToken = null)
+        assertTrue("SEC-06: Empty allowedHumanPlayerIds must still close lobby", stranger is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected)
+    }
+
+    @Test
+    fun preparationNearbySanitizerStripsOnlineUidAndFirestoreScrubsNestedUidPaths() {
+        val prepState = GamePreparationEngine.createPreparation(
+            gameId = "catan",
+            mode = "NEARBY_LOCAL",
+            seats = listOf(
+                LobbySeat(id = "p0", name = "Alice", colorIndex = 0, host = true, onlineUid = "firebase_uid_secret_123"),
+                LobbySeat(id = "p1", name = "Bob", colorIndex = 1, onlineUid = "firebase_uid_secret_456"),
+            ),
+            prepId = "prep_sec09",
+        )
+        val rawPrep = GamePreparationCodec.encodeState(prepState)
+        assertTrue(rawPrep.contains("firebase_uid_secret_123"))
+        val sanitized = GamePreparationCodec.sanitizeStateJsonForNearby(rawPrep)
+        assertNotNull(sanitized)
+        assertFalse("SEC-09: Nearby preparation JSON must strip onlineUid", sanitized!!.contains("firebase_uid_secret_123"))
+        assertFalse("SEC-09: Nearby preparation JSON must strip all onlineUids", sanitized.contains("firebase_uid_secret_456"))
+
+        val nestedErr = "PERMISSION_DENIED on users/aliceUid99/blockedUsers/bobUid77 and callExceptions/carolUid88 and privateVoice/daveUid66/packets/pkt_1"
+        val scrubbed = sanitizeFirestoreMessagePii(nestedErr, currentUid = "aliceUid99")
+        assertFalse("SEC-12: blockedUsers UID must be redacted", scrubbed.contains("bobUid77"))
+        assertFalse("SEC-12: callExceptions UID must be redacted", scrubbed.contains("carolUid88"))
+        assertFalse("SEC-12: privateVoice UID must be redacted", scrubbed.contains("daveUid66"))
+    }
+
+    @Test
+    fun powerGridAuditFixesMapGraphTwoPlayerLimitManualProductionAndStep3Bureaucracy() {
+        // GAME-01: Germany multi-hop path exceeds 21 Elektro (no truncation) and applies costDelta per edge
+        val germany = PowerGridMapGraph.forMap(PowerGridMap.GERMANY)
+        val longPath = germany.shortestPath(setOf("germany_flensburg"), "germany_passau", costDelta = 0)
+        assertNotNull(longPath)
+        assertTrue("GAME-01: Multi-hop Germany path must exceed 21 Elektro without truncation", longPath!!.cost > 21)
+        val taxedPath = germany.shortestPath(setOf("germany_flensburg"), "germany_passau", costDelta = 2)
+        assertNotNull(taxedPath)
+        assertTrue(
+            "GAME-01: costDelta must scale with hop count",
+            taxedPath!!.cost >= longPath.cost + (longPath.cityIds.size - 1),
+        )
+
+        // GAME-02: 2-player matches allow up to 4 plants per player
+        assertEquals(4, PowerGridRules.maxPlantsForPlayerCount(2))
+        assertEquals(3, PowerGridRules.maxPlantsForPlayerCount(3))
+
+        // GAME-06: addCheap respects per-slot cap (e.g., 3 units per price slot for Coal/Oil/Garbage)
+        val initialSlots = PowerGridMarket.initialResourceSlots(PowerGridMap.GERMANY, emptySet(), null)
+        initialSlots.forEach { (res, priceMap) ->
+            val maxPerSlot = PowerGridRules.maxFuelPerPriceSlot(res)
+            priceMap.forEach { (price, count) ->
+                assertTrue("GAME-06: $res slot $price has $count > cap $maxPerSlot", count <= maxPerSlot)
+            }
+        }
+
+        // GAME-03: ProduceElectricity lets player deliberately choose fewer plants / conserve fuel
+        val seats = listOf(
+            PowerGridSeatConfig(id = "p0", name = "Alice", avatarId = 0, colorHex = 0xFFE53935, isBot = false),
+            PowerGridSeatConfig(id = "p1", name = "Bob", avatarId = 1, colorHex = 0xFF1E88E5, isBot = false),
+        )
+        val match = PowerGridEngine.createMatch("pg_manual_prod", seed = 42L, map = PowerGridMap.GERMANY, seats = seats)
+        val coalPlant = PowerGridPlantCatalog.plantById("P04")!!
+        val inBureaucracy = match.copy(
+            phase = PowerGridPhase.BUREAUCRACY,
+            phasePlayerIndex = 0,
+            players = match.players.map { p ->
+                if (p.id == match.turnOrder.first()) {
+                    p.copy(
+                        cities = setOf("berlin", "hamburg"),
+                        plants = listOf(PowerGridOwnedPlant(plantId = coalPlant.id, stored = mapOf(PowerGridResource.COAL to 2))),
+                    )
+                } else p
+            },
+        )
+        val zeroProd = PowerGridEngine.applyAction(
+            inBureaucracy,
+            PowerGridAction.ProduceElectricity(
+                playerId = match.turnOrder.first(),
+                activatedPlantIds = emptyList(),
+            ),
+        )
+        assertTrue("GAME-03: Explicit 0-plant production must succeed", zeroProd.ok)
+        val updatedP0 = zeroProd.state.playerById(match.turnOrder.first())!!
+        assertEquals("GAME-03: Unactivated coal plant must keep stored coal", 2, updatedP0.plants.first().stored[PowerGridResource.COAL] ?: 0)
+
+        // GAME-11: Step 3 Bureaucracy refresh discards lowest current plant (Steps 1-2 cycle highest future under deck)
+        val rules = PowerGridMapCatalog.specFor(PowerGridMap.GERMANY).rules
+        val wsStep1 = PowerGridMarketWorkspace(
+            deck = listOf("P20", PowerGridPlant.STEP3_CARD_ID),
+            current = listOf("P03", "P04", "P05", "P06"),
+            future = listOf("P07", "P08", "P09", "P10"),
+            step = 1,
+            pendingStep3 = false,
+            rules = rules,
+            seed = 7L,
+        )
+        wsStep1.refreshAtBureaucracyEnd()
+        assertEquals("GAME-11: Step 1/2 Bureaucracy must tuck highest future plant below Step 3 card", "P10", wsStep1.deck.last())
+
+        val wsStep3 = PowerGridMarketWorkspace(
+            deck = listOf("P35"),
+            current = listOf("P11", "P12", "P13", "P14", "P15", "P16"),
+            future = emptyList(),
+            step = 3,
+            pendingStep3 = false,
+            rules = rules,
+            seed = 7L,
+        )
+        wsStep3.refreshAtBureaucracyEnd()
+        assertFalse("GAME-11: Step 3 Bureaucracy must discard lowest plant from market", "P11" in wsStep3.current)
+    }
+
+    @Test
+    fun monopolySolventPlayerCannotDeclareBankruptcyAndHostKickedChinatownSeatStaysLocked() {
+        // GAME-33: Solvent Monopoly player (even with a payable pendingDebt) cannot voluntarily declare bankruptcy
+        val monoBase = MonopolyEngine.createMatch(
+            seats = listOf(
+                MonopolySeatSpec("p0", "Alice", 0, false, MonopolyToken.forSeat(0)),
+                MonopolySeatSpec("p1", "Bob", 1, false, MonopolyToken.forSeat(1)),
+            ),
+            matchId = "mono_solvent_guard",
+            seed = 9L,
+        )
+        val solventDebtState = monoBase.copy(
+            phase = MonopolyPhase.DEBT_RECOVERY.name,
+            activePlayerIndex = 0,
+            players = monoBase.players.map { if (it.id == "p0") it.copy(cash = 500) else it },
+            pendingDebt = MonopolyDebtState(
+                debtorId = "p0",
+                creditorId = "p1",
+                amount = 100,
+                reasonEn = "Rent",
+                reasonFa = "اجاره",
+                returnPhase = MonopolyPhase.MANAGE_TURN.name,
+            ),
+        )
+        val afterSolventAttempt = MonopolyEngine.declareBankruptcy(solventDebtState, "p0")
+        assertFalse("GAME-33: Solvent player who can pay debt must not be allowed to declare bankruptcy", afterSolventAttempt.playerById("p0")!!.bankrupt)
+
+        // GAME-44 & SEC-04: Host-kicked Chinatown player stays bot and cannot be restored as human
+        val ctState = ChinatownEngine.createNewGame(
+            sessionId = "ct_kick_lock",
+            mode = GameMode.ONLINE,
+            seats = listOf(
+                LobbySeat(id = "p0", name = "Host", colorIndex = 0, isBot = false),
+                LobbySeat(id = "p1", name = "Guest", colorIndex = 1, isBot = false),
+                LobbySeat(id = "p2", name = "Bot", colorIndex = 2, isBot = true),
+            ),
+            seed = 12L,
+        )
+        val kicked = ChinatownEngine.replacePlayerWithBot(ctState, "p1", hostKicked = true)
+        assertTrue(kicked.playerById("p1")!!.isBot)
+        assertTrue(kicked.playerById("p1")!!.hostKicked)
+        val restoreAttempt = ChinatownEngine.restoreHumanPlayer(kicked, "p1")
+        assertTrue("SEC-04/GAME-44: Host-kicked Chinatown seat must remain bot on restoreHumanPlayer", restoreAttempt.playerById("p1")!!.isBot)
+
+        // GAME-45: Haft Khabis CatchTakKart rejects out-of-range catcherSeat
+        val hkSeats = (0 until 3).map { idx ->
+            HaftKhabisSeatDraft(
+                seat = idx,
+                playerId = "h$idx",
+                name = "Player ${idx + 1}",
+                avatarId = idx,
+                isBot = idx > 0,
+                difficulty = HaftKhabisDifficulty.MEDIUM,
+            )
+        }
+        val hkState = HaftKhabisEngine.createMatch(
+            config = HaftKhabisLobbyConfig(
+                rules = HaftKhabisRules(playerCount = 3, matchMode = HaftKhabisMatchMode.SINGLE_ROUND),
+                seats = hkSeats,
+                mode = HaftKhabisPlayMode.PASS_AND_PLAY,
+            ),
+            seed = 3L,
+            sessionId = "hk_bounds",
+        )
+        val oobResult = HaftKhabisEngine.applyAction(hkState, HaftKhabisAction.CatchTakKart(catcherSeat = 99, targetSeat = 0))
+        assertTrue("GAME-45: Out-of-range catcherSeat must be rejected", oobResult is HaftKhabisMoveResult.Rejected)
     }
 }

@@ -1763,7 +1763,7 @@ private fun ColonyCareCard(
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.4.sp,
+                        letterSpacing = if (strings.isPersian) 0.sp else 0.4.sp,
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

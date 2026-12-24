@@ -104,6 +104,7 @@ data class PowerGridMapRules(
     val connectionCostScalePercent: Int = 100,
     val connectionCostDelta: Int = 0,
     val maxConnectionCost: Int = 20,
+    val maxPathConnectionCost: Int? = null,
     val crossRegionSurcharge: Int = 0,
     val secondNetworkBaseCost: Int = 0,
     val maxNetworks: Int = 1,
@@ -333,6 +334,7 @@ data class PowerGridMatchState(
     val lastResourceEvent: PowerGridResourceEvent? = null,
     val lastBuildEvent: PowerGridBuildEvent? = null,
     val lastBureaucracyEvent: PowerGridBureaucracyEvent? = null,
+    val isRedacted: Boolean = false,
 ) {
     fun playerById(id: String): PowerGridPlayer? = players.firstOrNull { it.id == id }
     fun currentPhasePlayerId(): String? {
@@ -376,6 +378,11 @@ sealed interface PowerGridAction {
     ) : PowerGridAction
     data class EndBuildTurn(override val playerId: String) : PowerGridAction
     data class ResolveBureaucracy(override val playerId: String) : PowerGridAction
+    data class ProduceElectricity(
+        override val playerId: String,
+        val activatedPlantIds: List<String>,
+        val fuelBurnByPlant: Map<String, Map<PowerGridResource, Int>> = emptyMap(),
+    ) : PowerGridAction
     data class UseEspionage(override val playerId: String) : PowerGridAction
     data class BuySubstation(override val playerId: String, val plantId: String) : PowerGridAction
     data class BuyStorageToken(override val playerId: String, val plantId: String) : PowerGridAction
@@ -396,6 +403,7 @@ object PowerGridRules {
     const val MIN_PLAYERS = 2
     const val MAX_PLAYERS = 6
     const val MAX_PLANTS_PER_PLAYER = 3
+    fun maxPlantsForPlayerCount(playerCount: Int): Int = if (playerCount <= 2) 4 else MAX_PLANTS_PER_PLAYER
     const val END_GAME_CITIES = 17
     const val STARTING_MONEY = 50
     const val SUBSTATION_COST = 20

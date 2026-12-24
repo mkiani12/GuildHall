@@ -88,7 +88,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.imageResource
+import com.example.core.ui.rememberAsyncDrawableBitmap
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -150,7 +150,11 @@ fun ChinatownLandscapeMapCanvas(
     val strings = LocalAppStrings.current
     val context = LocalContext.current
     val haptics = rememberBoardHaptics()
-    val boardMapBitmap = ImageBitmap.imageResource(id = R.drawable.img_chinatown_landscape_map)
+    val boardMapBitmap = rememberAsyncDrawableBitmap(
+        resId = R.drawable.img_chinatown_landscape_map,
+        reqWidthPx = 1408,
+        reqHeightPx = 800,
+    )
 
     val persianTypeface: Typeface? = remember(context) {
         try {
@@ -368,11 +372,13 @@ fun ChinatownLandscapeMapCanvas(
             drawContext.canvas.translate(-cx, -cy)
 
             // 1. Bespoke 16:9 Vintage 1965 Illustrated Manhattan Chinatown Street Map
-            drawImage(
-                image = boardMapBitmap,
-                dstOffset = IntOffset.Zero,
-                dstSize = IntSize(canvasW.roundToInt().coerceAtLeast(1), canvasH.roundToInt().coerceAtLeast(1)),
-            )
+            if (boardMapBitmap != null) {
+                drawImage(
+                    image = boardMapBitmap,
+                    dstOffset = IntOffset.Zero,
+                    dstSize = IntSize(canvasW.roundToInt().coerceAtLeast(1), canvasH.roundToInt().coerceAtLeast(1)),
+                )
+            }
             // Subtle warm museum-varnish vignette to tie perimeter tenements into the interactive blocks
             drawRect(
                 brush = Brush.radialGradient(
@@ -1272,20 +1278,24 @@ fun ChinatownLandscapeMapCanvas(
                             }
                         }
 
-                        Surface(
+                        IconButton(
                             onClick = onDismissInspectedLot,
-                            shape = RoundedCornerShape(8.dp),
-                            color = ChinatownPalette.Mahogany_FF2A1D19,
-                            border = BorderStroke(0.8.dp, BurnishedGold.copy(alpha = 0.4f)),
-                            modifier = Modifier.size(30.dp),
+                            modifier = Modifier.testTag("chinatown_inspected_lot_close_btn"),
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = strings.closeLabel,
-                                    tint = IvoryCardSurface.copy(alpha = 0.82f),
-                                    modifier = Modifier.size(14.dp),
-                                )
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = ChinatownPalette.Mahogany_FF2A1D19,
+                                border = BorderStroke(0.8.dp, BurnishedGold.copy(alpha = 0.4f)),
+                                modifier = Modifier.size(30.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = strings.closeLabel,
+                                        tint = IvoryCardSurface.copy(alpha = 0.82f),
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
                             }
                         }
                     }

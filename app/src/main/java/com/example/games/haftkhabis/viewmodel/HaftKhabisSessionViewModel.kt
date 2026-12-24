@@ -1129,6 +1129,10 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
                 botThinking = actionableBotSeat(state) != null,
             )
         }
+        nearbyManager.lockMatchSeats(
+            allowedHumanPlayerIds = state.players.filterNot { it.isBot }.map { it.playerId }.toSet(),
+            botPlayerIds = state.players.filter { it.isBot }.map { it.playerId }.toSet(),
+        )
         nearbyManager.updateHostMatchStatus(true)
         sendNearbyStateToAll(state)
         nearbyManager.broadcastRoster(roster = roster, voiceChatEnabled = current.nearbyVoiceChatEnabled)

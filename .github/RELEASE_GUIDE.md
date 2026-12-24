@@ -20,7 +20,7 @@
 
 Android only allows updating an installed APK in-place (without uninstalling first) when:
 1. The **package name (`applicationId`)** is unchanged (`com.aistudio.applet.augdtl`),
-2. The new **`versionCode`** is strictly greater than or equal to the installed version (`release.yml` uses the `1,000,000+` band while `android-ci.yml` uses the `200,000`–`999,999` band, so tagged releases never collide with CI builds and upgrade cleanly over CI APKs **when both workflows sign with the same `RELEASE_KEYSTORE_BASE64`** — CI builds signed with an ephemeral fallback key require uninstalling first), and
+2. The new **`versionCode`** is strictly greater than or equal to the installed version (`release.yml` uses the `1,000,000+` band while `android-ci.yml` uses the `200,000`–`999,999` band, so tagged release version codes never collide with CI build numbers; because `android-ci.yml` intentionally isolates production signing secrets and always signs with an ephemeral `ci_ephemeral` key, CI APKs always require uninstalling before installing a production-signed Release APK from `release.yml`, whereas consecutive tagged Release APKs signed with `RELEASE_KEYSTORE_BASE64` upgrade cleanly in place), and
 3. The **signing certificate SHA-256** is 100% identical to the previously installed APK.
 
 ### One-Time Setup: Configure Required GitHub Secrets
@@ -40,12 +40,12 @@ Add your signing keystore and Firebase config once in **GitHub Repo -> Settings 
 
 | Secret Name | Required For | Purpose |
 | --- | --- | --- |
-| `RELEASE_KEYSTORE_BASE64` | Releases (recommended for CI) | Base64-encoded dedicated upload keystore (`my-upload-key.jks`) |
+| `RELEASE_KEYSTORE_BASE64` | **Releases only** (isolated from CI) | Base64-encoded dedicated upload keystore (`my-upload-key.jks`) |
 | `STORE_PASSWORD` | Releases (with custom keystore) | Strong keystore password for `RELEASE_KEYSTORE_BASE64` |
 | `KEY_PASSWORD` | Releases (with custom keystore) | Strong private key password for the `upload` alias |
 | `GOOGLE_SERVICES_JSON_BASE64` | **Required for Releases** (optional for CI) | Base64-encoded `app/google-services.json` materialized after unit tests |
 | `RELEASE_TAG_GPG_PUBLIC_KEY` | Optional (Releases) | ASCII-armored GPG public key; when set, `release.yml` enforces `git verify-tag` |
 | `RELEASE_TAG_ALLOWED_SIGNERS` | Optional (Releases) | SSH `allowed_signers` content; when set (and GPG key unset), `release.yml` enforces SSH `git verify-tag` |
 
-- **CI vs. Release behavior**: `android-ci.yml` runs cleanly even before secrets are configured (emitting a warning if using an ephemeral key), while `release.yml` enforces both a persistent signing keystore (`RELEASE_KEYSTORE_BASE64`) and Firebase configuration (`GOOGLE_SERVICES_JSON_BASE64`) so GitHub Releases never ship broken online features or throwaway certificates that break Android in-place updates. Every release records its certificate fingerprint in `SIGNING_CERT_SHA256.txt`.
+- **CI vs. Release behavior**: `android-ci.yml` never reads production keystore secrets—it always generates an ephemeral non-production key (`SIGNING_MODE=ci_ephemeral`) and logs its certificate SHA-256 so PR/push builds remain isolated and require uninstalling before installing a signed release. `release.yml` enforces both a persistent signing keystore (`RELEASE_KEYSTORE_BASE64`) and Firebase configuration (`GOOGLE_SERVICES_JSON_BASE64`) so GitHub Releases never ship broken online features or throwaway certificates that break Android in-place updates. Every release records its certificate fingerprint in `SIGNING_CERT_SHA256.txt`.
 - **Tag signature enforcement**: Unless `RELEASE_TAG_GPG_PUBLIC_KEY` or `RELEASE_TAG_ALLOWED_SIGNERS` is configured (or GitHub Tag Protection enforces verified signatures), `release.yml` verifies tag existence and semantic format only and emits a notice that cryptographic tag verification was skipped.

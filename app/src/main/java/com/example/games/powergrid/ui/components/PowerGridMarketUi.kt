@@ -185,6 +185,7 @@ fun PowerGridResourceStrip(
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Black,
                     )
+                    val cheapestDotColor = PowerGridTokens.accentGold
                     Canvas(modifier = Modifier.fillMaxWidth().height(13.dp)) {
                         val gap = 1.dp.toPx()
                         val barWidth = ((size.width - gap * (maxPrice - 1)) / maxPrice).coerceAtLeast(1f)
@@ -204,7 +205,7 @@ fun PowerGridResourceStrip(
                         }
                         cheapest?.let { price ->
                             drawCircle(
-                                color = PowerGridTokens.BrassBright,
+                                color = cheapestDotColor,
                                 radius = 2.2.dp.toPx(),
                                 center = Offset((price - 0.5f) * (barWidth + gap), 2.2.dp.toPx()),
                             )

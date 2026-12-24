@@ -341,7 +341,7 @@ fun DowCrossroadsDeckDrawer(
                                             text = strings.t("CROSSROADS DECK DRAWER", "کشوی دسته کارت‌های چهارراه"),
                                             style = MaterialTheme.typography.titleMedium.copy(
                                                 fontWeight = FontWeight.ExtraBold,
-                                                letterSpacing = 0.6.sp,
+                                                letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                                             ),
                                             color = DeadOfWinterPalette.SnowdriftPaper,
                                         )
@@ -490,7 +490,7 @@ fun DowCrossroadsDeckDrawer(
                                         text = strings.t("CURRENT TURN WATCH CARD", "کارت نگهبان این نوبت"),
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.ExtraBold,
-                                            letterSpacing = 0.6.sp,
+                                            letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                                         ),
                                         color = DeadOfWinterPalette.CrossroadsHeaderAmber,
                                     )
@@ -771,7 +771,7 @@ fun DowCrossroadsDeckDrawer(
                                         text = "${strings.t("RESOLVED CHRONICLE", "تاریخچه چهارراه‌های حل‌شده")} (${strings.digit(state.crossroadsDiscard.size)})",
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontWeight = FontWeight.ExtraBold,
-                                            letterSpacing = 0.5.sp,
+                                            letterSpacing = if (strings.isPersian) 0.sp else 0.5.sp,
                                         ),
                                         color = DeadOfWinterPalette.WeatheredInk,
                                     )
@@ -1107,7 +1107,7 @@ fun DowCrossroadsEventModal(
                                             text = "${strings.t("TRIGGER MET", "شرط فعال شد")} · $triggeredByAction",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.Black,
-                                                letterSpacing = 0.6.sp,
+                                                letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                                             ),
                                             color = ImperialJade,
                                         )
@@ -1219,7 +1219,7 @@ fun DowCrossroadsEventModal(
                                 },
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 0.8.sp,
+                                    letterSpacing = if (strings.isPersian) 0.sp else 0.8.sp,
                                 ),
                                 color = DeadOfWinterPalette.CrossroadsHeaderAmber,
                             )

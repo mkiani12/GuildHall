@@ -547,7 +547,7 @@ class ContributingGuideComplianceTest {
     }
 
     @Test
-    fun `CONTRIBUTING md codifies strict Unified Menu and HUD UI UX Standard and all 10 games adopt it`() {
+    fun `CONTRIBUTING md codifies strict Unified Menu and HUD UI UX Standard and all 12 games adopt it`() {
         val repoRoot = resolveRepoRoot()
 
         val contributing = File(repoRoot, "CONTRIBUTING.md")
@@ -726,7 +726,7 @@ class ContributingGuideComplianceTest {
             orientationViolations.isEmpty(),
         )
 
-        // Verify all 10 game folders are present under games/
+        // Verify all 12 game folders are present under games/
         val discoveredGames = gamesRoot.listFiles()?.filter { it.isDirectory }?.map { it.name }?.toSet().orEmpty()
         assertEquals(
             setOf("catan", "chinatown", "deadofwinter", "haftkhabis", "hearts", "hokm", "mars", "monopoly", "powergrid", "risk", "shelem", "wingspan"),

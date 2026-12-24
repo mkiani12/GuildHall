@@ -93,6 +93,7 @@ data class PlayerState(
     val diplomacyTrust: Map<String, Int> = emptyMap(),
     val disconnectedAtEpochMs: Long? = null,
     val replacedByBotFromHuman: Boolean = false,
+    val hostKicked: Boolean = false,
 ) {
     fun botDifficultyEnum(): ChinatownBotDifficulty =
         ChinatownBotDifficulty.fromNameSafe(botDifficulty)

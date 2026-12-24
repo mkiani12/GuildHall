@@ -362,11 +362,13 @@ fun AdvanceCreateRoomDialog(
                                                 RoundedCornerShape(10.dp),
                                             ),
                                     ) {
-                                        Image(
-                                            painter = painterResource(game.iconRes),
+                                        com.example.core.ui.AsyncDrawableImage(
+                                            resId = game.iconRes,
                                             contentDescription = game.title(fa),
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize(),
+                                            targetWidthDp = 40.dp,
+                                            targetHeightDp = 40.dp,
                                         )
                                     }
                                     Column(

@@ -1490,6 +1490,10 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
                 lastErrorFa = null,
             )
         }
+        nearbyManager.lockMatchSeats(
+            allowedHumanPlayerIds = state.players.filterNot { it.isBot }.map { it.id }.toSet(),
+            botPlayerIds = state.players.filter { it.isBot }.map { it.id }.toSet(),
+        )
         nearbyManager.updateHostMatchStatus(true)
         nearbyManager.broadcastRoster(roster = deduped, voiceChatEnabled = ui.nearbyVoiceChatEnabled)
         broadcastRedactedNearbyState(state, voiceChatEnabled = ui.nearbyVoiceChatEnabled)
@@ -1572,10 +1576,19 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
         val guestId = packet.senderPlayerId?.takeIf { it.isNotBlank() } ?: "nearby_${endpointId.take(6)}"
         val guestName = packet.senderName?.trim().takeUnless { it.isNullOrBlank() } ?: "Settler"
         val guestAvatar = packet.senderAvatarId ?: 1
-        nearbyEndpointToPlayerId[endpointId] = guestId
 
         val currentState = _uiState.value.matchState
         if (currentState != null) {
+            val knownHumanSeat = currentState.players.firstOrNull {
+                it.id == guestId && (!it.isBot || it.id in _uiState.value.disconnectedRecords)
+            }
+            if (knownHumanSeat == null) {
+                nearbyEndpointToPlayerId.remove(endpointId)
+                nearbyManager.sendJoinRejected(endpointId, GameCatalog.CATAN_ID, "Match already in progress.")
+                nearbyManager.disconnectEndpoint(endpointId)
+                return
+            }
+            nearbyEndpointToPlayerId[endpointId] = guestId
             val (restored, nextRecs) = CatanDisconnectSupport.markReconnected(
                 currentState,
                 _uiState.value.disconnectedRecords,
@@ -1589,6 +1602,8 @@ class CatanSessionViewModel(application: Application) : AndroidViewModel(applica
             }
             return
         }
+
+        nearbyEndpointToPlayerId[endpointId] = guestId
 
         _uiState.update { ui ->
             val withoutOld = ui.nearbyRoster.filterNot { it.id == guestId }

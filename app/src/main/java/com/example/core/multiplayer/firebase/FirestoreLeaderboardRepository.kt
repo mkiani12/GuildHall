@@ -112,7 +112,7 @@ data class LeaderboardEntry(
 
 /**
  * Firestore repository for GuildHall's Global Online Leaderboard (`/leaderboard/{uid}`).
- * Enforces bounded per-match increments across all 10 GuildHall games matching `firestore.rules`.
+ * Enforces bounded per-match increments across all 12 GuildHall games matching `firestore.rules`.
  */
 class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
 
@@ -263,7 +263,7 @@ class FirestoreLeaderboardRepository(private val db: FirebaseFirestore) {
     /**
      * Records a completed online match result atomically paired with an immutable finished-room receipt
      * at `/users/{uid}/onlineMatchReceipts/{roomCode}` so Firestore rules verify the match actually
-     * finished and prevent replay or fabricated stat farming across all 10 GuildHall games.
+     * finished and prevent replay or fabricated stat farming across all 12 GuildHall games.
      */
     suspend fun recordOnlineMatchResult(
         roomCode: String,

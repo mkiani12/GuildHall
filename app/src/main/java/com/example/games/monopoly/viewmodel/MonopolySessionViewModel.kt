@@ -1266,6 +1266,10 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
                 lastErrorFa = null,
             )
         }
+        nearbyManager.lockMatchSeats(
+            allowedHumanPlayerIds = state.players.filterNot { it.isBot }.map { it.id }.toSet(),
+            botPlayerIds = state.players.filter { it.isBot }.map { it.id }.toSet(),
+        )
         nearbyManager.updateHostMatchStatus(true)
         nearbyManager.broadcastRoster(roster = deduped, voiceChatEnabled = ui.nearbyVoiceChatEnabled)
         nearbyManager.broadcastGameStateJson(
@@ -1336,30 +1340,41 @@ class MonopolySessionViewModel(application: Application) : AndroidViewModel(appl
         val guestId = packet.senderPlayerId?.takeIf { it.isNotBlank() } ?: "mono_guest_${endpointId.take(6)}"
         val guestName = packet.senderName?.takeIf { it.isNotBlank() } ?: "Guest"
         val guestAvatar = packet.senderAvatarId ?: 1
-        nearbyEndpointToPlayerId.entries.removeAll { it.value == guestId && it.key != endpointId }
-        nearbyEndpointToPlayerId[endpointId] = guestId
-        nearbyManager.replacePlayerEndpoint(guestId, endpointId)
 
         val current = _uiState.value
         val activeMatch = current.matchState
         if (activeMatch != null && current.playMode == GuildPlayMode.NEARBY_LOCAL && activeMatch.phaseEnum() != MonopolyPhase.GAME_OVER) {
-            if (activeMatch.players.any { it.id == guestId }) {
-                val (restored, cleanedRecords) = MonopolyDisconnectSupport.markReconnected(
-                    activeMatch,
-                    current.disconnectedRecords,
-                    guestId,
-                )
-                _uiState.update { it.copy(matchState = restored, disconnectedRecords = cleanedRecords) }
-                nearbyManager.sendSeatAssigned(endpointId, GameCatalog.MONOPOLY_ID, guestId)
-                nearbyManager.sendGameStateJsonToEndpoint(
-                    endpointId = endpointId,
-                    gameId = GameCatalog.MONOPOLY_ID,
-                    stateJson = MonopolyStateCodec.toRedactedJson(restored),
-                    voiceChatEnabled = current.nearbyVoiceChatEnabled,
-                )
+            val knownSeat = activeMatch.players.firstOrNull {
+                it.id == guestId && (!it.isBot || it.id in current.disconnectedRecords)
+            }
+            if (knownSeat == null) {
+                nearbyEndpointToPlayerId.remove(endpointId)
+                nearbyManager.sendJoinRejected(endpointId, GameCatalog.MONOPOLY_ID, "Match already in progress.")
+                nearbyManager.disconnectEndpoint(endpointId)
                 return
             }
+            nearbyEndpointToPlayerId.entries.removeAll { it.value == guestId && it.key != endpointId }
+            nearbyEndpointToPlayerId[endpointId] = guestId
+            nearbyManager.replacePlayerEndpoint(guestId, endpointId, packet.sessionToken)
+            val (restored, cleanedRecords) = MonopolyDisconnectSupport.markReconnected(
+                activeMatch,
+                current.disconnectedRecords,
+                guestId,
+            )
+            _uiState.update { it.copy(matchState = restored, disconnectedRecords = cleanedRecords) }
+            nearbyManager.sendSeatAssigned(endpointId, GameCatalog.MONOPOLY_ID, guestId)
+            nearbyManager.sendGameStateJsonToEndpoint(
+                endpointId = endpointId,
+                gameId = GameCatalog.MONOPOLY_ID,
+                stateJson = MonopolyStateCodec.toRedactedJson(restored),
+                voiceChatEnabled = current.nearbyVoiceChatEnabled,
+            )
+            return
         }
+
+        nearbyEndpointToPlayerId.entries.removeAll { it.value == guestId && it.key != endpointId }
+        nearbyEndpointToPlayerId[endpointId] = guestId
+        nearbyManager.replacePlayerEndpoint(guestId, endpointId, packet.sessionToken)
 
         val nextRoster = (current.nearbyRoster.filterNot { it.id == guestId } + LobbySeat(
             id = guestId,

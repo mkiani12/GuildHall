@@ -27,7 +27,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +52,7 @@ import com.example.games.powergrid.engine.PowerGridNetwork
 import com.example.games.powergrid.model.PowerGridAction
 import com.example.games.powergrid.model.PowerGridMatchState
 import com.example.games.powergrid.model.PowerGridModule
+import com.example.games.powergrid.model.PowerGridPlantType
 import com.example.games.powergrid.model.PowerGridPlayer
 import com.example.games.powergrid.model.PowerGridResource
 import com.example.games.powergrid.model.PowerGridRules
@@ -86,7 +90,7 @@ fun PowerGridPlayerStrip(
                 color = if (isViewer) PowerGridTokens.uiSurfaceAlt else PowerGridTokens.uiSurface.copy(alpha = 0.9f),
                 border = BorderStroke(
                     width = if (isActive) 1.8.dp else 1.dp,
-                    color = if (isActive) PowerGridTokens.BrassBright else color.copy(alpha = 0.45f),
+                    color = if (isActive) PowerGridTokens.accentGold else color.copy(alpha = 0.45f),
                 ),
                 modifier = Modifier.width(144.dp),
             ) {
@@ -202,9 +206,10 @@ fun PowerGridOwnPlantsPanel(
     val powerPlan = remember(state.actionCounter, state.phase, player) { PowerGridNetwork.powerPlan(state, player) }
     PowerGridPanelSurface(modifier = modifier, accent = PowerGridTokens.Copper) {
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            val maxPlants = PowerGridRules.maxPlantsForPlayerCount(state.players.size)
             PowerGridSectionLabel(
                 text = strings.ownedPlantsTitle,
-                trailing = strings.t("${player.plants.size}/3", "${strings.digits(player.plants.size)}/۳"),
+                trailing = strings.t("${player.plants.size}/$maxPlants", "${strings.digits(player.plants.size)}/${strings.digits(maxPlants)}"),
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -564,7 +569,7 @@ fun PowerGridBuildPanel(
                             text = "${option.cityName} · ${strings.money(option.cost)}",
                             onClick = { onSelectCity(option.cityId) },
                             enabled = option.cost <= player.money,
-                            accent = if (option.cityId == selectedCityId) PowerGridTokens.BrassBright else PowerGridTokens.GridGreenBright,
+                            accent = if (option.cityId == selectedCityId) PowerGridTokens.accentGold else PowerGridTokens.positiveText,
                             modifier = Modifier,
                             testTag = "powergrid_city_option_${option.cityId}",
                         )
@@ -581,11 +586,57 @@ fun PowerGridBureaucracyPanel(
     player: PowerGridPlayer,
     strings: PowerGridStrings,
     onCollect: () -> Unit,
+    onProduce: ((List<String>, Map<String, Map<PowerGridResource, Int>>) -> Unit)? = null,
     modifier: Modifier = Modifier,
     animationsEnabled: Boolean = true,
 ) {
     val haptics = rememberBoardHaptics()
-    val plan = remember(state.actionCounter, state.phase, player) { PowerGridNetwork.powerPlan(state, player) }
+    val defaultPlan = remember(state.actionCounter, state.phase, player) { PowerGridNetwork.powerPlan(state, player) }
+    val runnablePlants = remember(player) {
+        player.plants.mapNotNull { owned ->
+            val plant = PowerGridPlantCatalog.plantById(owned.plantId) ?: return@mapNotNull null
+            if (PowerGridNetwork.plantIsRunnable(owned, plant)) owned to plant else null
+        }
+    }
+    var selectedIds by remember(state.actionCounter, player.id) {
+        mutableStateOf(defaultPlan.activatedPlantIds.toSet())
+    }
+    var hybridCoalSelection by remember(state.actionCounter, player.id) {
+        mutableStateOf(
+            runnablePlants.mapNotNull { (owned, plant) ->
+                if (plant.type != PowerGridPlantType.HYBRID) return@mapNotNull null
+                val storedCoal = owned.stored[PowerGridResource.COAL] ?: 0
+                val storedOil = owned.stored[PowerGridResource.OIL] ?: 0
+                val defaultCoal = minOf(storedCoal, plant.resourceCost)
+                val minCoal = (plant.resourceCost - storedOil).coerceAtLeast(0)
+                owned.plantId to defaultCoal.coerceIn(minCoal, minOf(storedCoal, plant.resourceCost))
+            }.toMap(),
+        )
+    }
+    val customFuelMix = remember(selectedIds, hybridCoalSelection, runnablePlants) {
+        buildMap<String, Map<PowerGridResource, Int>> {
+            runnablePlants.forEach { (owned, plant) ->
+                if (owned.plantId in selectedIds && plant.type == PowerGridPlantType.HYBRID) {
+                    val coal = hybridCoalSelection[owned.plantId] ?: 0
+                    val oil = (plant.resourceCost - coal).coerceAtLeast(0)
+                    put(
+                        owned.plantId,
+                        buildMap {
+                            if (coal > 0) put(PowerGridResource.COAL, coal)
+                            if (oil > 0) put(PowerGridResource.OIL, oil)
+                        },
+                    )
+                }
+            }
+        }
+    }
+    val plan = remember(player, selectedIds, customFuelMix) {
+        PowerGridNetwork.validateCustomPowerPlan(
+            player = player,
+            activatedPlantIds = runnablePlants.map { it.first.plantId }.filter { it in selectedIds },
+            fuelBurnByPlant = customFuelMix,
+        ).first ?: defaultPlan
+    }
     val payoutPulse = remember { Animatable(1f) }
     LaunchedEffect(state.actionCounter, animationsEnabled) {
         if (animationsEnabled) {
@@ -600,7 +651,10 @@ fun PowerGridBureaucracyPanel(
                 trailing = player.name,
             )
             Text(
-                text = strings.bureaucracyHint,
+                text = strings.t(
+                    "Choose which plants to fire and burn stored fuel, or save fuel for later rounds.",
+                    "انتخاب کنید کدام نیروگاه‌ها روشن شوند و سوخت بسوزانند، یا سوخت را برای دورهای بعد نگه دارید.",
+                ),
                 color = PowerGridTokens.uiTextMuted,
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -615,7 +669,7 @@ fun PowerGridBureaucracyPanel(
                     border = BorderStroke(0.9.dp, PowerGridTokens.Brass.copy(alpha = 0.4f)),
                 ) {
                     Column(modifier = Modifier.padding(9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(strings.poweredCitiesLabel, color = PowerGridTokens.uiTextMuted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                        Text(strings.poweredCitiesLabel, color = PowerGridTokens.uiTextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Text(
                             text = "${plan.poweredCities}/${player.cityCount}",
                             color = PowerGridTokens.accentGold,
@@ -632,7 +686,7 @@ fun PowerGridBureaucracyPanel(
                     border = BorderStroke(0.9.dp, PowerGridTokens.GridGreenBright.copy(alpha = 0.4f)),
                 ) {
                     Column(modifier = Modifier.padding(9.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(strings.incomeLabel, color = PowerGridTokens.uiTextMuted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                        Text(strings.incomeLabel, color = PowerGridTokens.uiTextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         val dividend = if (PowerGridModule.STOCK_COMPANIES in state.modules) player.shares * PowerGridRules.SHARE_DIVIDEND else 0
                         Text(
                             text = strings.money(plan.payout + dividend),
@@ -649,34 +703,112 @@ fun PowerGridBureaucracyPanel(
                     }
                 }
             }
-            if (plan.activatedPlantIds.isNotEmpty()) {
+            if (runnablePlants.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(strings.fuelBurnedLabel, color = PowerGridTokens.uiTextFaint, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
-                    plan.activatedPlantIds.forEach { plantId ->
-                        PowerGridPlantCard(
-                            plantId = plantId,
-                            strings = strings,
-                            compact = true,
-                            modifier = Modifier.width(62.dp),
-                        )
+                    runnablePlants.forEach { (owned, plant) ->
+                        val active = owned.plantId in selectedIds
+                        Surface(
+                            onClick = {
+                                haptics.cardTap()
+                                selectedIds = if (active) selectedIds - owned.plantId else selectedIds + owned.plantId
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (active) PowerGridTokens.accentGold.copy(alpha = 0.18f) else PowerGridTokens.uiSurfaceAlt,
+                            border = BorderStroke(
+                                width = if (active) 1.5.dp else 1.dp,
+                                color = if (active) PowerGridTokens.accentGold else PowerGridTokens.uiBorder,
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("powergrid_bureaucracy_toggle_${owned.plantId}"),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    text = "#${plant.number} · ${if (active) strings.t("ON", "روشن") else strings.t("OFF", "خاموش")}",
+                                    color = if (active) PowerGridTokens.accentGold else PowerGridTokens.uiTextMuted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Black,
+                                )
+                                Text(
+                                    text = "+${PowerGridNetwork.effectiveProduction(owned, plant)} ${strings.citiesLabel}",
+                                    color = PowerGridTokens.uiTextPrimary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
                     }
                 }
-                if (plan.resourcesToBurn.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                        plan.resourcesToBurn.forEach { (resource, qty) ->
-                            PowerGridResourceToken(resource = resource, size = 20.dp, count = qty)
+                // Hybrid fuel mix choice when a selected hybrid plant holds both Coal and Oil.
+                runnablePlants.forEach { (owned, plant) ->
+                    if (owned.plantId in selectedIds && plant.type == PowerGridPlantType.HYBRID) {
+                        val storedCoal = owned.stored[PowerGridResource.COAL] ?: 0
+                        val storedOil = owned.stored[PowerGridResource.OIL] ?: 0
+                        val minCoal = (plant.resourceCost - storedOil).coerceAtLeast(0)
+                        val maxCoal = minOf(storedCoal, plant.resourceCost)
+                        if (maxCoal > minCoal) {
+                            val chosenCoal = (hybridCoalSelection[owned.plantId] ?: maxCoal).coerceIn(minCoal, maxCoal)
+                            val chosenOil = plant.resourceCost - chosenCoal
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = strings.t(
+                                        "#${plant.number} mix: ${chosenCoal}C / ${chosenOil}O",
+                                        "ترکیب #${strings.digits(plant.number)}: ${strings.digits(chosenCoal)} زغال / ${strings.digits(chosenOil)} نفت",
+                                    ),
+                                    color = PowerGridTokens.uiTextPrimary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        haptics.sliderTick()
+                                        val nextCoal = if (chosenCoal > minCoal) chosenCoal - 1 else maxCoal
+                                        hybridCoalSelection = hybridCoalSelection + (owned.plantId to nextCoal)
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("powergrid_bureaucracy_hybrid_mix_${owned.plantId}"),
+                                ) {
+                                    Text(
+                                        text = strings.t("Cycle Mix", "تغییر ترکیب"),
+                                        color = PowerGridTokens.uiTextPrimary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
                         }
+                    }
+                }
+            }
+            if (plan.resourcesToBurn.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(strings.fuelBurnedLabel, color = PowerGridTokens.uiTextFaint, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    plan.resourcesToBurn.forEach { (resource, qty) ->
+                        PowerGridResourceToken(resource = resource, size = 20.dp, count = qty)
                     }
                 }
             }
             BeveledLacquerCtaButton(
                 onClick = {
                     haptics.milestoneConfirm()
-                    onCollect()
+                    if (onProduce != null) {
+                        onProduce(plan.activatedPlantIds, customFuelMix)
+                    } else {
+                        onCollect()
+                    }
                 },
                 cornerRadius = 14.dp,
                 contentPaddingVertical = 10.dp,
@@ -735,10 +867,10 @@ fun PowerGridLogPanel(
                             .clip(CircleShape)
                             .background(
                                 when (entry.tone) {
-                                    com.example.games.powergrid.model.PowerGridLogTone.AUCTION -> PowerGridTokens.CopperBright
-                                    com.example.games.powergrid.model.PowerGridLogTone.BUILD -> PowerGridTokens.GridGreenBright
-                                    com.example.games.powergrid.model.PowerGridLogTone.BUREAUCRACY -> PowerGridTokens.BrassBright
-                                    com.example.games.powergrid.model.PowerGridLogTone.RESOURCE -> PowerGridTokens.SkyBlueBright
+                                    com.example.games.powergrid.model.PowerGridLogTone.AUCTION -> PowerGridTokens.warningText
+                                    com.example.games.powergrid.model.PowerGridLogTone.BUILD -> PowerGridTokens.positiveText
+                                    com.example.games.powergrid.model.PowerGridLogTone.BUREAUCRACY -> PowerGridTokens.accentGold
+                                    com.example.games.powergrid.model.PowerGridLogTone.RESOURCE -> PowerGridTokens.SkyBlue
                                     else -> PowerGridTokens.uiTextMuted
                                 },
                             ),

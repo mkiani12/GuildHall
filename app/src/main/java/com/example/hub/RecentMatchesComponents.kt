@@ -161,11 +161,11 @@ fun ThemeModeSelectorRow(
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("theme_mode_option_${mode.storageKey.lowercase()}"),
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                     ) {
@@ -571,11 +571,13 @@ fun LocalMatchHistoryRow(
                     .clip(RoundedCornerShape(10.dp))
                     .border(1.2.dp, BurnishedGold, RoundedCornerShape(10.dp)),
             ) {
-                Image(
-                    painter = painterResource(game.iconRes),
+                com.example.core.ui.AsyncDrawableImage(
+                    resId = game.iconRes,
                     contentDescription = game.title(strings.isPersian),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
+                    targetWidthDp = 42.dp,
+                    targetHeightDp = 42.dp,
                 )
             }
 

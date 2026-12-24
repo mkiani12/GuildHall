@@ -18,7 +18,6 @@ import com.example.games.chinatown.model.PlayerState
 import com.example.games.chinatown.model.StagedBuildPlacement
 import com.example.games.chinatown.model.TradeOffer
 import com.example.games.chinatown.model.TradeStatus
-import java.util.UUID
 import kotlin.random.Random
 
 data class RoundQuota(
@@ -84,9 +83,10 @@ object ChinatownEngine {
         playerId: String,
         reason: String? = null,
         difficulty: ChinatownBotDifficulty = ChinatownBotDifficulty.MEDIUM,
+        hostKicked: Boolean = false,
     ): GameState {
         val target = state.playerById(playerId) ?: return state
-        if (target.isBot) return state
+        if (target.isBot && (!hostKicked || target.hostKicked)) return state
         val updatedPlayers = state.players.mapIndexed { idx, p ->
             if (p.id == playerId) {
                 val persona = p.botPersona?.let { ChinatownBotPersona.fromNameSafe(it) }
@@ -94,19 +94,25 @@ object ChinatownEngine {
                 val initialTrust = p.diplomacyTrust.ifEmpty {
                     state.players.filter { it.id != p.id }.associate { it.id to persona.initialTrust }
                 }
+                val kicked = hostKicked || p.hostKicked
                 p.copy(
                     isBot = true,
                     botDifficulty = difficulty.name,
                     botPersona = persona.name,
                     diplomacyTrust = initialTrust,
                     disconnectedAtEpochMs = null,
-                    replacedByBotFromHuman = true,
+                    replacedByBotFromHuman = !kicked,
+                    hostKicked = kicked,
                 )
             } else p
         }
-        val summary = reason ?: "${target.name} left the table — Smart Bot took over their empire."
+        val summary = reason ?: if (hostKicked) {
+            "${target.name} was removed by the host — Smart Bot took over their empire."
+        } else {
+            "${target.name} left the table — Smart Bot took over their empire."
+        }
         val event = LedgerEvent(
-            id = UUID.randomUUID().toString(),
+            id = deterministicEventId(state.year, state.revision + 1, state.ledger.size, "bot_$playerId"),
             year = state.year,
             summary = summary,
             category = "INFO",
@@ -123,7 +129,8 @@ object ChinatownEngine {
         playerId: String,
     ): GameState {
         val target = state.playerById(playerId) ?: return state
-        val needsRestore = target.isBot || target.disconnectedAtEpochMs != null
+        if (target.hostKicked) return state
+        val needsRestore = (target.isBot && target.replacedByBotFromHuman) || target.disconnectedAtEpochMs != null
         if (!needsRestore) return state
         val updatedPlayers = state.players.map { p ->
             if (p.id == playerId) {
@@ -135,7 +142,7 @@ object ChinatownEngine {
             } else p
         }
         val event = LedgerEvent(
-            id = UUID.randomUUID().toString(),
+            id = deterministicEventId(state.year, state.revision + 1, state.ledger.size, "restore_$playerId"),
             year = state.year,
             summary = "${target.name} reconnected and resumed control from Smart Bot.",
             category = "INFO",
@@ -202,7 +209,7 @@ object ChinatownEngine {
             tradeOffers = emptyList(),
             ledger = listOf(
                 LedgerEvent(
-                    id = UUID.randomUUID().toString(),
+                    id = deterministicEventId(1, 1, 0, "start_$sessionId"),
                     year = 1,
                     summary = "Year 1 begins on Mott Street. Each family starts with $50,000.",
                     category = "INFO",
@@ -318,7 +325,7 @@ object ChinatownEngine {
         val allDone = stagedPlayers.all { it.lotSelectionDone }
         if (!allDone) {
             val waitEvent = LedgerEvent(
-                id = UUID.randomUUID().toString(),
+                id = deterministicEventId(state.year, state.revision + 1, state.ledger.size, "wait_$playerId"),
                 year = state.year,
                 summary = "${player.name} finalized their plot selection (hidden until all players confirm).",
                 category = "INFO",
@@ -345,7 +352,7 @@ object ChinatownEngine {
             }
             if (picks.isNotEmpty()) {
                 revealEvents += LedgerEvent(
-                    id = UUID.randomUUID().toString(),
+                    id = deterministicEventId(state.year, state.revision + 1, state.ledger.size + revealEvents.size, "claim_${p.id}"),
                     year = state.year,
                     summary = "${p.name} claimed plots ${picks.joinToString(", ") { "#$it" }}.",
                     category = "INFO",
@@ -371,7 +378,7 @@ object ChinatownEngine {
                 )
             }
             val autoDrawEvent = LedgerEvent(
-                id = UUID.randomUUID().toString(),
+                id = deterministicEventId(state.year, state.revision + 1, state.ledger.size + revealEvents.size, "autodraw"),
                 year = state.year,
                 summary = "Year ${state.year}: Each family auto-collected ${quota.drawShops} business tiles. Trading begins!",
                 category = "INFO",
@@ -432,7 +439,7 @@ object ChinatownEngine {
         val allDrawn = updatedPlayers.all { it.shopsDrawnThisYear }
         val nextIndex = updatedPlayers.indexOfFirst { !it.shopsDrawnThisYear }.coerceAtLeast(0)
         val event = LedgerEvent(
-            id = UUID.randomUUID().toString(),
+            id = deterministicEventId(state.year, state.revision + 1, state.ledger.size, "draw_$playerId"),
             year = state.year,
             summary = "${player.name} drew ${drawn.size} shop tiles from the bag.",
             category = "INFO",
@@ -466,7 +473,7 @@ object ChinatownEngine {
         val existingIds = state.tradeOffers.mapTo(mutableSetOf()) { it.offerId }
         val uniqueOfferId = rawOffer.offerId
             .takeIf { it.isNotBlank() && it !in existingIds }
-            ?: UUID.randomUUID().toString()
+            ?: deterministicOfferId(state, existingIds, rawOffer.fromPlayerId, rawOffer.toPlayerId)
         val offer = rawOffer.copy(
             offerId = uniqueOfferId,
             status = TradeStatus.PENDING.name,
@@ -484,13 +491,14 @@ object ChinatownEngine {
             } else p
         }
 
-        // Atomically mark the countered incoming offer as COUNTERED when responding with a counter
+        // Atomically mark the countered incoming offer as COUNTERED only when countering back to its original proposer
         var didCounterOriginal = false
         val updatedExistingOffers = offer.counteringOfferId?.let { targetOfferId ->
             state.tradeOffers.map { existing ->
                 if (existing.offerId == targetOfferId &&
                     existing.status == TradeStatus.PENDING.name &&
-                    existing.toPlayerId == senderId
+                    existing.toPlayerId == senderId &&
+                    existing.fromPlayerId == offer.toPlayerId
                 ) {
                     didCounterOriginal = true
                     existing.copy(status = TradeStatus.COUNTERED.name)
@@ -506,7 +514,7 @@ object ChinatownEngine {
             "${fromPlayer.name} proposed a deal to ${toPlayer.name}."
         }
         val event = LedgerEvent(
-            id = UUID.randomUUID().toString(),
+            id = deterministicEventId(state.year, state.revision + 1, state.ledger.size, "propose_$uniqueOfferId"),
             year = state.year,
             summary = summary,
             category = "TRADE",
@@ -544,7 +552,7 @@ object ChinatownEngine {
             val fromName = state.playerById(offer.fromPlayerId)?.name ?: "Player"
             val toName = state.playerById(offer.toPlayerId)?.name ?: "Player"
             val cancelEvent = LedgerEvent(
-                id = UUID.randomUUID().toString(),
+                id = deterministicEventId(state.year, state.revision + 1, state.ledger.size, "withdraw_$offerId"),
                 year = state.year,
                 summary = "$fromName withdrew a trade offer to $toName.",
                 category = "TRADE",
@@ -569,7 +577,7 @@ object ChinatownEngine {
             val toPlayer = state.playerById(offer.toPlayerId)?.name ?: "Player"
             val fromPlayer = state.playerById(offer.fromPlayerId)?.name ?: "Player"
             val event = LedgerEvent(
-                id = UUID.randomUUID().toString(),
+                id = deterministicEventId(state.year, state.revision + 1, state.ledger.size, "decline_$offerId"),
                 year = state.year,
                 summary = "$toPlayer declined $fromPlayer's offer.",
                 category = "TRADE",
@@ -628,12 +636,15 @@ object ChinatownEngine {
         val tempState = state.copy(players = trustedPlayers, boardLots = updatedBoard)
 
         // Mark this offer accepted and auto-cancel any conflicting pending offers whose assets moved
+        var autoCancelledConflicts = 0
         val updatedOffers = state.tradeOffers.map { existing ->
             when {
                 existing.offerId == offerId -> existing.copy(status = TradeStatus.ACCEPTED.name)
                 existing.status == TradeStatus.PENDING.name &&
-                    validateOfferAssets(tempState, existing).isFailure ->
+                    validateOfferAssets(tempState, existing).isFailure -> {
+                    autoCancelledConflicts += 1
                     existing.copy(status = TradeStatus.CANCELLED.name)
+                }
                 else -> existing
             }
         }
@@ -641,16 +652,31 @@ object ChinatownEngine {
         val fromName = state.playerById(offer.fromPlayerId)?.name ?: "Player"
         val toName = state.playerById(offer.toPlayerId)?.name ?: "Player"
         val dealSummary = buildTradeSummaryText(fromName, toName, offer)
+        val newEvents = buildList {
+            add(
+                LedgerEvent(
+                    id = deterministicEventId(state.year, state.revision + 1, state.ledger.size, "accept_$offerId"),
+                    year = state.year,
+                    summary = dealSummary,
+                    category = "TRADE",
+                )
+            )
+            if (autoCancelledConflicts > 0) {
+                add(
+                    LedgerEvent(
+                        id = deterministicEventId(state.year, state.revision + 1, state.ledger.size + 1, "autocancel_$offerId"),
+                        year = state.year,
+                        summary = "$autoCancelledConflicts conflicting pending offer(s) auto-cancelled after assets changed hands.",
+                        category = "TRADE",
+                    )
+                )
+            }
+        }
 
         return Result.success(
             tempState.copy(
                 tradeOffers = updatedOffers,
-                ledger = (state.ledger + LedgerEvent(
-                    id = UUID.randomUUID().toString(),
-                    year = state.year,
-                    summary = dealSummary,
-                    category = "TRADE",
-                )).takeLast(60),
+                ledger = (state.ledger + newEvents).takeLast(60),
             )
         )
     }
@@ -674,7 +700,7 @@ object ChinatownEngine {
         } else 0
         val nextLedger = if (allDone && cancelledPendingCount > 0) {
             val event = LedgerEvent(
-                id = UUID.randomUUID().toString(),
+                id = deterministicEventId(state.year, state.revision + 1, state.ledger.size, "closetrade"),
                 year = state.year,
                 summary = "Trade phase closed ($cancelledPendingCount pending offer(s) cancelled).",
                 category = "TRADE",
@@ -764,7 +790,7 @@ object ChinatownEngine {
             " (size $newClusterSize/${shopType.maxSize})"
         }
         val event = LedgerEvent(
-            id = UUID.randomUUID().toString(),
+            id = deterministicEventId(state.year, state.revision + 1, state.ledger.size, "build_${playerId}_$lotId"),
             year = state.year,
             summary = "$playerName opened ${shopType.displayName} on #$lotId$completionNote",
             category = "BUILD",
@@ -859,7 +885,7 @@ object ChinatownEngine {
         }
 
         val event = LedgerEvent(
-            id = UUID.randomUUID().toString(),
+            id = deterministicEventId(state.year, state.revision + 1, state.ledger.size, "undo_$playerId"),
             year = state.year,
             summary = summary,
             category = "BUILD",
@@ -912,7 +938,7 @@ object ChinatownEngine {
 
         val summaryLines = creditedPlayers.joinToString(" · ") { "${it.name} +${formatUsd(it.lastRoundIncome)}" }
         val event = LedgerEvent(
-            id = UUID.randomUUID().toString(),
+            id = deterministicEventId(state.year, state.revision + 1, state.ledger.size, "income_${state.year}"),
             year = state.year,
             summary = "Year ${state.year} Payouts: $summaryLines",
             category = "INCOME",
@@ -936,7 +962,7 @@ object ChinatownEngine {
         if (state.year >= TOTAL_YEARS) {
             val winner = rankPlayers(state).firstOrNull()
             val event = LedgerEvent(
-                id = UUID.randomUUID().toString(),
+                id = deterministicEventId(state.year, state.revision + 1, state.ledger.size, "gameover"),
                 year = state.year,
                 summary = "Year 6 concluded! ${winner?.name ?: "Champion"} wins with ${formatUsd(winner?.cash ?: 0)}!",
                 category = "INCOME",
@@ -1127,5 +1153,24 @@ object ChinatownEngine {
             discardLotDeck = emptyList(),
             shopBag = emptyList(),
         )
+    }
+
+    private fun deterministicEventId(year: Int, revision: Int, seq: Int, salt: String): String {
+        val hash = salt.hashCode().toUInt().toString(16)
+        return "ct_y${year}_r${revision}_s${seq}_$hash"
+    }
+
+    private fun deterministicOfferId(
+        state: GameState,
+        existingIds: Set<String>,
+        fromPlayerId: String,
+        toPlayerId: String,
+    ): String {
+        var counter = state.tradeOffers.size
+        while (true) {
+            val candidate = "ct_offer_y${state.year}_r${state.revision}_${fromPlayerId}_${toPlayerId}_$counter"
+            if (candidate !in existingIds) return candidate
+            counter += 1
+        }
     }
 }

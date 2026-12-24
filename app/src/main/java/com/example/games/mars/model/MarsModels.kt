@@ -278,6 +278,7 @@ data class MarsPlayerState(
     val onlineUid: String? = null,
     val disconnectedAtEpochMs: Long? = null,
     val replacedByBotFromHuman: Boolean = false,
+    val hostKicked: Boolean = false,
     val corporationId: String = "",
     val tr: Int = 20,
     val resources: MarsResourceBundle = MarsResourceBundle(),

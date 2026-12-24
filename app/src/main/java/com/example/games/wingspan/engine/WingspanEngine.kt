@@ -711,6 +711,9 @@ object WingspanEngine {
                     val limit = cardOf(pb.cardId)?.eggLimit ?: 0
                     (limit - pb.eggs).coerceAtLeast(0)
                 }
+                if (action.allocations.isNotEmpty() && requestedEggs == 0 && totalFreeCapacity > 0) {
+                    return ActionResult(false, state, error = "Place at least one egg on a bird with free capacity.")
+                }
                 val willLayCount = if (action.allocations.isEmpty()) minOf(totalEggs, totalFreeCapacity) else requestedEggs
                 val actuallyNeedsExtra = useExtra && willLayCount > strength
                 if (useExtra && action.allocations.isNotEmpty() && requestedEggs <= strength) {

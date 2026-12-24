@@ -601,7 +601,7 @@ private fun TurnControlTab(
                                     verticalArrangement = Arrangement.spacedBy(7.dp),
                                 ) {
                                     Text(
-                                        text = MonopolyStrings.raiseFundsPrompt(isPersian, effectiveAmount),
+                                        text = "${debtor.name} · ${MonopolyStrings.raiseFundsPrompt(isPersian, effectiveAmount)}",
                                         color = WarmIvoryText,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 12.sp,

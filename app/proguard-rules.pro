@@ -1,21 +1,39 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# GuildHall R8 / ProGuard keep rules (SIZE-02)
+# Preserve stack trace line numbers for crash diagnostics
+-keepattributes SourceFile,LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Kotlin reflection metadata required by Moshi KotlinJsonAdapterFactory and Gson/Firestore models
+-keep class kotlin.Metadata { *; }
+-keepclassmembers class * {
+    @com.squareup.moshi.Json <fields>;
+    @com.squareup.moshi.Json <methods>;
+}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep all Moshi-serialized game, multiplayer, card, mission, and profile models intact
+-keep class com.example.games.**.model.** { *; }
+-keep class com.example.core.cards.** { *; }
+-keep class com.example.core.multiplayer.** { *; }
+-keep class com.example.core.preparation.** { *; }
+-keep class com.example.core.missions.** { *; }
+-keep class com.example.core.achievements.** { *; }
+-keep class com.example.core.profile.** { *; }
+-keep class com.example.core.registry.** { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Moshi codegen adapters & KotlinJsonAdapterFactory
+-keep class * extends com.squareup.moshi.JsonAdapter { *; }
+-keep class * implements com.squareup.moshi.JsonAdapter$Factory { *; }
+-keep class com.squareup.moshi.** { *; }
+
+# Room entities and generated implementations
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep @androidx.room.Entity class * { *; }
+
+# Firebase Firestore / Auth / Credential Manager / Nearby Connections
+-keepclassmembers class * {
+    @com.google.firebase.firestore.PropertyName <fields>;
+    @com.google.firebase.firestore.PropertyName <methods>;
+}
+-keep class com.google.firebase.** { *; }
+-keep class com.google.android.gms.nearby.** { *; }
+-keep class androidx.credentials.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }

@@ -1166,6 +1166,10 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
                 botThinking = false,
             )
         }
+        nearbyManager.lockMatchSeats(
+            allowedHumanPlayerIds = state.players.filterNot { it.isBot }.map { it.id }.toSet(),
+            botPlayerIds = state.players.filter { it.isBot }.map { it.id }.toSet(),
+        )
         nearbyManager.updateHostMatchStatus(true)
         sendNearbyStateToAll(state)
         nearbyManager.broadcastRoster(roster = roster, voiceChatEnabled = current.nearbyVoiceChatEnabled)

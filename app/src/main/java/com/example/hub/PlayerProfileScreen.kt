@@ -1674,14 +1674,16 @@ private fun CloudMatchHistoryRow(rec: MatchRecord) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Image(
-                painter = painterResource(game.iconRes),
+            com.example.core.ui.AsyncDrawableImage(
+                resId = game.iconRes,
                 contentDescription = game.title(strings.isPersian),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(42.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .border(1.dp, BurnishedGold, RoundedCornerShape(10.dp)),
+                targetWidthDp = 42.dp,
+                targetHeightDp = 42.dp,
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(

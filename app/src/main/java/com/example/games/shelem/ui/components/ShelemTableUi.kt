@@ -2949,6 +2949,38 @@ private fun ShelemTableSeatNode(
                 strings = strings,
             )
         }
+        val singletonCard = if (state.phase == ShelemPhase.PLAYING) {
+            player.revealedSingletonCardId?.let { id ->
+                player.hand.firstOrNull { it.id == id } ?: ShelemCard.fromId(id)
+            }
+        } else {
+            null
+        }
+        if (singletonCard != null) {
+            val cardShort = if (strings.isPersian) {
+                "${singletonCard.displayRankFa}${singletonCard.suit?.symbol.orEmpty()}"
+            } else {
+                "${singletonCard.displayRankEn}${singletonCard.suit?.symbol.orEmpty()}"
+            }
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = ShelemPalette.BidLeaderBg,
+                border = BorderStroke(1.dp, ShelemPalette.BrassGlow),
+                modifier = Modifier.testTag("shelem_singleton_badge_${player.seat}"),
+            ) {
+                Text(
+                    text = "${strings.singletonReveal}: $cardShort",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    ),
+                    color = ShelemPalette.BidLeaderText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+            }
+        }
     }
 }
 
@@ -3063,6 +3095,35 @@ private fun ShelemViewerSouthAnchor(
                         color = ShelemPalette.FrozenIceAccent,
                     )
                 }
+            }
+        }
+        val viewerSingleton = if (state.phase == ShelemPhase.PLAYING) {
+            player.revealedSingletonCardId?.let { id ->
+                player.hand.firstOrNull { it.id == id } ?: ShelemCard.fromId(id)
+            }
+        } else {
+            null
+        }
+        if (viewerSingleton != null) {
+            val cardShort = if (strings.isPersian) {
+                "${viewerSingleton.displayRankFa}${viewerSingleton.suit?.symbol.orEmpty()}"
+            } else {
+                "${viewerSingleton.displayRankEn}${viewerSingleton.suit?.symbol.orEmpty()}"
+            }
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = ShelemPalette.BidLeaderBg,
+                border = BorderStroke(1.dp, ShelemPalette.BrassGlow),
+                modifier = Modifier.testTag("shelem_viewer_singleton_pill"),
+            ) {
+                Text(
+                    text = "${strings.singletonReveal}: $cardShort",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.ExtraBold),
+                    color = ShelemPalette.BidLeaderText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
             }
         }
     }

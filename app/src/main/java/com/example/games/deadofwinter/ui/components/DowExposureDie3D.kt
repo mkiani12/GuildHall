@@ -113,10 +113,10 @@ internal data class DowDieRestPose(
 
 /** The generated artwork stamped onto each d12 face. */
 internal data class DowDieFaceArt(
-    val blank: ImageBitmap,
-    val wound: ImageBitmap,
-    val frostbite: ImageBitmap,
-    val bitten: ImageBitmap,
+    val blank: ImageBitmap?,
+    val wound: ImageBitmap?,
+    val frostbite: ImageBitmap?,
+    val bitten: ImageBitmap?,
 )
 
 internal data class DowDieGhostPose(
@@ -445,18 +445,20 @@ internal fun DrawScope.drawExposureD12ThreeD(
             DowExposureFace.FROSTBITE -> faceArt.frostbite
             DowExposureFace.BITTEN -> faceArt.bitten
         }
-        drawFaceArt3D(
-            image = art,
-            face = face,
-            rotation = rotation,
-            cx = cx,
-            cy = cy,
-            radiusPx = radiusPx,
-            alpha = if (isOutcomeFace && landed) 1f else 0.96f,
-            pop = pop,
-            brightness = brightness,
-            specular = specular,
-        )
+        if (art != null) {
+            drawFaceArt3D(
+                image = art,
+                face = face,
+                rotation = rotation,
+                cx = cx,
+                cy = cy,
+                radiusPx = radiusPx,
+                alpha = if (isOutcomeFace && landed) 1f else 0.96f,
+                pop = pop,
+                brightness = brightness,
+                specular = specular,
+            )
+        }
     }
 
     if (landed && glintProgress > 0.001f && glintProgress < 0.999f) {

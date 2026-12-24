@@ -134,6 +134,13 @@ data class MonopolyAuctionState(
     val isBankruptcyLiquidation: Boolean = false,
     val pendingLiquidationSpaces: List<Int> = emptyList(),
     val bidHistory: List<String> = emptyList(),
+    val postLiquidationReturnPhase: String? = null,
+    val postLiquidationDebtorWasActive: Boolean = true,
+    val postLiquidationCollectCreditorId: String? = null,
+    val postLiquidationCollectAmount: Int = 0,
+    val postLiquidationCollectReasonEn: String = "",
+    val postLiquidationCollectReasonFa: String = "",
+    val postLiquidationRemainingCollectDebtorIds: List<String> = emptyList(),
 )
 
 @JsonClass(generateAdapter = true)

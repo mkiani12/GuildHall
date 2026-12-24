@@ -284,7 +284,7 @@ fun RiskInteractiveTutorialScreen(
                                     },
                                 ),
                                 modifier = Modifier
-                                    .heightIn(min = 40.dp)
+                                    .heightIn(min = 48.dp)
                                     .clip(RoundedCornerShape(999.dp))
                                     .clickable {
                                         haptics.cardTap()

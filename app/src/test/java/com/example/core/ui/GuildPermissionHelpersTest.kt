@@ -181,6 +181,7 @@ class GuildPermissionHelpersTest {
             val src = File(repoRoot, relPath).readText()
             assertTrue("$relPath must use rememberNearbyPermissionGate()", src.contains("rememberNearbyPermissionGate("))
             assertTrue("$relPath must render NearbyPermissionStatusBanner", src.contains("NearbyPermissionStatusBanner("))
+            assertTrue("$relPath must gate Nearby actions via runWithPermissions", src.contains(".runWithPermissions"))
         }
     }
 }

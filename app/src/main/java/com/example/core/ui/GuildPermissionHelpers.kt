@@ -154,7 +154,7 @@ class NearbyPermissionGateState internal constructor(
 }
 
 /**
- * Shared runtime permission coordinator for all 10 games' Nearby Connections lobbies.
+ * Shared runtime permission coordinator for all 12 games' Nearby Connections lobbies.
  *
  * - Automatically requests missing Nearby/Bluetooth permissions once on entering the lobby (unless
  *   already permanently denied).

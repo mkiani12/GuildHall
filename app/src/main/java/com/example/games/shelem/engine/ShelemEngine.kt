@@ -137,7 +137,7 @@ object ShelemEngine {
         random: Random = Random.Default,
     ): ShelemMoveResult = when (action) {
         is ShelemAction.Bid -> placeBid(state, action.seat, action.amount, nowEpochMs)
-        is ShelemAction.Pass -> passBid(state, action.seat, nowEpochMs)
+        is ShelemAction.Pass -> passBid(state, action.seat, nowEpochMs, random)
         is ShelemAction.ProposePartner -> proposePartner(
             state,
             action.seat,

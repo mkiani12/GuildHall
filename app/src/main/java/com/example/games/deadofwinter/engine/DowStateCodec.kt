@@ -21,7 +21,22 @@ object DowStateCodec {
 
     fun stateToJson(state: DowGameState): String = stateAdapter.toJson(state)
     fun stateFromJson(json: String): DowGameState? =
-        runCatching { stateAdapter.fromJson(json) }.getOrNull()?.let { DowEngine.migrateState(it) }
+        runCatching { stateAdapter.fromJson(json) }.getOrNull()?.let { parsed ->
+            val migrated = DowEngine.migrateState(parsed)
+            if (migrated.players.any { p -> p.survivors.any { it.isDead && it.equippedItemIds.isNotEmpty() } }) {
+                migrated.copy(
+                    players = migrated.players.map { p ->
+                        p.copy(
+                            survivors = p.survivors.map { sv ->
+                                if (sv.isDead && sv.equippedItemIds.isNotEmpty()) sv.copy(equippedItemIds = emptyList()) else sv
+                            },
+                        )
+                    },
+                )
+            } else {
+                migrated
+            }
+        }
     fun actionToJson(action: DowAction): String = actionAdapter.toJson(action)
     fun actionFromJson(json: String): DowAction? = runCatching { actionAdapter.fromJson(json) }.getOrNull()
 

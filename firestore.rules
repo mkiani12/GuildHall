@@ -173,23 +173,7 @@ service cloud.firestore {
     }
 
     function isValidPhase(phase) {
-      return phase in [
-        'DEAL_LOTS', 'DRAW_SHOPS', 'TRADE', 'BUILD', 'INCOME', 'GAME_OVER',
-        'SETUP_CLAIM', 'SETUP_REINFORCE', 'SETUP_CAPITALS',
-        'REINFORCE', 'STARTING_MANEUVER', 'ATTACK', 'OCCUPY', 'PLACE_AIRFIELD', 'FORTIFY',
-        'MARS_CORP_SELECT', 'MARS_PRELUDE', 'MARS_RESEARCH_DRAFT', 'MARS_RESEARCH_BUY',
-        'MARS_ACTION', 'MARS_PRODUCTION', 'MARS_FINAL_GREENERY', 'MARS_GAME_OVER',
-        'PLAYER_TURNS', 'COLONY_PHASE',
-        'BIDDING', 'PARTNER_SELECTION', 'PARTNER_RESPONSE', 'WIDOW_DISCARD',
-        'SOLO_TRUMP', 'PLAYING', 'HAND_SCORING', 'MATCH_OVER',
-        'HAKEM_SELECTION', 'TRUMP_SELECTION', 'BAAM_DECISION', 'HAND_SUMMARY',
-        'PASSING', 'MOON_DECISION',
-        'CHOOSE_SUIT', 'CHOOSE_TARGET', 'ROUND_SUMMARY',
-        'ROLL_DICE', 'RESOLVE_SPACE', 'AUCTION', 'MANAGE_TURN', 'DEBT_RECOVERY',
-        'SETUP_SETTLEMENT_1', 'SETUP_ROAD_1', 'SETUP_SETTLEMENT_2', 'SETUP_ROAD_2',
-        'PRE_ROLL', 'GOLD_HARVEST_CHOICE', 'DISCARD_SEVEN', 'MOVE_ROBBER', 'STEAL_CARD', 'MAIN_TURN', 'ROAD_BUILDING_FREE',
-        'BUY_RESOURCES', 'BUILD_NETWORK', 'BUREAUCRACY'
-      ];
+      return phase is string && phase.matches('^(DEAL_LOTS|DRAW_SHOPS|TRADE|BUILD|INCOME|GAME_OVER|SETUP_CLAIM|SETUP_REINFORCE|SETUP_CAPITALS|REINFORCE|STARTING_MANEUVER|ATTACK|OCCUPY|PLACE_AIRFIELD|FORTIFY|MARS_CORP_SELECT|MARS_PRELUDE|MARS_RESEARCH_DRAFT|MARS_RESEARCH_BUY|MARS_ACTION|MARS_PRODUCTION|MARS_FINAL_GREENERY|MARS_GAME_OVER|PLAYER_TURNS|COLONY_PHASE|BIDDING|PARTNER_SELECTION|PARTNER_RESPONSE|WIDOW_DISCARD|SOLO_TRUMP|PLAYING|HAND_SCORING|MATCH_OVER|HAKEM_SELECTION|TRUMP_SELECTION|BAAM_DECISION|HAND_SUMMARY|PASSING|MOON_DECISION|CHOOSE_SUIT|CHOOSE_TARGET|ROUND_SUMMARY|ROLL_DICE|RESOLVE_SPACE|AUCTION|MANAGE_TURN|DEBT_RECOVERY|SETUP_SETTLEMENT_1|SETUP_ROAD_1|SETUP_SETTLEMENT_2|SETUP_ROAD_2|PRE_ROLL|GOLD_HARVEST_CHOICE|DISCARD_SEVEN|MOVE_ROBBER|STEAL_CARD|MAIN_TURN|ROAD_BUILDING_FREE|BUY_RESOURCES|BUILD_NETWORK|BUREAUCRACY)$');
     }
 
     function isValidActionType(actionType) {
@@ -330,7 +314,7 @@ service cloud.firestore {
 
     // Registered GuildHall GameCatalog IDs
     function isValidGameId(gameId) {
-      return gameId in ['chinatown_1965', 'risk_world', 'terraforming_mars', 'dead_of_winter', 'shelem_classic', 'hokm_classic', 'hearts_classic', 'haft_khabis', 'monopoly_classic', 'catan_classic', 'wingspan', 'power_grid'];
+      return gameId is string && gameId.matches('^(chinatown_1965|risk_world|terraforming_mars|dead_of_winter|shelem_classic|hokm_classic|hearts_classic|haft_khabis|monopoly_classic|catan_classic|wingspan|power_grid)$');
     }
 
     function isValidMissionGameId(gameId) {
@@ -343,26 +327,61 @@ service cloud.firestore {
 
     function maxPlayersForGame(gameId) {
       return gameId == 'hokm_classic' ? 4 :
-        (gameId in ['chinatown_1965', 'terraforming_mars', 'dead_of_winter', 'shelem_classic', 'hearts_classic', 'haft_khabis', 'wingspan'] ? 5 : 6);
+        (gameId.matches('^(chinatown_1965|terraforming_mars|dead_of_winter|shelem_classic|hearts_classic|haft_khabis|wingspan)$') ? 5 : 6);
     }
 
     function isValidRosterSeat(s) {
+      let av = s.get('avatarId', 0);
       return s is map &&
+        s.keys().hasOnly([
+          'uid', 'name', 'colorIndex', 'avatarId', 'isBot', 'ready',
+          'prepReqNonce', 'prepReqType', 'prepReqRound', 'prepReqColor'
+        ]) &&
         s.uid is string && s.uid != '' &&
         s.name is string && s.name != '' && s.name.size() <= 40 &&
         s.colorIndex is int && s.colorIndex >= 0 && s.colorIndex <= 10 &&
-        s.ready is bool;
+        s.ready is bool &&
+        s.get('isBot', false) is bool &&
+        av is int && av >= 0 && av <= 29;
+    }
+
+    function areValidRosterSeats(r) {
+      let n = r.size();
+      return r is list && n >= 1 && n <= 6 &&
+        isValidRosterSeat(r[0]) &&
+        (n < 2 || isValidRosterSeat(r[1])) &&
+        (n < 3 || isValidRosterSeat(r[2])) &&
+        (n < 4 || isValidRosterSeat(r[3])) &&
+        (n < 5 || isValidRosterSeat(r[4])) &&
+        (n < 6 || isValidRosterSeat(r[5]));
+    }
+
+    function onlyAppendsOwnRosterSeat(incR, extR, uid) {
+      let n = extR.size();
+      return incR.size() == n + 1 &&
+        incR.hasAll(extR) &&
+        incR[n].uid == uid &&
+        incR[n].get('isBot', false) == false &&
+        isValidRosterSeat(incR[n]);
+    }
+
+    function onlyRemovesOwnRosterSeat(incR, extR, uid) {
+      let n = incR.size();
+      return n == extR.size() - 1 &&
+        extR.hasAll(incR) &&
+        incR.toSet().size() == n &&
+        (n <= 0 || incR[0].uid != uid) &&
+        (n <= 1 || incR[1].uid != uid) &&
+        (n <= 2 || incR[2].uid != uid) &&
+        (n <= 3 || incR[3].uid != uid) &&
+        (n <= 4 || incR[4].uid != uid);
     }
 
     function preservesOtherRosterSeat(incR, extR, idx, uid) {
       return extR.size() <= idx ||
         (
           extR[idx].uid == uid
-            ? (
-                incR[idx].uid == uid &&
-                incR[idx].get('isBot', false) == extR[idx].get('isBot', false) &&
-                isValidRosterSeat(incR[idx])
-              )
+            ? (incR[idx].uid == uid && incR[idx].get('isBot', false) == extR[idx].get('isBot', false) && isValidRosterSeat(incR[idx]))
             : incR[idx] == extR[idx]
         );
     }
@@ -378,11 +397,8 @@ service cloud.firestore {
 
     // Pillar 2: Standalone Validation Blueprints
     function isValidOnlineRoom(data) {
-      return data.keys().hasAll([
-          'gameId', 'roomCode', 'hostUid', 'memberUids', 'roster', 'status',
-          'year', 'phase', 'revision', 'boardState', 'createdAt', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
+      let maxP = maxPlayersForGame(data.gameId);
+      return data.keys().hasOnly([
           'gameId', 'roomCode', 'hostUid', 'memberUids', 'activeMemberUids', 'emptySince',
           'roster', 'status', 'year', 'phase', 'revision', 'boardState',
           'winnerUids', 'finishedPlayerCount', 'createdAt', 'updatedAt'
@@ -390,14 +406,14 @@ service cloud.firestore {
         isValidGameId(data.gameId) &&
         isValidRoomCode(data.roomCode) &&
         data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
-        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= maxPlayersForGame(data.gameId) &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= maxP &&
         data.memberUids[0] is string &&
         (
           !('activeMemberUids' in data) ||
           (
             data.activeMemberUids is list &&
             data.activeMemberUids.size() >= 0 &&
-            data.activeMemberUids.size() <= maxPlayersForGame(data.gameId) &&
+            data.activeMemberUids.size() <= maxP &&
             data.memberUids.hasAll(data.activeMemberUids)
           )
         ) &&
@@ -418,17 +434,15 @@ service cloud.firestore {
           (
             data.winnerUids is list &&
             data.winnerUids.size() >= 0 &&
-            data.winnerUids.size() <= maxPlayersForGame(data.gameId) &&
+            data.winnerUids.size() <= maxP &&
             data.memberUids.hasAll(data.winnerUids)
           )
         ) &&
         (
           !('finishedPlayerCount' in data) ||
-          (data.finishedPlayerCount is int && data.finishedPlayerCount >= 1 && data.finishedPlayerCount <= maxPlayersForGame(data.gameId))
+          (data.finishedPlayerCount is int && data.finishedPlayerCount >= 1 && data.finishedPlayerCount <= maxP)
         ) &&
-        data.roster is list && data.roster.size() >= 1 && data.roster.size() <= maxPlayersForGame(data.gameId) &&
-        isValidRosterSeat(data.roster[0]) &&
-        (data.roster.size() < 2 || isValidRosterSeat(data.roster[data.roster.size() - 1])) &&
+        data.roster is list && data.roster.size() >= 1 && data.roster.size() <= maxP &&
         isValidRoomStatus(data.status) &&
         data.year is int && data.year >= 1 && data.year <= 500 &&
         isValidPhase(data.phase) &&
@@ -741,6 +755,12 @@ service cloud.firestore {
     function matchesFinishedOnlineRoom(roomId, uid, inc) {
       let roomPath = /databases/$(database)/documents/onlineRooms/$(roomId);
       let room = get(roomPath).data;
+      let rawPlayers = ('finishedPlayerCount' in room && room.finishedPlayerCount is int)
+        ? room.finishedPlayerCount
+        : room.memberUids.size();
+      let maxPlayers = maxPlayersForGame(room.gameId);
+      let cappedPlayers = rawPlayers < 2 ? 2 : (rawPlayers > maxPlayers ? maxPlayers : rawPlayers);
+      let maxWinPoints = 70 + (cappedPlayers - 2) * 20;
       return exists(roomPath) &&
         room.status == 'FINISHED' &&
         room.phase in ['GAME_OVER', 'MATCH_OVER', 'MARS_GAME_OVER'] &&
@@ -750,7 +770,8 @@ service cloud.firestore {
         room.memberUids.size() >= 2 &&
         'winnerUids' in room &&
         room.winnerUids is list &&
-        inc.won == (uid in room.winnerUids);
+        inc.won == (uid in room.winnerUids) &&
+        (!inc.won || inc.pointsAwarded <= maxWinPoints);
     }
 
     function isValidBlockedUser(data) {
@@ -886,13 +907,16 @@ service cloud.firestore {
     }
 
     function isValidMissionSlot(s) {
+      let rw = s.get('coinReward', 1);
       return s is map &&
-        s.keys().size() <= 16 &&
+        s.keys().hasOnly([
+          'templateId', 'gameId', 'objectiveType', 'target', 'coinReward', 'progress', 'claimed'
+        ]) &&
         s.templateId is string && s.templateId != '' && s.templateId.size() <= 64 && s.templateId != 'daily_chest_bonus' &&
-        s.target is int && s.target >= 1 &&
+        s.target is int && s.target >= 1 && s.target <= 500 &&
         s.progress is int && s.progress >= 0 && s.progress <= s.target &&
         s.claimed is bool &&
-        s.get('coinReward', 1) is int && s.get('coinReward', 1) >= 1 && s.get('coinReward', 1) <= 200;
+        rw is int && rw >= 1 && rw <= 200;
     }
 
     function areValidMissionSlots(m) {
@@ -946,8 +970,9 @@ service cloud.firestore {
         inc.totalMissionsCompleted <= ext.totalMissionsCompleted + 1 &&
         inc.streakDays <= ext.streakDays + 1 &&
         (
-          inc.dayKey != ext.dayKey ||
+          (inc.dayKey == serverUtcDayKey() && inc.dayKey > ext.dayKey) ||
           (
+            inc.dayKey == ext.dayKey &&
             inc.rerollCount >= ext.rerollCount &&
             (!ext.dailyBonusClaimed || inc.dailyBonusClaimed) &&
             (
@@ -1071,6 +1096,7 @@ service cloud.firestore {
         incoming().memberUids[0] == request.auth.uid &&
         (!('activeMemberUids' in incoming()) || (incoming().activeMemberUids.size() == 1 && incoming().activeMemberUids[0] == request.auth.uid)) &&
         incoming().roster.size() == 1 &&
+        isValidRosterSeat(incoming().roster[0]) &&
         incoming().status == 'LOBBY' &&
         incoming().year == 1 &&
         incoming().phase in ['DEAL_LOTS', 'SETUP_CLAIM', 'REINFORCE', 'MARS_CORP_SELECT', 'PLAYER_TURNS', 'BIDDING', 'HAKEM_SELECTION', 'PASSING', 'PLAYING', 'ROLL_DICE', 'SETUP_SETTLEMENT_1', 'AUCTION'] &&
@@ -1113,11 +1139,11 @@ service cloud.firestore {
         let extActive = ext.get('activeMemberUids', []);
         let incActive = inc.get('activeMemberUids', []);
         return (
-          // Action 4: Host starts game or commits authoritative state update
-          // (no LOBBY -> FINISHED shortcut; finishing requires IN_PROGRESS, revision advance, and a terminal game-over phase)
+          // Action 4: Host starts game, commits authoritative state update, or kicks a non-host seat during IN_PROGRESS
           (
             uid == ext.hostUid &&
             inc.revision >= ext.revision &&
+            (inc.roster == ext.roster || areValidRosterSeats(inc.roster)) &&
             (
               inc.status != 'FINISHED' ||
               (
@@ -1126,14 +1152,26 @@ service cloud.firestore {
                 inc.phase in ['GAME_OVER', 'MATCH_OVER', 'MARS_GAME_OVER']
               )
             ) &&
-            changed.hasOnly(['roster', 'status', 'year', 'phase', 'revision', 'boardState', 'winnerUids', 'finishedPlayerCount', 'updatedAt'])
+            (
+              changed.hasOnly(['roster', 'status', 'year', 'phase', 'revision', 'boardState', 'winnerUids', 'finishedPlayerCount', 'updatedAt']) ||
+              (
+                ext.status == 'IN_PROGRESS' &&
+                inc.status == 'IN_PROGRESS' &&
+                changed.hasOnly(['memberUids', 'activeMemberUids', 'emptySince', 'roster', 'status', 'year', 'phase', 'revision', 'boardState', 'winnerUids', 'finishedPlayerCount', 'updatedAt']) &&
+                ext.memberUids.hasAll(inc.memberUids) &&
+                inc.memberUids.size() < ext.memberUids.size() &&
+                (ext.hostUid in inc.memberUids) &&
+                extActive.hasAll(incActive) &&
+                inc.memberUids.hasAll(incActive)
+              )
+            )
           ) ||
           // Actions 1-3: Lobby membership and seat settings
           (
             ext.status == 'LOBBY' &&
             inc.status == 'LOBBY' &&
             (
-              // Action 1: Join an open LOBBY room (adds only self, enforces host block check)
+              // Action 1: Join an open LOBBY room (adds only self, preserves existing seats, enforces host block check)
               (
                 !(uid in ext.memberUids) &&
                 (uid in inc.memberUids) &&
@@ -1144,11 +1182,12 @@ service cloud.firestore {
                 incActive.hasAll(extActive) &&
                 incActive.size() == extActive.size() + 1 &&
                 (!('emptySince' in inc) || inc.emptySince == null) &&
+                onlyAppendsOwnRosterSeat(inc.roster, ext.roster, uid) &&
                 changed.hasOnly(['memberUids', 'activeMemberUids', 'emptySince', 'roster', 'updatedAt']) &&
                 request.time < ext.updatedAt + duration.value(1, 'h') &&
                 !isBlockedBetween(uid, ext.hostUid)
               ) ||
-              // Action 2: Leave an open LOBBY room (non-host removes only self)
+              // Action 2: Leave an open LOBBY room (non-host removes only self, preserves other seats)
               (
                 (uid in ext.memberUids) &&
                 uid != ext.hostUid &&
@@ -1171,14 +1210,16 @@ service cloud.firestore {
                     inc.emptySince >= request.time - duration.value(10, 's')
                   )
                 ) &&
+                onlyRemovesOwnRosterSeat(inc.roster, ext.roster, uid) &&
                 changed.hasOnly(['memberUids', 'activeMemberUids', 'emptySince', 'roster', 'updatedAt'])
               ) ||
-              // Action 3: Member updates own lobby seat settings (host uses Action 4 for table-wide edits)
+              // Action 3: Non-host member updates own lobby seat settings (host uses Action 4 for table-wide edits)
               (
                 changed.hasOnly(['roster', 'updatedAt']) &&
                 (uid in ext.memberUids) &&
+                uid != ext.hostUid &&
                 inc.roster.size() == ext.roster.size() &&
-                (uid == ext.hostUid || onlyUpdatesOwnRosterSeat(inc.roster, ext.roster, uid))
+                onlyUpdatesOwnRosterSeat(inc.roster, ext.roster, uid)
               )
             )
           ) ||
@@ -1820,6 +1861,7 @@ service cloud.firestore {
         isValidRoomInvite(incoming()) &&
         incoming().senderUid == request.auth.uid &&
         incoming().status == 'PENDING' &&
+        isAcceptedFriend(incoming().senderUid, incoming().recipientUid) &&
         !isBlockedBetween(incoming().senderUid, incoming().recipientUid);
 
       // Only the recipient may accept or decline a PENDING invite (and cannot accept if blocked)

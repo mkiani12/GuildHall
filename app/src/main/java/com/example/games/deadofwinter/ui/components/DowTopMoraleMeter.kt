@@ -91,6 +91,8 @@ data class DowMoraleMeterSnapshot(
     val crisisNeeded: Int,
     val projectedCrisisDelta: Int,
     val projectedEffectiveMorale: Int,
+    val crisisHidden: Boolean = false,
+    val crisisCardCount: Int = 0,
 ) {
     val isCriticalMorale: Boolean get() = currentMorale <= 3
     val isWarningMorale: Boolean get() = currentMorale in 4..6
@@ -114,10 +116,12 @@ fun evaluateColonyMoraleMeter(state: DowGameState): DowMoraleMeterSnapshot {
     val criticalSurvivors = living.count { it.totalWounds() >= 2 }
 
     val crisis = state.currentCrisis()
+    val hasHiddenCrisis = DowEngine.hasHiddenCrisisContributions(state)
+    val crisisCardCount = state.crisisContributions.sumOf { it.itemIds.size }
     val score = DowEngine.crisisScore(state)
     val needed = DowEngine.crisisNeeded(state)
     val crisisDelta = when {
-        crisis == null -> 0
+        crisis == null || hasHiddenCrisis -> 0
         score >= needed + 2 -> crisis.bonusMorale
         score >= needed -> 0
         else -> -crisis.failureMorale
@@ -138,6 +142,8 @@ fun evaluateColonyMoraleMeter(state: DowGameState): DowMoraleMeterSnapshot {
         crisisNeeded = needed,
         projectedCrisisDelta = crisisDelta,
         projectedEffectiveMorale = projected,
+        crisisHidden = hasHiddenCrisis,
+        crisisCardCount = crisisCardCount,
     )
 }
 
@@ -577,6 +583,10 @@ fun DowTopMoraleMeter(
                             label = "dow_crisis_cue_tint",
                         )
                         val crisisLabel = when {
+                            snapshot.crisisHidden -> strings.t(
+                                "Crisis: ${snapshot.crisisCardCount} sealed / ${snapshot.crisisNeeded}",
+                                "بحران: ${strings.digit(snapshot.crisisCardCount)} محرمانه / ${strings.digit(snapshot.crisisNeeded)}",
+                            )
                             snapshot.projectedCrisisDelta < 0 -> strings.t(
                                 "Crisis -${abs(snapshot.projectedCrisisDelta)} Morale (${snapshot.crisisScore}/${snapshot.crisisNeeded})",
                                 "بحران -${strings.digit(abs(snapshot.projectedCrisisDelta))} روحیه (${strings.ratio(snapshot.crisisScore, snapshot.crisisNeeded)})",

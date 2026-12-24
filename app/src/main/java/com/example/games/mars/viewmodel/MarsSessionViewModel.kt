@@ -754,6 +754,10 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
             bonusExpansionsEnabled = ui.bonusExpansionsEnabled,
         )
         sharedSoundManager?.play(BoardSfx.MILESTONE_FANFARE)
+        nearbyManager.lockMatchSeats(
+            allowedHumanPlayerIds = match.players.filterNot { it.isBot }.map { it.id }.toSet(),
+            botPlayerIds = match.players.filter { it.isBot }.map { it.id }.toSet(),
+        )
         nearbyManager.updateHostMatchStatus(inMatch = true)
         _uiState.update {
             it.copy(
@@ -1291,13 +1295,19 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                     for (env in actions) {
                         if (env.processed || env.actionId in processedOnlineActionIds) continue
                         processedOnlineActionIds += env.actionId
+                        val currentMatch = _uiState.value.matchState
+                        val senderSeat = currentMatch?.playerById(env.senderUid)
+                        if (senderSeat == null || senderSeat.hostKicked) {
+                            repo.markActionProcessed(roomCode, env.actionId)
+                            continue
+                        }
                         val actionType = env.action.actionType
                         when (actionType) {
                             MarsLifecycleActionTypes.HEARTBEAT -> {
                                 onlineMemberLastSeenMs[env.senderUid] = nowMs
                                 val cur = _uiState.value.matchState ?: continue
                                 val seat = cur.playerById(env.senderUid)
-                                val patched = if (seat != null && seat.isBot && seat.replacedByBotFromHuman) {
+                                val patched = if (seat != null && seat.isBot && seat.replacedByBotFromHuman && !seat.hostKicked) {
                                     MarsDisconnectManager.reclaimSeatFromBot(cur, env.senderUid)
                                 } else {
                                     MarsDisconnectManager.markPlayerReconnected(cur, env.senderUid)
@@ -1328,11 +1338,15 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                                 }
                             }
                             else -> {
+                                if (senderSeat.isBot && !senderSeat.replacedByBotFromHuman) {
+                                    repo.markActionProcessed(roomCode, env.actionId)
+                                    continue
+                                }
                                 onlineMemberLastSeenMs[env.senderUid] = nowMs
                                 val cur = _uiState.value.matchState
                                 if (cur != null) {
                                     val seat = cur.playerById(env.senderUid)
-                                    val reconnected = if (seat != null && seat.isBot && seat.replacedByBotFromHuman) {
+                                    val reconnected = if (seat != null && seat.isBot && seat.replacedByBotFromHuman && !seat.hostKicked) {
                                         MarsDisconnectManager.reclaimSeatFromBot(cur, env.senderUid)
                                     } else {
                                         MarsDisconnectManager.markPlayerReconnected(cur, env.senderUid)
@@ -1376,7 +1390,10 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
             nearbyManager.revokeSeatAndDisconnect(playerId)
             broadcastRedactedNearbyState(updated, _uiState.value.nearbyVoiceChatEnabled)
         } else if (state.mode == MarsPlayMode.ONLINE) {
-            _uiState.value.activeOnlineRoomCode?.let { code -> commitOnlineStateToFirestore(code, updated) }
+            onlineMemberLastSeenMs.remove(playerId)
+            _uiState.value.activeOnlineRoomCode?.let { code ->
+                commitOnlineStateToFirestore(code, updated, removedMemberUids = listOf(playerId))
+            }
         }
         scheduleBotsIfNeeded(updated)
     }
@@ -1424,19 +1441,25 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    private fun commitOnlineStateToFirestore(roomCode: String, state: MarsMatchState) {
+    private fun commitOnlineStateToFirestore(
+        roomCode: String,
+        state: MarsMatchState,
+        removedMemberUids: List<String> = emptyList(),
+    ) {
         val repo = getFirestoreRepo() ?: return
         val status = if (state.phase == MarsPhase.MARS_GAME_OVER) "FINISHED" else "IN_PROGRESS"
         val hostUid = latestOnlineRoom?.hostUid ?: _uiState.value.activeOnlineHostUid ?: currentOnlineUser()?.uid.orEmpty()
-        val memberUids = latestOnlineRoom?.memberUids?.takeIf { it.isNotEmpty() }
-            ?: state.players.filter { !it.isBot || it.replacedByBotFromHuman }.map { it.id }
+        val kickedIds = (removedMemberUids + state.players.filter { it.hostKicked }.map { it.id }).toSet()
+        val memberUids = (latestOnlineRoom?.memberUids?.takeIf { it.isNotEmpty() }
+            ?: state.players.filter { !it.isBot || it.replacedByBotFromHuman }.map { it.id })
+            .filterNot { it in kickedIds }
         val privatePayloads = MarsStateCodec.encodePrivateSeatPayloads(state, memberUids, hostUid)
         val winnerUids = if (status == "FINISHED") {
             val topRank = state.finalStandings.minOfOrNull { it.rank } ?: 1
             state.finalStandings
                 .filter { it.rank == topRank }
                 .map { it.playerId }
-                .filter { !it.startsWith("bot_") }
+                .filter { !it.startsWith("bot_") && it !in kickedIds }
         } else null
         val finishedCount = if (status == "FINISHED") state.players.size else null
         viewModelScope.launch {
@@ -1451,6 +1474,7 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                 privateSeatPayloads = privatePayloads,
                 winnerUids = winnerUids,
                 finishedPlayerCount = finishedCount,
+                removedMemberUids = removedMemberUids,
             )
         }
     }

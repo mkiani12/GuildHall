@@ -1378,12 +1378,12 @@ private fun SettingsChoiceChip(
             width = if (selected) 1.5.dp else 1.dp,
             color = if (selected) BurnishedGoldBright else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
         ),
-        modifier = modifier.height(48.dp),
+        modifier = modifier.heightIn(min = 48.dp),
     ) {
         Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 8.dp),
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {

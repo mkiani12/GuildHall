@@ -758,12 +758,15 @@ object HaftKhabisEngine {
                 "این دور به پایان رسیده است.",
             )
         }
+        if (state.playerAt(catcherSeat) == null) {
+            return HaftKhabisMoveResult.Rejected("Invalid player.", "بازیکن نامعتبر است.")
+        }
         if (catcherSeat == targetSeat) {
             return HaftKhabisMoveResult.Rejected("You cannot catch yourself.", "نمی‌توانید مچ خودتان را بگیرید.")
         }
         val target = state.playerAt(targetSeat)
             ?: return HaftKhabisMoveResult.Rejected("Invalid player.", "بازیکن نامعتبر است.")
-        if (target.hand.size != 1 || !target.takKartVulnerable || target.takKartDeclared) {
+        if (catchableTargets(state, catcherSeat).none { it.seat == targetSeat }) {
             return HaftKhabisMoveResult.Rejected(
                 "${target.name} is already safe!",
                 "${target.name} قبلاً تک‌کارت را اعلام کرده است!",

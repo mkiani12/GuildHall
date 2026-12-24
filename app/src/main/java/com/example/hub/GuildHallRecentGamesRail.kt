@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -273,7 +274,7 @@ private fun RecentGameQuickCard(
         elevation = 5.dp,
         modifier = Modifier
             .width(196.dp)
-            .height(74.dp)
+            .heightIn(min = 74.dp)
             .testTag("recent_game_card_${entry.game.gameId}"),
     ) {
         AsyncDrawableImage(

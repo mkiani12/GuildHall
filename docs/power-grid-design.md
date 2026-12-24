@@ -1,7 +1,9 @@
-# Power Grid — Implementation-Ready Design Bible
+# Power Grid — Target Architecture & Design Spec (Aspirational Blueprint)
 
-**Status:** Implementation-ready design brief for GuildHall's twelfth game. This document is the sole artifact authored in this task; no source files were modified.
-**Scope:** Power Grid base game (USA/Germany), all official map boards and modules listed below, all three GuildHall play modes, and platform integration.
+> **As-Built vs. Target Design Status (updated 2026-12-24):** This document is the **target architectural design specification** (including future JSON manifests under `app/src/main/resources/power_grid/manifests/`, 20 playable maps, and a 16-file test matrix). The **shipped implementation** in `com.example.games.powergrid` currently exposes the authored **Germany** map (42 cities, 6 regions, 82 links) plus 10 optional variant toggles backed by Kotlin data catalogs (`PowerGridMaps.kt`, `PowerGridGermanyMap.kt`, `PowerGridPlants.kt`) and is verified by 4 core `PowerGrid*Test.kt` suites plus `ReviewAuditRegressionTest.kt`. Unchecked items in §7 represent remaining roadmap work toward full manifest parity.
+
+**Status:** Target design brief for GuildHall's twelfth game.
+**Scope:** Target Power Grid multi-map/module roadmap across all three GuildHall play modes and platform integration.
 **Engine/package:** `com.example.games.powergrid` · **Registry id:** `power_grid` · **Routes prefix:** `POWER_GRID_`
 **Visual theme name:** **THE LOAD DISPATCHER'S TABLE**
 

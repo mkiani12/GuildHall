@@ -1048,11 +1048,13 @@ private fun MissionObjectiveCard(
                             contentAlignment = Alignment.Center,
                         ) {
                             if (game != null) {
-                                Image(
-                                    painter = painterResource(game.iconRes),
+                                com.example.core.ui.AsyncDrawableImage(
+                                    resId = game.iconRes,
                                     contentDescription = gameBadgeLabel,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),
+                                    targetWidthDp = 18.dp,
+                                    targetHeightDp = 18.dp,
                                 )
                             } else {
                                 Icon(

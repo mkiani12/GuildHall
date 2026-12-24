@@ -170,8 +170,13 @@ object DowActionFeedback {
         val locFa = DowBoard.nameFor(locId, true)
         val actorLabelEn = actorDef?.name ?: actor.name
         val actorLabelFa = actorDef?.nameFa ?: actor.name
+        val canSeePrivateSearchItem = next.isOver() || (localPlayerId != null && localPlayerId == actor.id)
         val item = action.itemId?.let { DowContent.itemById(it) }
-        val foundCard = outcome.searchCards.firstOrNull()?.let { DowContent.itemById(it) }
+        val foundCard = if (canSeePrivateSearchItem) {
+            outcome.searchCards.firstOrNull()?.let { DowContent.itemById(it) }
+        } else {
+            null
+        }
 
         val fallbackHeadlineEn: String
         val fallbackHeadlineFa: String
@@ -579,7 +584,7 @@ object DowActionFeedback {
             detailEn = detailEn,
             detailFa = detailFa,
             itemId = action.itemId,
-            foundItemId = foundCard?.id,
+            foundItemId = if (canSeePrivateSearchItem) foundCard?.id else null,
             rollSummaryEn = rollEn,
             rollSummaryFa = rollFa,
             exposureRolls = exposureRolls,

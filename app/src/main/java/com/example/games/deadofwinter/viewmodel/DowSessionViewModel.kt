@@ -568,6 +568,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.update { it.copy(activePreparation = GamePreparationEngine.autoAdvanceBots(prep)) }
             return
         }
+        detachOnlineRuntimeForLocalMode()
         val matchSettings = state.settings.copy(
             scenarioId = state.settings.scenarioId ?: DowContent.scenariosFor(state.settings).randomOrNull()?.id,
             defaultBotDifficulty = state.selectedBotDifficulty.name,
@@ -2164,13 +2165,18 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         roomCode: String,
         state: DowGameState,
         updatedRoster: List<LobbySeat>? = null,
+        removedMemberUids: List<String> = emptyList(),
     ) {
         val room = latestOnlineRoom
         val hostUid = room?.hostUid ?: _uiState.value.activeOnlineHostUid ?: currentOnlineUser()?.uid.orEmpty()
-        val memberUids = room?.memberUids?.takeIf { it.isNotEmpty() }
-            ?: state.players.filter { !it.isBot || it.originalHumanSeat }.map { it.id }
+        val kickedIds = (removedMemberUids + state.players
+            .filter { it.replacedByBotReason == "HOST_KICKED" }
+            .map { it.id }).toSet()
+        val memberUids = (room?.memberUids?.takeIf { it.isNotEmpty() }
+            ?: state.players.filter { !it.isBot || it.originalHumanSeat }.map { it.id })
+            .filterNot { it in kickedIds }
         val status = if (state.isOver()) "FINISHED" else "IN_PROGRESS"
-        val winnerUids = if (status == "FINISHED") state.winnerIds.filter { !it.startsWith("bot_") } else null
+        val winnerUids = if (status == "FINISHED") state.winnerIds.filter { !it.startsWith("bot_") && it !in kickedIds } else null
         val finishedCount = if (status == "FINISHED") state.players.size else null
         getFirestoreRepo()?.publishHostRawBoardState(
             roomCode = roomCode,
@@ -2184,6 +2190,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             privateSeatPayloads = DowStateCodec.encodePrivateSeatPayloads(state, memberUids, hostUid),
             winnerUids = winnerUids,
             finishedPlayerCount = finishedCount,
+            removedMemberUids = removedMemberUids,
         )
     }
 
@@ -2297,9 +2304,10 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             broadcastRedactedNearbyState(updated, _uiState.value.nearbyVoiceChatEnabled)
         }
         latestOnlineRoom?.let { room ->
-            if (room.hostUid == currentOnlineUser()?.uid) {
+            if (room.hostUid == currentOnlineUser()?.uid && playerId != room.hostUid) {
+                onlineMemberLastSeenMs.remove(playerId)
                 viewModelScope.launch {
-                    publishDowOnlineState(room.roomCode, updated)
+                    publishDowOnlineState(room.roomCode, updated, removedMemberUids = listOf(playerId))
                 }
             }
         }
@@ -2527,6 +2535,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             showBanner("Connect at least one more player or add a bot.")
             return
         }
+        detachOnlineRuntimeForLocalMode()
         val match = DowEngine.createNewMatch(
             seats = nearbyRawSeats.toList(),
             mode = GameMode.NEARBY_LOCAL,
@@ -2546,6 +2555,10 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 crisisBoardOverlayRound = if (initial.currentCrisisId != null) initial.round else null,
             )
         }
+        nearbyManager.lockMatchSeats(
+            allowedHumanPlayerIds = initial.players.filterNot { it.isBot }.map { it.id }.toSet(),
+            botPlayerIds = initial.players.filter { it.isBot }.map { it.id }.toSet(),
+        )
         nearbyManager.updateHostMatchStatus(true)
         broadcastRedactedNearbyState(initial, _uiState.value.nearbyVoiceChatEnabled)
         if (initial.activeCrossroads != null) playSfx(BoardSfx.DOW_CROSSROADS)
@@ -2829,9 +2842,20 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    private fun detachOnlineRuntimeForLocalMode() {
+        onlineActionsJob?.cancel()
+        onlineHeartbeatJob?.cancel()
+        onlineWatchdogJob?.cancel()
+        onlineMemberLastSeenMs.clear()
+        latestOnlineRoom = null
+        processedOnlineActionIds.clear()
+        _uiState.update { it.copy(activeOnlineRoomCode = null, activeOnlineHostUid = null, isStartingOnlineMatch = false) }
+    }
+
     fun syncOnlineRoom(room: OnlineRoomSummary?) {
+        val existing = _uiState.value.gameState
         if (room == null || room.gameId != GameCatalog.DEAD_OF_WINTER_ID) {
-            if (_uiState.value.gameState?.modeEnum() == GameMode.ONLINE) {
+            if (existing?.modeEnum() == GameMode.ONLINE) {
                 onlineActionsJob?.cancel()
                 onlineHeartbeatJob?.cancel()
                 onlineWatchdogJob?.cancel()
@@ -2840,6 +2864,9 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 processedOnlineActionIds.clear()
                 _uiState.update { it.copy(gameState = null, activeOnlineRoomCode = null, activeOnlineHostUid = null, isStartingOnlineMatch = false) }
             }
+            return
+        }
+        if (existing != null && existing.modeEnum() != GameMode.ONLINE) {
             return
         }
         latestOnlineRoom = room
@@ -2955,6 +2982,12 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 return@forEach
             }
             processedOnlineActionIds.add(envelope.actionId)
+            val liveState = _uiState.value.gameState
+            val senderSeat = liveState?.playerById(envelope.senderUid)
+            if (senderSeat == null || senderSeat.replacedByBotReason == "HOST_KICKED") {
+                getFirestoreRepo()?.markActionProcessed(room.roomCode, envelope.actionId)
+                return@forEach
+            }
             val action = DowStateCodec.decodeAction(
                 actionId = envelope.actionId,
                 senderUid = envelope.senderUid,
@@ -2983,6 +3016,10 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                     _uiState.update { it.copy(gameState = restored) }
                     publishDowOnlineState(room.roomCode, restored)
                 }
+                getFirestoreRepo()?.markActionProcessed(room.roomCode, envelope.actionId)
+                return@forEach
+            }
+            if (senderSeat.isBot && !senderSeat.originalHumanSeat) {
                 getFirestoreRepo()?.markActionProcessed(room.roomCode, envelope.actionId)
                 return@forEach
             }

@@ -81,7 +81,7 @@ object MarsDisconnectManager {
     ): MarsMatchState {
         if (state.phase == MarsPhase.MARS_GAME_OVER) return state
         val target = state.playerById(playerId) ?: return state
-        if (target.isBot) return state
+        if (target.isBot && (!hostKicked || target.hostKicked)) return state
 
         val en = reasonEn ?: "${target.name} disconnected — Mars Smart Bot took over."
         val fa = reasonFa ?: "${target.name} خارج شد — ربات هوشمند جایگزین شد."
@@ -89,10 +89,12 @@ object MarsDisconnectManager {
         return state.copy(
             players = state.players.map { p ->
                 if (p.id == playerId) {
+                    val kicked = hostKicked || p.hostKicked
                     p.copy(
                         isBot = true,
                         disconnectedAtEpochMs = null,
-                        replacedByBotFromHuman = !hostKicked,
+                        replacedByBotFromHuman = !kicked,
+                        hostKicked = kicked,
                     )
                 } else p
             },
@@ -119,6 +121,7 @@ object MarsDisconnectManager {
     ): MarsMatchState {
         if (state.phase == MarsPhase.MARS_GAME_OVER) return state
         val target = state.playerById(playerId) ?: return state
+        if (target.hostKicked) return state
         val canReclaim = DisconnectGraceCore.canReclaimSeat(
             isBot = target.isBot,
             replacedByBotFromHuman = target.replacedByBotFromHuman,

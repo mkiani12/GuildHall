@@ -1240,11 +1240,13 @@ private fun RoomInviteCard(
                         .clip(RoundedCornerShape(10.dp))
                         .border(1.2.dp, BurnishedGold, RoundedCornerShape(10.dp)),
                 ) {
-                    Image(
-                        painter = painterResource(game.iconRes),
+                    com.example.core.ui.AsyncDrawableImage(
+                        resId = game.iconRes,
                         contentDescription = game.title(strings.isPersian),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
+                        targetWidthDp = 38.dp,
+                        targetHeightDp = 38.dp,
                     )
                 }
             }

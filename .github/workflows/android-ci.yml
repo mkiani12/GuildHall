@@ -150,7 +150,8 @@ jobs:
 
           # Keep CI APKs in the 200,000..999,999 band (strictly above legacy 100k release codes like
           # v1.6.0/v1.7.0 and strictly below the 1,000,000+ tagged release band in release.yml)
-          # so tagged releases never collide with CI builds and always upgrade cleanly over CI APKs.
+          # so tagged release versionCodes never collide with CI builds (note: CI APKs use an
+          # ephemeral key and must be uninstalled before installing a production-signed release APK).
           CI_VERSION_CODE=$(( 200000 + GITHUB_RUN_NUMBER ))
           if [ "$CI_VERSION_CODE" -ge 1000000 ]; then
             echo "::error::CI versionCode ${CI_VERSION_CODE} reached the 1,000,000 tagged release band." >&2

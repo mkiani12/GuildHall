@@ -26,8 +26,9 @@ object CatanStateCodec {
 
     fun encodeRedactedState(state: CatanGameState, viewerPlayerId: String?): String {
         val isGameOver = state.phase == CatanPhase.GAME_OVER
-        val publicBank = state.publicBankRemaining ?: CatanResource.entries.associateWith { res ->
-            com.example.games.catan.engine.CatanEngine.bankRemaining(state, res)
+        val unredacted = state.copy(publicBankRemaining = null)
+        val publicBank = CatanResource.entries.associateWith { res ->
+            com.example.games.catan.engine.CatanEngine.bankRemaining(unredacted, res)
         }
         val redacted = state.copy(
             devDeck = List(state.devDeck.size) { CatanDevCardType.KNIGHT },

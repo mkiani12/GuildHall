@@ -76,7 +76,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.imageResource
+import com.example.core.ui.rememberAsyncDrawableBitmap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -194,7 +194,11 @@ fun TharsisHexBoardCanvas(
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var showLegend by remember { mutableStateOf(false) }
 
-    val marsGlobeBitmap = ImageBitmap.imageResource(id = R.drawable.img_mars_tharsis_planet)
+    val marsGlobeBitmap = rememberAsyncDrawableBitmap(
+        resId = R.drawable.img_mars_tharsis_planet,
+        reqWidthPx = 1024,
+        reqHeightPx = 1024,
+    )
 
     val pulseTransition = rememberInfiniteTransition(label = "hex_beacon")
     val beaconPulse by pulseTransition.animateFloat(
@@ -345,11 +349,13 @@ fun TharsisHexBoardCanvas(
                     val dstLeft = (origin.x - imgScale).roundToInt()
                     val dstTop = (origin.y - imgScale).roundToInt()
                     val dstDim = (imgScale * 2f).roundToInt().coerceAtLeast(1)
-                    drawImage(
-                        image = marsGlobeBitmap,
-                        dstOffset = IntOffset(dstLeft, dstTop),
-                        dstSize = IntSize(dstDim, dstDim),
-                    )
+                    if (marsGlobeBitmap != null) {
+                        drawImage(
+                            image = marsGlobeBitmap,
+                            dstOffset = IntOffset(dstLeft, dstTop),
+                            dstSize = IntSize(dstDim, dstDim),
+                        )
+                    }
                     // Gentle radial limb shading so hex grid reads crisply everywhere on Mars
                     drawCircle(
                         brush = Brush.radialGradient(

@@ -1734,6 +1734,10 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
             )
         }
         emitDealEvent(state)
+        nearbyManager.lockMatchSeats(
+            allowedHumanPlayerIds = state.players.filterNot { it.isBot }.map { it.id }.toSet(),
+            botPlayerIds = state.players.filter { it.isBot }.map { it.id }.toSet(),
+        )
         nearbyManager.updateHostMatchStatus(true)
         sendNearbyStateToAll(state)
         nearbyManager.broadcastRoster(

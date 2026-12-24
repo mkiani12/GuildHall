@@ -400,8 +400,12 @@ private fun SnowLogRow(
                 border = BorderStroke(0.7.dp, accent.copy(alpha = 0.65f)),
             ) {
                 Text(
-                    text = categoryLabel(category, strings).uppercase(),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp, fontWeight = FontWeight.Black, letterSpacing = 0.4.sp),
+                    text = if (strings.isPersian) categoryLabel(category, strings) else categoryLabel(category, strings).uppercase(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = if (strings.isPersian) 0.sp else 0.4.sp,
+                    ),
                     color = accent,
                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                     maxLines = 1,

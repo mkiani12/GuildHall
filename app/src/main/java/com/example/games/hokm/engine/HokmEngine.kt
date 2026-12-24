@@ -383,8 +383,8 @@ object HokmEngine {
         }
         val decisionSeat = state.baamDecisionSeat ?: state.currentSeat
         val leadingTeam = decisionSeat % 2
-        if (seat % 2 != leadingTeam) {
-            return reject(state, "Only the leading team can decide Kot vs Baam.", "فقط تیم برنده می‌تواند درباره کُت یا بام تصمیم بگیرد.")
+        if (seat != decisionSeat) {
+            return reject(state, "Only the decision seat can decide Kot vs Baam.", "فقط بازیکن مسئول تصمیم می‌تواند درباره کُت یا بام تصمیم بگیرد.")
         }
 
         if (!pushForBaam) {

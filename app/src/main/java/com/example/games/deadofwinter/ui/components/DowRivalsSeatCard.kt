@@ -342,9 +342,13 @@ internal fun DowRivalSurvivorRow(
         else -> def.role
     }
     val locationName = DowBoard.nameFor(survivor.locationId, strings.isPersian)
-    val equippedNames = survivor.equippedItemIds.mapNotNull { itemId ->
-        DowContent.itemById(itemId)?.let { item ->
-            if (strings.isPersian && item.nameFa.isNotBlank()) item.nameFa else item.name
+    val equippedNames = if (survivor.isDead) {
+        emptyList()
+    } else {
+        survivor.equippedItemIds.mapNotNull { itemId ->
+            DowContent.itemById(itemId)?.let { item ->
+                if (strings.isPersian && item.nameFa.isNotBlank()) item.nameFa else item.name
+            }
         }
     }
     val woundLimit = survivor.woundLimit.coerceAtLeast(1)

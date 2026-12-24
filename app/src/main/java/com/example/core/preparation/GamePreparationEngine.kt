@@ -602,6 +602,13 @@ object GamePreparationCodec {
     private val actionAdapter = moshi.adapter(GamePreparationAction::class.java)
 
     fun encodeState(state: GamePreparationState): String = stateAdapter.toJson(state)
+    fun encodeStateForNearby(state: GamePreparationState): String =
+        stateAdapter.toJson(state.copy(seats = state.seats.map { it.copy(onlineUid = null) }))
+    fun sanitizeStateJsonForNearby(raw: String?): String? {
+        if (raw.isNullOrBlank()) return raw
+        val decoded = decodeState(raw) ?: return raw
+        return encodeStateForNearby(decoded)
+    }
     fun decodeState(raw: String): GamePreparationState? = runCatching { stateAdapter.fromJson(raw) }.getOrNull()
     fun encodeAction(action: GamePreparationAction): String = actionAdapter.toJson(action)
     fun decodeAction(raw: String): GamePreparationAction? = runCatching { actionAdapter.fromJson(raw) }.getOrNull()

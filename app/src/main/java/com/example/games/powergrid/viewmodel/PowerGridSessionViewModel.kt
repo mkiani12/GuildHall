@@ -139,6 +139,9 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
     private var onlineActionsJob: Job? = null
     private var onlineHeartbeatJob: Job? = null
     private var onlineWatchdogJob: Job? = null
+    private var onlinePublishJob: Job? = null
+    private var pendingPublishSnapshot: Pair<PowerGridMatchState, String>? = null
+    private var pendingPublishRevision: Int = -1
 
     private var latestOnlineRoom: OnlineRoomSummary? = null
     private var activeOnlineRoster: List<LobbySeat> = emptyList()
@@ -645,7 +648,7 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
         }
         botJob = viewModelScope.launch {
             var burstCount = 0
-            while (burstCount < 40) {
+            while (burstCount < MAX_BOT_BURST_ACTIONS) {
                 burstCount++
                 val latest = _uiState.value.matchState ?: break
                 if (latest.phase == PowerGridPhase.GAME_OVER) break
@@ -664,7 +667,18 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
                 commitAuthoritativeState(result.state, _uiState.value, result.message, scheduleBots = false)
                 if (result.state.phase == PowerGridPhase.GAME_OVER) break
             }
-            if (_uiState.value.matchState?.phase != PowerGridPhase.GAME_OVER) {
+            val afterState = _uiState.value.matchState
+            val nextActor = afterState?.let { PowerGridBotAi.currentActorId(it) }?.let { afterState.playerById(it) }
+            if (burstCount >= MAX_BOT_BURST_ACTIONS &&
+                afterState != null &&
+                afterState.phase != PowerGridPhase.GAME_OVER &&
+                nextActor?.isBot == true
+            ) {
+                botJob = null
+                scheduleBotTurnsIfNeeded()
+                return@launch
+            }
+            if (afterState?.phase != PowerGridPhase.GAME_OVER) {
                 _uiState.update { it.copy(isBotThinking = false) }
             }
         }
@@ -712,10 +726,11 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
             GuildPlayMode.PASS_AND_PLAY -> state.players.firstOrNull { !it.isBot } ?: state.players.firstOrNull()
             else -> state.playerById(ui.localPlayerId) ?: state.players.firstOrNull { !it.isBot } ?: state.players.firstOrNull()
         } ?: return
-        val winner = scores.firstOrNull()
+        val champions = scores.filter { it.rank == 1 }
         val localScore = scores.firstOrNull { it.playerId == localPlayer.id }
-        val localRank = (scores.indexOfFirst { it.playerId == localPlayer.id } + 1).coerceAtLeast(1)
-        val won = winner?.playerId == localPlayer.id
+        val localRank = localScore?.rank ?: (scores.indexOfFirst { it.playerId == localPlayer.id } + 1).coerceAtLeast(1)
+        val won = localScore?.rank == 1
+        val winnerLabel = champions.joinToString(" & ") { it.playerName }.ifBlank { localPlayer.name }
         _matchCompletions.tryEmit(
             PowerGridMatchCompletion(
                 matchId = state.matchId,
@@ -723,7 +738,7 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
                 localPlayerId = localPlayer.id,
                 localPlayerName = localPlayer.name,
                 localAvatarId = localPlayer.avatarId,
-                winnerName = winner?.playerName ?: localPlayer.name,
+                winnerName = winnerLabel,
                 wonMatch = won,
                 localRank = localRank,
                 localPowerableCities = localScore?.powerableCities ?: 0,
@@ -964,7 +979,11 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
         // Online rooms use the published room options when present; otherwise the room dialog's
         // promised Germany/base defaults — never stale Pass & Play lobby selections.
         val onlineMap = (room.rawBoardState["mapId"] as? String)
-            ?.let { raw -> runCatching { PowerGridMap.valueOf(raw) }.getOrNull() }
+            ?.let { raw ->
+                PowerGridMap.entries.firstOrNull {
+                    it.id.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true)
+                }
+            }
             ?: PowerGridMap.GERMANY
         val onlineModules = (room.rawBoardState["modules"] as? List<*>)
             ?.mapNotNull { raw -> (raw as? String)?.let { runCatching { PowerGridModule.valueOf(it) }.getOrNull() } }
@@ -1202,44 +1221,59 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
     }
 
     private fun publishOnlineState(state: PowerGridMatchState, roomCode: String) {
-        val room = latestOnlineRoom ?: return
-        val finished = state.phase == PowerGridPhase.GAME_OVER
-        val memberUids = room.memberUids.ifEmpty { state.players.filter { !it.isBot }.map { it.id } }
-        val revision = currentStateRevision
-        val winnerUids = if (finished) {
-            val scores = if (state.finalScores.isNotEmpty()) state.finalScores else PowerGridScoring.finalScores(state)
-            listOfNotNull(scores.firstOrNull()?.playerId).filter { it in memberUids }
-        } else {
-            null
-        }
-        viewModelScope.launch {
-            firestoreRepo.publishHostRawBoardState(
-                roomCode = roomCode,
-                status = if (finished) "FINISHED" else "IN_PROGRESS",
-                turnNumber = state.round,
-                phase = state.phase.name,
-                revision = revision,
-                boardMap = PowerGridStateCodec.toFirestoreBoardState(state, revision),
-                updatedRoster = activeOnlineRoster.ifEmpty { room.roster },
-                gameId = GameCatalog.POWERGRID_ID,
-                privateSeatPayloads = PowerGridStateCodec.encodePrivateSeatPayloads(
-                    state = state,
-                    revision = revision,
-                    memberUids = memberUids,
-                    hostUid = room.hostUid,
-                ),
-                winnerUids = winnerUids,
-                finishedPlayerCount = if (finished) state.players.size else null,
-            ).onSuccess {
-                if (finished) {
-                    onlineActionsJob?.cancel()
-                    onlineActionsJob = null
-                    onlineWatchdogJob?.cancel()
-                    onlineWatchdogJob = null
-                    onlineHeartbeatJob?.cancel()
-                    onlineHeartbeatJob = null
+        if (latestOnlineRoom == null) return
+        pendingPublishSnapshot = state to roomCode
+        pendingPublishRevision = currentStateRevision
+        if (onlinePublishJob?.isActive == true) return
+        onlinePublishJob = viewModelScope.launch {
+            while (true) {
+                val snapshot = pendingPublishSnapshot ?: break
+                val revision = pendingPublishRevision
+                pendingPublishSnapshot = null
+                val (publishState, publishRoomCode) = snapshot
+                val room = latestOnlineRoom ?: break
+                if (room.roomCode != publishRoomCode) continue
+                val finished = publishState.phase == PowerGridPhase.GAME_OVER
+                val memberUids = room.memberUids.ifEmpty { publishState.players.filter { !it.isBot }.map { it.id } }
+                val winnerUids = if (finished) {
+                    val scores = if (publishState.finalScores.isNotEmpty()) {
+                        publishState.finalScores
+                    } else {
+                        PowerGridScoring.finalScores(publishState)
+                    }
+                    scores.filter { it.rank == 1 }.map { it.playerId }.filter { it in memberUids }
+                } else {
+                    null
                 }
-            }.onFailure { err -> postError(err.message ?: "Failed to sync Power Grid state.") }
+                firestoreRepo.publishHostRawBoardState(
+                    roomCode = publishRoomCode,
+                    status = if (finished) "FINISHED" else "IN_PROGRESS",
+                    turnNumber = publishState.round,
+                    phase = publishState.phase.name,
+                    revision = revision,
+                    boardMap = PowerGridStateCodec.toFirestoreBoardState(publishState, revision),
+                    updatedRoster = activeOnlineRoster.ifEmpty { room.roster },
+                    gameId = GameCatalog.POWERGRID_ID,
+                    privateSeatPayloads = PowerGridStateCodec.encodePrivateSeatPayloads(
+                        state = publishState,
+                        revision = revision,
+                        memberUids = memberUids,
+                        hostUid = room.hostUid,
+                    ),
+                    winnerUids = winnerUids,
+                    finishedPlayerCount = if (finished) publishState.players.size else null,
+                ).onSuccess {
+                    if (finished) {
+                        onlineActionsJob?.cancel()
+                        onlineActionsJob = null
+                        onlineWatchdogJob?.cancel()
+                        onlineWatchdogJob = null
+                        onlineHeartbeatJob?.cancel()
+                        onlineHeartbeatJob = null
+                    }
+                }.onFailure { err -> postError(err.message ?: "Failed to sync Power Grid state.") }
+            }
+            onlinePublishJob = null
         }
     }
 
@@ -1250,6 +1284,10 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
         onlineHeartbeatJob = null
         onlineWatchdogJob?.cancel()
         onlineWatchdogJob = null
+        onlinePublishJob?.cancel()
+        onlinePublishJob = null
+        pendingPublishSnapshot = null
+        pendingPublishRevision = -1
         latestOnlineRoom = null
         activeOnlineRoster = emptyList()
         processedOnlineActionIds.clear()
@@ -1467,6 +1505,10 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
                 lastMessage = null,
             )
         }
+        nearbyManager.lockMatchSeats(
+            allowedHumanPlayerIds = state.players.filterNot { it.isBot }.map { it.id }.toSet(),
+            botPlayerIds = state.players.filter { it.isBot }.map { it.id }.toSet(),
+        )
         nearbyManager.updateHostMatchStatus(true)
         nearbyManager.broadcastRoster(roster = rosterSeats, voiceChatEnabled = ui.nearbyVoiceChatEnabled)
         broadcastRedactedNearbyState(state, voiceChatEnabled = ui.nearbyVoiceChatEnabled)
@@ -1716,5 +1758,9 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
         disconnectTickerJob?.cancel()
         detachOnlineRuntime()
         super.onCleared()
+    }
+
+    companion object {
+        private const val MAX_BOT_BURST_ACTIONS = 40
     }
 }

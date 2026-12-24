@@ -343,7 +343,7 @@ fun WingspanMatchScreen(
                         color = WingspanTokens.accentGold(),
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = 1.8.sp,
+                        letterSpacing = if (strings.isPersian) 0.sp else 1.8.sp,
                         maxLines = 1,
                     )
                     Text(
@@ -760,7 +760,7 @@ fun WingspanMatchScreen(
                         color = WingspanTokens.GoldBright,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = 2.4.sp,
+                        letterSpacing = if (strings.isPersian) 0.sp else 2.4.sp,
                     )
                     Text(
                         text = strings.roundsLeftText(bannerRound),
@@ -1266,7 +1266,7 @@ private fun TurnBanner(
                     color = accentGold,
                     fontSize = 8.sp,
                     fontWeight = FontWeight.Black,
-                    letterSpacing = 0.6.sp,
+                    letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                 )
             }
         }

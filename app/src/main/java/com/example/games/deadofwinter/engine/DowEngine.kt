@@ -662,6 +662,7 @@ object DowEngine {
                 triggerType = DowTriggerType.MOVE,
                 actionType = "MOVE",
                 locationId = destination,
+                survivorId = survivor.instanceId,
                 usedFuel = usedFuel,
             ),
         )
@@ -753,6 +754,7 @@ object DowEngine {
                 triggerType = DowTriggerType.ATTACK,
                 actionType = "ATTACK",
                 locationId = locationId,
+                survivorId = survivor.instanceId,
                 hasWeaponEquipped = hasWeapon,
             ),
         )
@@ -835,6 +837,7 @@ object DowEngine {
                 triggerType = DowTriggerType.ATTACK,
                 actionType = "ATTACK",
                 locationId = attacker.locationId,
+                survivorId = attacker.instanceId,
                 hasWeaponEquipped = hasWeapon,
             ),
         )
@@ -1192,6 +1195,7 @@ object DowEngine {
                 triggerType = DowTriggerType.SEARCH,
                 actionType = "SEARCH",
                 locationId = pending.locationId,
+                survivorId = pending.survivorId,
                 noiseAdded = pending.noiseAdded,
             ),
         )
@@ -1229,6 +1233,7 @@ object DowEngine {
                 triggerType = DowTriggerType.BARRICADE,
                 actionType = "BARRICADE",
                 locationId = survivor.locationId,
+                survivorId = survivor.instanceId,
             ),
         )
         return DowActionOutcome(
@@ -1261,6 +1266,7 @@ object DowEngine {
                 triggerType = DowTriggerType.CLEAN_WASTE,
                 actionType = "CLEAN_WASTE",
                 locationId = DowBoard.COLONY_ID,
+                survivorId = survivor.instanceId,
             ),
         )
         return DowActionOutcome(
@@ -1357,12 +1363,15 @@ object DowEngine {
             addAll(item.symbols)
             if (item.kind == DowItemKind.FOOD && DowSymbol.FOOD !in item.symbols) add(DowSymbol.FOOD)
         }
+        val itemActorSurvivor = player.survivorById(action.survivorId)?.takeIf { !it.isDead }
+            ?: player.livingSurvivors().firstOrNull()
         s = triggerCrossroads(
             s,
             DowCrossroadsTriggerContext(
                 triggerType = DowTriggerType.PLAY_ITEM,
                 actionType = "PLAY_ITEM",
-                locationId = action.locationId ?: player.livingSurvivors().firstOrNull()?.locationId,
+                locationId = action.locationId ?: itemActorSurvivor?.locationId,
+                survivorId = itemActorSurvivor?.instanceId,
                 playedItemSymbols = playedSymbols,
             ),
         )
@@ -1382,7 +1391,10 @@ object DowEngine {
         random: Random,
     ): DowGameState {
         var s = state
-        val locationId = player.survivors.firstOrNull { !it.isDead }?.locationId ?: DowBoard.COLONY_ID
+        val locationId = action.locationId
+            ?: player.survivorById(action.survivorId)?.takeIf { !it.isDead }?.locationId
+            ?: player.livingSurvivors().firstOrNull()?.locationId
+            ?: DowBoard.COLONY_ID
         when (item.playEffect) {
             DowPlayEffect.ADD_FOOD -> s = s.copy(colony = s.colony.copy(food = s.colony.food + item.effectValue))
             DowPlayEffect.HEAL_WOUND -> {
@@ -1415,7 +1427,12 @@ object DowEngine {
                     }
                 }
             }
-            DowPlayEffect.KILL_ZOMBIE -> s = killZombiesAt(s, locationId, item.effectValue)
+            DowPlayEffect.KILL_ZOMBIE -> {
+                s = killZombiesAt(s, locationId, item.effectValue)
+                if (item.id == "molotov" && locationId != DowBoard.COLONY_ID) {
+                    s = addNoiseAtLocation(s, locationId, 1)
+                }
+            }
             DowPlayEffect.ADD_SURVIVOR -> s = addSurvivorToPlayer(s, player.id, if (player.isLoneWolf) DowBoard.LONE_WOLF_DEN else DowBoard.COLONY_ID, random)
             DowPlayEffect.ADD_HELPLESS -> s = addHelpless(s, item.effectValue, sourceCardId = item.id, random = random)
             DowPlayEffect.DRAW_ITEM -> {
@@ -1435,7 +1452,7 @@ object DowEngine {
         if (state.currentCrisisId == null) return reject(state, "No crisis is active.")
         val cards = action.cardIds.distinct()
         if (cards.isEmpty()) return reject(state, "Choose at least one card.")
-        val equippedPool = active.survivors.flatMap { sv -> sv.equippedItemIds.map { sv.instanceId to it } }
+        val equippedPool = active.livingSurvivors().flatMap { sv -> sv.equippedItemIds.map { sv.instanceId to it } }
         val fromHand = cards.filter { it in active.hand }.toMutableList()
         val fromEquipped = mutableListOf<Pair<String, String>>()
         cards.forEach { id ->
@@ -2344,6 +2361,7 @@ object DowEngine {
 
     private fun handleHandOff(state: DowGameState, active: DowPlayerState, action: DowAction): DowActionOutcome {
         val from = active.survivorById(action.survivorId) ?: return reject(state, "Choose the survivor handing off the item.")
+        if (from.isDead) return reject(state, "A dead survivor cannot hand off gear.")
         // Hand-offs are not limited to one player's own standees: any survivor at the same
         // location may receive the card, including another player's survivor.
         val receiverOwner = state.players.firstOrNull { player ->
@@ -2827,12 +2845,14 @@ object DowEngine {
             val drawn = s.crossroadsDeck.firstOrNull()
             if (drawn != null) {
                 s = s.copy(crossroadsDeck = s.crossroadsDeck.drop(1), drawnCrossroadsId = drawn)
+                val startSurvivor = activeAfterRest.livingSurvivors().firstOrNull()
                 s = triggerCrossroads(
                     s,
                     DowCrossroadsTriggerContext(
                         triggerType = DowTriggerType.START_TURN,
                         actionType = "START_TURN",
-                        locationId = activeAfterRest.livingSurvivors().firstOrNull()?.locationId ?: DowBoard.COLONY_ID,
+                        locationId = startSurvivor?.locationId ?: DowBoard.COLONY_ID,
+                        survivorId = startSurvivor?.instanceId,
                     ),
                 )
             }
@@ -4111,7 +4131,13 @@ object DowEngine {
         val equipped = survivor.equippedItemIds
         val wasLeader = survivor.isLeader
         var updatedPlayer = player.copy(
-            survivors = player.survivors.map { if (it.instanceId == survivorId) it.copy(isDead = true, isLeader = false) else it },
+            survivors = player.survivors.map {
+                if (it.instanceId == survivorId) {
+                    it.copy(isDead = true, isLeader = false, equippedItemIds = emptyList())
+                } else {
+                    it
+                }
+            },
             stats = player.stats.copy(survivorsLost = player.stats.survivorsLost + 1),
         )
         s = s.copy(totalSurvivorsLost = s.totalSurvivorsLost + 1)
@@ -4616,7 +4642,7 @@ object DowEngine {
         )
         s = s.copy(crossroadsHistory = (s.crossroadsHistory + resolutionRecord).takeLast(40))
         option.effects.forEach { effect ->
-            s = applyCrossroadsEffect(s, player, survivor, effect, random)
+            s = applyCrossroadsEffect(s, player, survivor, effect, random, triggerLocationId = active.triggerLocationId)
         }
         val rolls = s.eventFeed
         s = s.copy(eventFeed = emptyList())
@@ -4634,9 +4660,10 @@ object DowEngine {
         survivor: DowSurvivorState?,
         effect: DowEffectDef,
         random: Random,
+        triggerLocationId: String? = null,
     ): DowGameState {
         var s = state
-        val locationId = survivor?.locationId ?: DowBoard.COLONY_ID
+        val locationId = triggerLocationId ?: survivor?.locationId ?: DowBoard.COLONY_ID
         when (effect.type) {
             DowEffectType.MORALE -> s = changeMorale(s, effect.value, "Crossroads")
             DowEffectType.RAISE_MORALE -> s = changeMorale(s, effect.value, "Crossroads")
@@ -4848,7 +4875,7 @@ object DowEngine {
         DowGoalType.COLLECT_SYMBOLS -> {
             val owners = if (isMain) state.players else listOfNotNull(player)
             owners.sumOf { p ->
-                val ids = p.hand + p.survivors.flatMap { it.equippedItemIds }
+                val ids = p.hand + p.livingSurvivors().flatMap { it.equippedItemIds }
                 ids.sumOf { id ->
                     val item = DowContent.itemById(id) ?: return@sumOf 0
                     item.symbols.count { it in goal.symbols }
@@ -5139,13 +5166,21 @@ object DowEngine {
     fun crisisNeeded(state: DowGameState): Int =
         state.players.count { !it.isExiled && !it.isEliminated && !it.isLoneWolf }.coerceAtLeast(1)
 
-    /** Signed crisis score: matching symbols +1, every other contributed card -1. */
+    /** True when any contributed crisis card is still sealed/redacted for this client. */
+    fun hasHiddenCrisisContributions(state: DowGameState): Boolean =
+        state.crisisContributions.any { c -> c.itemIds.any { it.startsWith("HIDDEN_CRISIS_") } }
+
+    /** Signed crisis score: matching symbols +1, known non-matching -1, sealed/hidden 0. */
     fun crisisScore(state: DowGameState): Int {
         val crisis = state.currentCrisis() ?: return 0
         return state.crisisContributions.sumOf { contribution ->
             contribution.itemIds.sumOf { id ->
-                val item = DowContent.itemById(id)
-                if (item != null && item.symbols.any { it in crisis.preventSymbols }) 1 else -1
+                if (id.startsWith("HIDDEN_CRISIS_")) {
+                    0
+                } else {
+                    val item = DowContent.itemById(id)
+                    if (item != null && item.symbols.any { it in crisis.preventSymbols }) 1 else -1
+                }
             }
         }
     }

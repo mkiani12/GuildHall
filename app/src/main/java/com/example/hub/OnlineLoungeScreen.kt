@@ -714,13 +714,15 @@ fun OnlineLoungeScreen(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                             ) {
-                                                Image(
-                                                    painter = painterResource(gameDesc.iconRes),
+                                                com.example.core.ui.AsyncDrawableImage(
+                                                    resId = gameDesc.iconRes,
                                                     contentDescription = gameDesc.title(strings.isPersian),
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier
                                                         .size(44.dp)
                                                         .clip(RoundedCornerShape(10.dp)),
+                                                    targetWidthDp = 44.dp,
+                                                    targetHeightDp = 44.dp,
                                                 )
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Row(
@@ -1850,13 +1852,15 @@ private fun GameTagPill(gameId: String) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Image(
-                painter = painterResource(game.iconRes),
+            com.example.core.ui.AsyncDrawableImage(
+                resId = game.iconRes,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(14.dp)
                     .clip(RoundedCornerShape(3.dp)),
+                targetWidthDp = 14.dp,
+                targetHeightDp = 14.dp,
             )
             Text(
                 text = game.title(strings.isPersian),

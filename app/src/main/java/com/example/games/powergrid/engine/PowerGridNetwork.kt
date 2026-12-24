@@ -199,16 +199,16 @@ object PowerGridNetwork {
         return player.copy(plants = rebuilt)
     }
 
-    private fun plantIsRunnable(owned: PowerGridOwnedPlant, plant: PowerGridPlant): Boolean {
+    fun plantIsRunnable(owned: PowerGridOwnedPlant, plant: PowerGridPlant): Boolean {
         if (plant.type.isRenewable) return true
         val stored = owned.stored.filterKeys { plant.type.accepts(it) }.values.sum()
         return stored >= plant.resourceCost
     }
 
-    private fun effectiveProduction(owned: PowerGridOwnedPlant, plant: PowerGridPlant): Int =
+    fun effectiveProduction(owned: PowerGridOwnedPlant, plant: PowerGridPlant): Int =
         (plant.production + owned.umspannwerkBonus + owned.storageTokens).coerceAtLeast(0)
 
-    private fun burnForPlant(owned: PowerGridOwnedPlant, plant: PowerGridPlant): Map<PowerGridResource, Int> {
+    fun burnForPlant(owned: PowerGridOwnedPlant, plant: PowerGridPlant): Map<PowerGridResource, Int> {
         if (plant.type.isRenewable) return emptyMap()
         var remaining = plant.resourceCost
         val burn = mutableMapOf<PowerGridResource, Int>()
@@ -225,46 +225,130 @@ object PowerGridNetwork {
         return burn
     }
 
-    /** Chooses the most efficient runnable plants to power as many connected cities as possible. */
+    /**
+     * Validates a player-chosen Bureaucracy production selection ([activatedPlantIds] and optional
+     * per-plant [fuelBurnByPlant] for hybrid fuel mix choices). Returns Pair(plan, error).
+     */
+    fun validateCustomPowerPlan(
+        player: PowerGridPlayer,
+        activatedPlantIds: List<String>,
+        fuelBurnByPlant: Map<String, Map<PowerGridResource, Int>> = emptyMap(),
+    ): Pair<PowerGridPowerPlan?, String?> {
+        if (activatedPlantIds.size != activatedPlantIds.distinct().size) {
+            return null to "Duplicate power plant selected."
+        }
+        var totalCapacity = 0
+        val totalBurn = mutableMapOf<PowerGridResource, Int>()
+        for (plantId in activatedPlantIds) {
+            val owned = player.ownedPlant(plantId)
+                ?: return null to "You do not own plant $plantId."
+            val plant = PowerGridPlantCatalog.plantById(plantId)
+                ?: return null to "Unknown power plant $plantId."
+            if (!plantIsRunnable(owned, plant)) {
+                return null to "Plant #${plant.number} does not have enough stored fuel."
+            }
+            val customBurn = fuelBurnByPlant[plantId]
+            val burn = if (customBurn != null) {
+                if (plant.type.isRenewable) {
+                    if (customBurn.values.any { it != 0 }) {
+                        return null to "Renewable plant #${plant.number} does not burn fuel."
+                    }
+                    emptyMap()
+                } else {
+                    var sum = 0
+                    for ((res, qty) in customBurn) {
+                        if (qty < 0) return null to "Fuel burn cannot be negative."
+                        if (qty > 0 && !plant.type.accepts(res)) {
+                            return null to "Plant #${plant.number} cannot burn ${res.name.lowercase()}."
+                        }
+                        if (qty > (owned.stored[res] ?: 0)) {
+                            return null to "Not enough ${res.name.lowercase()} stored on plant #${plant.number}."
+                        }
+                        sum += qty
+                    }
+                    if (sum != plant.resourceCost) {
+                        return null to "Plant #${plant.number} requires exactly ${plant.resourceCost} fuel."
+                    }
+                    customBurn.filterValues { it > 0 }
+                }
+            } else {
+                burnForPlant(owned, plant)
+            }
+            burn.forEach { (res, qty) ->
+                totalBurn[res] = (totalBurn[res] ?: 0) + qty
+            }
+            totalCapacity += effectiveProduction(owned, plant)
+        }
+        val powered = min(player.cityCount, totalCapacity)
+        return PowerGridPowerPlan(
+            playerId = player.id,
+            activatedPlantIds = activatedPlantIds,
+            resourcesToBurn = totalBurn,
+            poweredCities = powered,
+            payout = PowerGridRules.payoutForCities(powered),
+        ) to null
+    }
+
+    /**
+     * Chooses the optimal subset of runnable plants (maximizing powered cities, then minimizing
+     * total fuel burned so renewables are preferred over burning fuel unnecessarily).
+     */
     fun powerPlan(state: PowerGridMatchState, player: PowerGridPlayer): PowerGridPowerPlan {
         val cityCount = player.cityCount
         if (cityCount <= 0) {
             return PowerGridPowerPlan(player.id, emptyList(), emptyMap(), 0, PowerGridRules.payoutForCities(0))
         }
-        data class Candidate(val owned: PowerGridOwnedPlant, val plant: PowerGridPlant, val production: Int)
+        data class Candidate(val owned: PowerGridOwnedPlant, val plant: PowerGridPlant, val production: Int, val fuelCost: Int)
 
         val runnable = player.plants.mapNotNull { owned ->
             val plant = PowerGridPlantCatalog.plantById(owned.plantId) ?: return@mapNotNull null
             if (!plantIsRunnable(owned, plant)) return@mapNotNull null
             val production = effectiveProduction(owned, plant)
             if (production <= 0) return@mapNotNull null
-            Candidate(owned, plant, production)
-        }.sortedWith(
-            compareByDescending<Candidate> { it.production.toFloat() / max(1, it.plant.resourceCost) }
-                .thenByDescending { it.production }
-                .thenByDescending { it.plant.number },
-        )
-
-        val activated = mutableListOf<Candidate>()
-        var capacity = 0
-        for (candidate in runnable) {
-            if (capacity >= cityCount) break
-            activated += candidate
-            capacity += candidate.production
+            val fuelCost = if (plant.type.isRenewable) 0 else plant.resourceCost
+            Candidate(owned, plant, production, fuelCost)
         }
-        val powered = min(cityCount, capacity)
+
+        // Player owns at most 3-4 plants (<= 16 subsets); exhaustive subset search is O(1) and optimal.
+        var bestSubset: List<Candidate> = emptyList()
+        var bestPowered = 0
+        var bestFuel = Int.MAX_VALUE
+        var bestPlantCount = Int.MAX_VALUE
+        val subsetCount = 1 shl runnable.size.coerceAtMost(10)
+        for (mask in 0 until subsetCount) {
+            var cap = 0
+            var fuel = 0
+            var count = 0
+            for (i in runnable.indices) {
+                if ((mask and (1 shl i)) != 0) {
+                    cap += runnable[i].production
+                    fuel += runnable[i].fuelCost
+                    count++
+                }
+            }
+            val powered = min(cityCount, cap)
+            val better = powered > bestPowered ||
+                (powered == bestPowered && fuel < bestFuel) ||
+                (powered == bestPowered && fuel == bestFuel && count < bestPlantCount)
+            if (better) {
+                bestPowered = powered
+                bestFuel = fuel
+                bestPlantCount = count
+                bestSubset = runnable.filterIndexed { i, _ -> (mask and (1 shl i)) != 0 }
+            }
+        }
         val burn = mutableMapOf<PowerGridResource, Int>()
-        for (candidate in activated) {
+        for (candidate in bestSubset) {
             burnForPlant(candidate.owned, candidate.plant).forEach { (resource, qty) ->
                 burn[resource] = (burn[resource] ?: 0) + qty
             }
         }
         return PowerGridPowerPlan(
             playerId = player.id,
-            activatedPlantIds = activated.map { it.owned.plantId },
+            activatedPlantIds = bestSubset.map { it.owned.plantId },
             resourcesToBurn = burn,
-            poweredCities = powered,
-            payout = PowerGridRules.payoutForCities(powered),
+            poweredCities = bestPowered,
+            payout = PowerGridRules.payoutForCities(bestPowered),
         )
     }
 
@@ -272,12 +356,13 @@ object PowerGridNetwork {
         player: PowerGridPlayer,
         plan: PowerGridPowerPlan,
         modules: Set<PowerGridModule>,
+        fuelBurnByPlant: Map<String, Map<PowerGridResource, Int>> = emptyMap(),
     ): PowerGridPlayer {
         val activated = plan.activatedPlantIds.toSet()
         val updatedPlants = player.plants.map { owned ->
             if (owned.plantId !in activated) return@map owned
             val plant = PowerGridPlantCatalog.plantById(owned.plantId) ?: return@map owned
-            val burn = burnForPlant(owned, plant)
+            val burn = fuelBurnByPlant[owned.plantId] ?: burnForPlant(owned, plant)
             val nextStored = owned.stored.toMutableMap()
             burn.forEach { (resource, qty) ->
                 val left = (nextStored[resource] ?: 0) - qty

@@ -2581,6 +2581,10 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 tradeDraft = TradeDraft(),
             )
         }
+        nearbyManager.lockMatchSeats(
+            allowedHumanPlayerIds = state.players.filterNot { it.isBot }.map { it.id }.toSet(),
+            botPlayerIds = state.players.filter { it.isBot }.map { it.id }.toSet(),
+        )
         nearbyManager.updateHostMatchStatus(inMatch = true)
         broadcastRedactedNearbyGameState(state, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
         nudgeChinatownBotIfNeeded()
@@ -2796,6 +2800,10 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                             val rawAction = packet.action ?: return@collect
                             val action = rawAction.copy(senderId = boundSenderId)
                             val current = _uiState.value.gameState ?: return@collect
+                            val seat = current.playerById(boundSenderId)
+                            if (seat == null || seat.isBot || seat.hostKicked) {
+                                return@collect
+                            }
                             ChinatownEngine.applyAction(current, action)
                                 .onSuccess { updated ->
                                     _uiState.update { it.copy(gameState = updated) }
@@ -2860,7 +2868,12 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         val target = current.playerById(playerId) ?: return
         if (target.isBot) return
 
-        val updated = ChinatownEngine.replacePlayerWithBot(current, playerId)
+        val isHostKick = current.modeEnum() != GameMode.PASS_AND_PLAY
+        val updated = ChinatownEngine.replacePlayerWithBot(
+            state = current,
+            playerId = playerId,
+            hostKicked = isHostKick,
+        )
         if (updated.revision == current.revision) return
 
         when (current.modeEnum()) {
@@ -2883,6 +2896,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
             }
             GameMode.NEARBY_LOCAL -> {
                 if (nearbyManager.state.value.role == NearbyRole.HOST) {
+                    nearbyEndpointToPlayerId.entries.removeAll { it.value == playerId }
+                    nearbyManager.revokeSeatAndDisconnect(playerId)
                     _uiState.update {
                         it.copy(
                             gameState = updated,
@@ -2896,7 +2911,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 val repo = getFirestoreRepo() ?: return
                 val room = _uiState.value.activeOnlineRoom ?: return
                 val uid = currentOnlineUser()?.uid ?: return
-                if (room.hostUid == uid) {
+                if (room.hostUid == uid && playerId != uid) {
+                    onlinePlayerLastSeenMs.remove(playerId)
                     _uiState.update {
                         it.copy(
                             gameState = updated,
@@ -2904,7 +2920,11 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                         )
                     }
                     viewModelScope.launch {
-                        repo.publishHostGameState(room.roomCode, updated)
+                        repo.publishHostGameState(
+                            roomCode = room.roomCode,
+                            state = updated,
+                            removedMemberUids = listOf(playerId),
+                        )
                     }
                 }
             }
@@ -5228,11 +5248,15 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
         for (env in pending) {
             processedOnlineActionIds.add(env.actionId)
             val actorUid = env.senderUid.ifBlank { env.action.senderId }
+            val senderSeat = latestState.playerById(actorUid)
+            if (senderSeat == null || senderSeat.hostKicked) {
+                repo.markActionProcessed(roomCode, env.actionId)
+                continue
+            }
             onlinePlayerLastSeenMs[actorUid] = nowMs
             when (env.action.actionType) {
                 ActionTypes.CHINATOWN_HEARTBEAT -> {
-                    val seat = latestState.playerById(actorUid)
-                    val updated = if (seat != null && seat.isBot && seat.replacedByBotFromHuman) {
+                    val updated = if (senderSeat.isBot && senderSeat.replacedByBotFromHuman) {
                         ChinatownEngine.restoreHumanPlayer(latestState, actorUid)
                     } else {
                         ChinatownDisconnectSupport.markPlayerReconnected(latestState, actorUid)
@@ -5251,8 +5275,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     }
                 }
                 ActionTypes.CHINATOWN_RECLAIM_SEAT -> {
-                    val seat = latestState.playerById(actorUid)
-                    val updated = if (seat != null && (seat.isBot || seat.replacedByBotFromHuman)) {
+                    val updated = if (senderSeat.isBot && senderSeat.replacedByBotFromHuman) {
                         ChinatownEngine.restoreHumanPlayer(latestState, actorUid)
                     } else {
                         ChinatownDisconnectSupport.markPlayerReconnected(latestState, actorUid)
@@ -5263,12 +5286,15 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     }
                 }
                 else -> {
-                    val seat = latestState.playerById(env.action.senderId)
-                    if (seat != null && env.action.senderId == actorUid) {
+                    if (senderSeat.isBot && !senderSeat.replacedByBotFromHuman) {
+                        repo.markActionProcessed(roomCode, env.actionId)
+                        continue
+                    }
+                    if (env.action.senderId == actorUid) {
                         val restored = when {
-                            seat.isBot && seat.replacedByBotFromHuman ->
+                            senderSeat.isBot && senderSeat.replacedByBotFromHuman ->
                                 ChinatownEngine.restoreHumanPlayer(latestState, actorUid)
-                            seat.disconnectedAtEpochMs != null ->
+                            senderSeat.disconnectedAtEpochMs != null ->
                                 ChinatownDisconnectSupport.markPlayerReconnected(latestState, actorUid)
                             else -> latestState
                         }
@@ -5277,7 +5303,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                             mutated = true
                         }
                     }
-                    ChinatownEngine.applyAction(latestState, env.action)
+                    val authoritativeAction = env.action.copy(senderId = actorUid)
+                    ChinatownEngine.applyAction(latestState, authoritativeAction)
                         .onSuccess { updated ->
                             latestState = updated
                             mutated = true

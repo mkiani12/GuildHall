@@ -464,7 +464,7 @@ test("Global Leaderboard: receipt-verified finished-room increments succeed, unv
         phase: "GAME_OVER",
         revision: 12,
         winnerUids: [ALICE_UID],
-        finishedPlayerCount: 2,
+        finishedPlayerCount: 4,
       })
     );
     await db.collection("onlineRooms").doc(CT_ROOM).set(
@@ -477,7 +477,7 @@ test("Global Leaderboard: receipt-verified finished-room increments succeed, unv
         phase: "GAME_OVER",
         revision: 9,
         winnerUids: [ALICE_UID],
-        finishedPlayerCount: 2,
+        finishedPlayerCount: 3,
       })
     );
   });
@@ -1624,7 +1624,7 @@ test("Terraforming Mars online room, actions, solo matchHistory, mission rewards
       phase: "MARS_GAME_OVER",
       revision: 3,
       winnerUids: [ALICE_UID],
-      finishedPlayerCount: 2,
+      finishedPlayerCount: 5,
       boardState: { marsStateJson: "{\"generation\":11,\"phase\":\"MARS_GAME_OVER\"}" },
       updatedAt: nowPast(1200),
     })
@@ -4225,7 +4225,7 @@ test("32. Leaderboard extended game maps block poisoning on create and receipt u
       memberUids: [ALICE_UID, BOB_UID],
       activeMemberUids: [ALICE_UID, BOB_UID],
       winnerUids: [ALICE_UID],
-      finishedPlayerCount: 2,
+      finishedPlayerCount: 4,
       roster: [
         { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
         { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
@@ -4715,6 +4715,232 @@ test("35. SEC-04 & SEC-09: Self-only non-host lobby roster updates, seat schema 
     updatedAt: nowPast(250),
   };
   await assertFails(missionRef.update(swappedSlot3));
+});
+
+test("36. SEC-03, SEC-07, SEC-08, SEC-10 & SEC-15: Host kick membership revocation, full roster validation, monotone dayKey, player-count leaderboard cap, and friend-only invites", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+
+  // 1. SEC-07: Join cannot tamper with existing host roster seat; Leave cannot tamper with remaining seats; middle seat is validated
+  const roomCode = "SEC36A";
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(roomCode).set(
+      makeRoomPayload({ roomCode })
+    )
+  );
+  // Joiner Bob tampering with Alice's seat -> REJECTED
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(roomCode).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "TamperedHost", colorIndex: 0, ready: false },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(900),
+    })
+  );
+  // Valid join by Bob
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(roomCode).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+      ],
+      updatedAt: nowPast(850),
+    })
+  );
+  // Valid join by Carol
+  await assertSucceeds(
+    carolDb.collection("onlineRooms").doc(roomCode).update({
+      memberUids: [ALICE_UID, BOB_UID, CAROL_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID, CAROL_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+        { uid: CAROL_UID, name: "Carol", colorIndex: 2, ready: true },
+      ],
+      updatedAt: nowPast(800),
+    })
+  );
+  // Middle roster seat (index 1) malformed -> REJECTED
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "", colorIndex: 99, ready: true, isBot: "yes" },
+        { uid: CAROL_UID, name: "Carol", colorIndex: 2, ready: true },
+      ],
+      updatedAt: nowPast(750),
+    })
+  );
+  // Leaving member Bob tampering with Carol's seat -> REJECTED
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(roomCode).update({
+      memberUids: [ALICE_UID, CAROL_UID],
+      activeMemberUids: [ALICE_UID, CAROL_UID],
+      emptySince: null,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: CAROL_UID, name: "TamperedCarol", colorIndex: 2, ready: false },
+      ],
+      updatedAt: nowPast(700),
+    })
+  );
+
+  // 2. SEC-03: Host starts game, then kicks Bob during IN_PROGRESS (atomically removes Bob from memberUids/activeMemberUids & deletes privateSeat)
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      status: "IN_PROGRESS",
+      revision: 1,
+      updatedAt: nowPast(650),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(roomCode).collection("privateSeats").doc(BOB_UID).set({
+      roomId: roomCode,
+      seatUid: BOB_UID,
+      gameId: "chinatown_1965",
+      revision: 1,
+      payload: { secret: "hand" },
+      updatedAt: nowPast(640),
+    })
+  );
+  // Host cannot kick self
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      memberUids: [BOB_UID, CAROL_UID],
+      activeMemberUids: [BOB_UID, CAROL_UID],
+      revision: 2,
+      updatedAt: nowPast(620),
+    })
+  );
+  // Host kicks Bob atomically
+  const kickBatch = aliceDb.batch();
+  kickBatch.update(aliceDb.collection("onlineRooms").doc(roomCode), {
+    memberUids: [ALICE_UID, CAROL_UID],
+    activeMemberUids: [ALICE_UID, CAROL_UID],
+    revision: 2,
+    updatedAt: nowPast(600),
+  });
+  kickBatch.delete(
+    aliceDb.collection("onlineRooms").doc(roomCode).collection("privateSeats").doc(BOB_UID)
+  );
+  await assertSucceeds(kickBatch.commit());
+  // Kicked Bob can no longer submit actions or read private seat
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(roomCode).collection("actions").doc("kicked_act").set({
+      roomId: roomCode,
+      senderUid: BOB_UID,
+      hostUid: ALICE_UID,
+      memberUids: [ALICE_UID, BOB_UID, CAROL_UID],
+      actionType: "CHINATOWN_ACTION",
+      payload: {},
+      processed: false,
+      createdAt: nowPast(550),
+      updatedAt: nowPast(550),
+    })
+  );
+
+  // 3. SEC-08: Arbitrary dayKey flip cannot wipe claimed mission slots or rerollCount, and target > 500 is rejected
+  const walletRef = carolDb.collection("users").doc(CAROL_UID).collection("dailyMissions").doc("current");
+  const initialMissions = makeInitialMissionsPayload(CAROL_UID);
+  initialMissions.missions[0] = { ...initialMissions.missions[0], progress: 1, claimed: true };
+  initialMissions.rerollCount = 1;
+  await assertSucceeds(walletRef.set(initialMissions));
+  // Backwards / arbitrary dayKey flip to reset claimed slot & rerollCount -> REJECTED
+  await assertFails(
+    walletRef.update({
+      dayKey: "2020-01-01",
+      rerollCount: 0,
+      missions: initialMissions.missions.map((m) => ({ ...m, progress: 0, claimed: false })),
+      updatedAt: nowPast(400),
+    })
+  );
+  // Target > 500 -> REJECTED
+  await assertFails(
+    walletRef.update({
+      missions: initialMissions.missions.map((m, idx) =>
+        idx === 1 ? { ...m, target: 9999, progress: 0 } : m
+      ),
+      updatedAt: nowPast(350),
+    })
+  );
+
+  // 4. SEC-10: 2-player FINISHED room winner CANNOT claim 150 points (max for 2P is 70)
+  const twoPRoom = "SEC2P1";
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("onlineRooms").doc(twoPRoom).set(
+      makeRoomPayload({
+        gameId: "risk_world",
+        roomCode: twoPRoom,
+        memberUids: [ALICE_UID, CAROL_UID],
+        activeMemberUids: [ALICE_UID, CAROL_UID],
+        status: "FINISHED",
+        phase: "GAME_OVER",
+        revision: 10,
+        winnerUids: [ALICE_UID],
+        finishedPlayerCount: 2,
+      })
+    );
+  });
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("onlineMatchReceipts").doc(twoPRoom).set({
+      userId: ALICE_UID,
+      roomId: twoPRoom,
+      gameId: "risk_world",
+      won: true,
+      pointsAwarded: 150,
+      createdAt: nowPast(300),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("onlineMatchReceipts").doc(twoPRoom).set({
+      userId: ALICE_UID,
+      roomId: twoPRoom,
+      gameId: "risk_world",
+      won: true,
+      pointsAwarded: 70,
+      createdAt: nowPast(250),
+    })
+  );
+
+  // 5. SEC-15: Room invite between non-friends is REJECTED; accepted friends SUCCEED
+  await assertFails(
+    carolDb.collection("roomInvites").doc("inv_stranger").set({
+      senderUid: CAROL_UID,
+      senderName: "Carol",
+      senderAvatarId: 2,
+      recipientUid: BOB_UID,
+      participantUids: [CAROL_UID, BOB_UID],
+      roomCode: roomCode,
+      gameId: "chinatown_1965",
+      status: "PENDING",
+      createdAt: nowPast(200),
+      updatedAt: nowPast(200),
+    })
+  );
+  await seedAcceptedFriendship(CAROL_UID, BOB_UID);
+  await assertSucceeds(
+    carolDb.collection("roomInvites").doc("inv_friend_ok").set({
+      senderUid: CAROL_UID,
+      senderName: "Carol",
+      senderAvatarId: 2,
+      recipientUid: BOB_UID,
+      participantUids: [CAROL_UID, BOB_UID],
+      roomCode: roomCode,
+      gameId: "chinatown_1965",
+      status: "PENDING",
+      createdAt: nowPast(150),
+      updatedAt: nowPast(150),
+    })
+  );
 });
 
 

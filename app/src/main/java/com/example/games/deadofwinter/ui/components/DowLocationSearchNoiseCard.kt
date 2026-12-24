@@ -354,6 +354,8 @@ fun DowColonyLocationSearchCard(
                 strings = strings,
                 onInspectLocation = onInspectLocation,
                 onNoiseStatusHint = null,
+                viewerName = viewer?.name,
+                isGameOver = state.isOver(),
             )
         }
     }
@@ -371,6 +373,8 @@ fun DowNoiseDieOutcomeBanner(
     modifier: Modifier = Modifier,
     /** When non-null, the "noise tokens used" status line becomes the status-hint trigger. */
     onNoiseStatusHint: (() -> Unit)? = null,
+    viewerName: String? = null,
+    isGameOver: Boolean = false,
 ) {
     Surface(
         modifier = modifier
@@ -427,9 +431,15 @@ fun DowNoiseDieOutcomeBanner(
                 }
             } else {
                 val locName = DowBoard.nameFor(current.locationId, strings.isPersian)
-                val itemName = DowContent.itemById(current.keptItemId)?.let {
-                    if (strings.isPersian) it.nameFa else it.name
-                } ?: current.keptItemId
+                val isHiddenItem = current.keptItemId == "HIDDEN" ||
+                    (!isGameOver && viewerName != null && current.playerName != viewerName)
+                val itemName = if (isHiddenItem) {
+                    strings.t("a sealed supply card", "یک کارت مخفی")
+                } else {
+                    DowContent.itemById(current.keptItemId)?.let {
+                        if (strings.isPersian) it.nameFa else it.name
+                    } ?: current.keptItemId
+                }
                 val danger = current.zombieLured
 
                 Row(

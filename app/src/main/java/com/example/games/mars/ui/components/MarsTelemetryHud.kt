@@ -1243,29 +1243,3 @@ private fun HudVerticalDivider() {
             .background(MarsTokens.uiGoldBorder),
     )
 }
-
-@Composable
-private fun HudActionIconButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDesc: String,
-    tint: Color,
-    onClick: () -> Unit,
-) {
-    IconButton(onClick = onClick) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            border = BorderStroke(0.9.dp, MarsTokens.uiGoldBorder),
-            modifier = Modifier.size(30.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = contentDesc,
-                    tint = tint,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
-    }
-}

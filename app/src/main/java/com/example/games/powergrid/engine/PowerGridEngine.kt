@@ -156,7 +156,12 @@ object PowerGridEngine {
             is PowerGridAction.SkipBuy -> skipBuy(state, action)
             is PowerGridAction.BuildCity -> buildCity(state, action)
             is PowerGridAction.EndBuildTurn -> endBuildTurn(state, action)
-            is PowerGridAction.ResolveBureaucracy -> resolveBureaucracy(state, action)
+            is PowerGridAction.ResolveBureaucracy -> resolveBureaucracy(state, action.playerId, customPlan = null, fuelBurnByPlant = emptyMap())
+            is PowerGridAction.ProduceElectricity -> {
+                val (plan, error) = PowerGridNetwork.validateCustomPowerPlan(player, action.activatedPlantIds, action.fuelBurnByPlant)
+                if (plan == null) fail(state, error ?: "Invalid power production selection.")
+                else resolveBureaucracy(state, action.playerId, customPlan = plan, fuelBurnByPlant = action.fuelBurnByPlant)
+            }
             is PowerGridAction.UseEspionage -> useEspionage(state, player)
             is PowerGridAction.BuySubstation -> buySubstation(state, action)
             is PowerGridAction.BuyStorageToken -> buyStorageToken(state, action)
@@ -318,15 +323,16 @@ object PowerGridEngine {
             ?: return fail(state, "Auction winner missing.")
         val workspace = workspaceFor(state)
         workspace.current.remove(auction.plantId)
-        workspace.sortAndFill()
-        workspace.enforceCityCountDiscard(state.players.maxOfOrNull { it.cityCount } ?: 0)
+        workspace.sortAndFill(deferStep3UntilAuctionEnd = true)
+        workspace.enforceCityCountDiscard(state.players.maxOfOrNull { it.cityCount } ?: 0, deferStep3UntilAuctionEnd = true)
 
         var updatedWinner = winner.copy(
             money = winner.money - auction.highBid,
             plants = winner.plants + PowerGridOwnedPlant(plant.id),
         )
         var discardedPlantId: String? = null
-        if (updatedWinner.plants.size > PowerGridRules.MAX_PLANTS_PER_PLAYER) {
+        val maxPlants = PowerGridRules.maxPlantsForPlayerCount(state.players.size)
+        if (updatedWinner.plants.size > maxPlants) {
             val lowest = updatedWinner.plants.minByOrNull { owned ->
                 PowerGridPlantCatalog.plantById(owned.plantId)?.number ?: Int.MAX_VALUE
             }
@@ -377,7 +383,8 @@ object PowerGridEngine {
         if (state.round > 1 && state.auctionBought.isEmpty()) {
             workspace.applyDiscardsAtAuctionEnd()
         }
-        workspace.enforceCityCountDiscard(state.players.maxOfOrNull { it.cityCount } ?: 0)
+        workspace.applyStep3IfPending()
+        workspace.enforceCityCountDiscard(state.players.maxOfOrNull { it.cityCount } ?: 0, deferStep3UntilAuctionEnd = false)
         // Official Round 1 rule: reorder turn order by highest power plant after the first auction.
         val nextTurnOrder = if (state.round == 1) {
             val oldOrder = state.turnOrder.withIndex().associate { it.value to it.index }
@@ -577,34 +584,45 @@ object PowerGridEngine {
                 phasePlayerIndex = 0,
                 finalScores = scores,
             )
-            val winner = scores.firstOrNull()
+            val champions = scores.filter { it.rank == 1 }
+            val championNames = champions.joinToString(" & ") { it.playerName }.ifBlank { "winner" }
             val logged = appendLog(
                 updated,
                 "A player reached ${PowerGridRules.END_GAME_CITIES} cities. Final scoring!",
                 "یک بازیکن به ${PowerGridRules.END_GAME_CITIES} شهر رسید. امتیازدهی نهایی!",
                 PowerGridLogTone.SYSTEM,
             )
-            return ok(logged, "Game over: ${winner?.playerName ?: "winner"} leads final scoring.")
+            return ok(logged, "Game over: $championNames leads final scoring.")
         }
         var current = state
         if (current.pendingStep2 && current.step < 2) {
             val workspace = workspaceFor(current)
-            workspace.discardLowestAndReplace()
-            workspace.enforceCityCountDiscard(current.players.maxOfOrNull { it.cityCount } ?: 0)
+            workspace.discardLowestAndReplace(deferStep3UntilAuctionEnd = false)
+            workspace.enforceCityCountDiscard(current.players.maxOfOrNull { it.cityCount } ?: 0, deferStep3UntilAuctionEnd = false)
+            val nextStep = maxOf(2, workspace.step)
             current = current.copy(
-                step = maxOf(2, workspace.step),
+                step = nextStep,
                 pendingStep2 = false,
                 plantDeck = workspace.deck,
                 marketCurrent = workspace.currentPlants(),
                 marketFuture = workspace.future,
                 pendingStep3 = workspace.pendingStep3,
             )
-            current = appendLog(
-                current,
-                "Step 2 begins: second city slots open (15 Elektro).",
-                "مرحله ۲ آغاز شد: جایگاه دوم شهرها باز شد (۱۵ الکترو).",
-                PowerGridLogTone.STEP,
-            )
+            current = if (nextStep >= 3) {
+                appendLog(
+                    current,
+                    "Step 3 begins: third city slots open (20 Elektro) and market shifts to 6 plants.",
+                    "مرحله ۳ آغاز شد: جایگاه سوم شهرها باز شد (۲۰ الکترو) و بازار ۶ نیروگاهی شد.",
+                    PowerGridLogTone.STEP,
+                )
+            } else {
+                appendLog(
+                    current,
+                    "Step 2 begins: second city slots open (15 Elektro).",
+                    "مرحله ۲ آغاز شد: جایگاه دوم شهرها باز شد (۱۵ الکترو).",
+                    PowerGridLogTone.STEP,
+                )
+            }
         }
         val bureaucracy = current.copy(
             phase = PowerGridPhase.BUREAUCRACY,
@@ -626,14 +644,16 @@ object PowerGridEngine {
 
     private fun resolveBureaucracy(
         state: PowerGridMatchState,
-        action: PowerGridAction.ResolveBureaucracy,
+        playerId: String,
+        customPlan: com.example.games.powergrid.model.PowerGridPowerPlan?,
+        fuelBurnByPlant: Map<String, Map<PowerGridResource, Int>>,
     ): PowerGridActionResult {
         if (state.phase != PowerGridPhase.BUREAUCRACY) return fail(state, "Bureaucracy phase is not active.")
         val activeId = state.currentPhasePlayerId() ?: return fail(state, "No active player.")
-        if (action.playerId != activeId) return fail(state, "It is not your turn to collect income.")
-        val player = state.playerById(action.playerId)!!
-        val plan = PowerGridNetwork.powerPlan(state, player)
-        val updatedPlayer = PowerGridNetwork.applyPowerPlan(player, plan, state.modules)
+        if (playerId != activeId) return fail(state, "It is not your turn to collect income.")
+        val player = state.playerById(playerId)!!
+        val plan = customPlan ?: PowerGridNetwork.powerPlan(state, player)
+        val updatedPlayer = PowerGridNetwork.applyPowerPlan(player, plan, state.modules, fuelBurnByPlant)
         val updated = state.copy(
             players = state.players.map { if (it.id == player.id) updatedPlayer else it },
             lastBureaucracyEvent = PowerGridBureaucracyEvent(
@@ -831,6 +851,8 @@ object PowerGridEngine {
             step = state.step,
             pendingStep3 = state.pendingStep3,
             rules = PowerGridMapCatalog.specFor(state.map).rules,
+            seed = state.seed,
+            shuffleNonce = state.actionCounter,
         )
 
     private fun appendLog(

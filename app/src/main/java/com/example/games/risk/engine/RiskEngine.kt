@@ -1605,7 +1605,7 @@ object RiskEngine {
                 "REINFORCE",
             ),
         )
-        return RiskActionOutcome(nextState)
+        return withVictoryCheck(nextState, active.id)
     }
 
     private fun handleUndoReinforce(
@@ -1779,7 +1779,7 @@ object RiskEngine {
                     "CARD",
                 ),
             )
-            return RiskActionOutcome(nextState, cardSetTraded = true)
+            return withVictoryCheck(nextState, active.id, cardSetTraded = true)
         }
 
         // Classic / Secret Missions trade-in
@@ -1855,7 +1855,7 @@ object RiskEngine {
                 "CARD",
             ),
         )
-        return RiskActionOutcome(nextState, cardSetTraded = true)
+        return withVictoryCheck(nextState, active.id, cardSetTraded = true)
     }
 
     private fun handleAttack(
@@ -2511,6 +2511,9 @@ object RiskEngine {
         if (phase != RiskPhase.FORTIFY && phase != RiskPhase.STARTING_MANEUVER) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Not in Fortify or Starting Maneuver phase.")
         }
+        if (phase == RiskPhase.FORTIFY && active.fortifiesRemainingThisTurn <= 0) {
+            return RiskActionOutcome(state, accepted = false, errorMessage = "No fortify moves remaining this turn.")
+        }
         val fId = fromId ?: return RiskActionOutcome(state, accepted = false, errorMessage = "Select source territory.")
         val tId = toId ?: return RiskActionOutcome(state, accepted = false, errorMessage = "Select destination territory.")
         val reachable = reachableFortifyTargets(state, active.id, fId)
@@ -2592,6 +2595,20 @@ object RiskEngine {
         }
         if (!state.isRevisedMode() && active.cards.size >= 6 && state.remainingTroopSupplyForDraft(active.id) > 0) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "Trade a War Card set before ending turn.")
+        }
+        val preEndVictory = checkVictory(state, active.id)
+        if (preEndVictory != null) {
+            return RiskActionOutcome(
+                state = state.copy(
+                    phase = RiskPhase.GAME_OVER.name,
+                    winnerId = preEndVictory.winnerId,
+                    winReasonEn = preEndVictory.reasonEn,
+                    winReasonFa = preEndVictory.reasonFa,
+                    revision = state.revision + 1,
+                    battleLog = appendLog(state.battleLog, state.turnNumber, preEndVictory.reasonEn, "VICTORY"),
+                ),
+                newlyFinished = true,
+            )
         }
         // Award 1 War Card if at least 1 territory was conquered this turn OR Guaranteed Card reward is active
         var deck = state.cardDeck
@@ -2934,15 +2951,42 @@ object RiskEngine {
         return updated
     }
 
+    private fun withVictoryCheck(
+        state: RiskGameState,
+        candidatePlayerId: String,
+        cardSetTraded: Boolean = false,
+    ): RiskActionOutcome {
+        val victory = checkVictory(state, candidatePlayerId)
+        return if (victory != null) {
+            RiskActionOutcome(
+                state = state.copy(
+                    phase = RiskPhase.GAME_OVER.name,
+                    winnerId = victory.winnerId,
+                    winReasonEn = victory.reasonEn,
+                    winReasonFa = victory.reasonFa,
+                    battleLog = appendLog(state.battleLog, state.turnNumber, victory.reasonEn, "VICTORY"),
+                ),
+                newlyFinished = true,
+                cardSetTraded = cardSetTraded,
+            )
+        } else {
+            RiskActionOutcome(state = state, cardSetTraded = cardSetTraded)
+        }
+    }
+
     private fun appendLog(
         log: List<RiskLogEntry>,
         turn: Int,
         summary: String,
         category: String,
-    ): List<RiskLogEntry> = (log + RiskLogEntry(
-        id = "rlog_${UUID.randomUUID().toString().take(8)}",
-        turn = turn,
-        summary = summary,
-        category = category,
-    )).takeLast(120)
+    ): List<RiskLogEntry> {
+        val nextSeq = (log.lastOrNull()?.id?.substringAfterLast('_')?.toIntOrNull() ?: log.size) + 1
+        val hash = (summary.hashCode() * 31 + category.hashCode()).toUInt().toString(16)
+        return (log + RiskLogEntry(
+            id = "rlog_${turn}_${hash}_$nextSeq",
+            turn = turn,
+            summary = summary,
+            category = category,
+        )).takeLast(120)
+    }
 }

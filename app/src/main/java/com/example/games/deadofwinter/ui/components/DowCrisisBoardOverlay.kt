@@ -441,7 +441,11 @@ fun DowCrisisBoardOverlay(
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     state.crisisContributions.forEach { contrib ->
-                                        val contributorName = state.playerById(contrib.playerId)?.name ?: contrib.playerId
+                                        val contributorName = if (contrib.playerId.startsWith("HIDDEN_")) {
+                                            strings.t("Anonymous", "ناشناس")
+                                        } else {
+                                            state.playerById(contrib.playerId)?.name ?: contrib.playerId
+                                        }
                                         Surface(
                                             shape = RoundedCornerShape(999.dp),
                                             color = DeadOfWinterPalette.SnowdriftPaperEdge,

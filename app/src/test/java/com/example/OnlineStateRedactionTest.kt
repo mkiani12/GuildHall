@@ -55,7 +55,7 @@ import org.junit.Test
 import kotlin.random.Random
 
 /**
- * Verifies GAME-01 across all 10 GuildHall games:
+ * Verifies GAME-01 across all 12 GuildHall games:
  * 1. Public `boardState` maps always carry `publicRedacted = true` and strip hidden hands,
  *    undealt decks, secret objectives, and RNG seeds.
  * 2. Per-seat `privateSeats` payloads give each guest ONLY their own hidden state while

@@ -29,8 +29,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Casino
-import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
@@ -589,7 +589,7 @@ fun RiskMatchWorkspaceScreen(
                                         .background(if (displayPhase == RiskPhase.ATTACK) LacquerRed else indicatorColor),
                                 )
                                 Icon(
-                                    imageVector = Icons.Default.ChevronLeft,
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                                     contentDescription = if (strings.isPersian) "باز کردن پنل فرماندهی" else "Expand Command Dock",
                                     tint = IvoryCardSurface,
                                     modifier = Modifier.size(22.dp),

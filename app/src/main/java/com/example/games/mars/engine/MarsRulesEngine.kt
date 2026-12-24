@@ -740,16 +740,16 @@ object MarsRulesEngine {
                 if (!canAdd && !canSpend) return false
             }
             "MOHOLE_LAKE_ACT" -> {
-                val hasTarget = player.playedCardIds.any { cid ->
-                    cid != cardId && MarsCardCatalog.get(cid)?.cardResourceType in setOf(CardResourceType.MICROBE, CardResourceType.ANIMAL)
+                val hasTarget = resourceHolderIds(player).any { cid ->
+                    cid != cardId && cardResourceTypeOf(cid) in setOf(CardResourceType.MICROBE, CardResourceType.ANIMAL)
                 }
                 if (!hasTarget) return false
             }
             "MARTIAN_ZOO_ACT" -> if ((player.cardResources[cardId] ?: 0) < 1) return false
         }
         if (act.addTargetCardResourceType != CardResourceType.NONE) {
-            val hasTarget = player.playedCardIds.any { cid ->
-                MarsCardCatalog.get(cid)?.cardResourceType == act.addTargetCardResourceType
+            val hasTarget = resourceHolderIds(player).any { cid ->
+                cardResourceTypeOf(cid) == act.addTargetCardResourceType
             }
             if (!hasTarget) return false
         }
@@ -760,6 +760,24 @@ object MarsRulesEngine {
         }
         return true
     }
+
+    private fun cardResourceTypeOf(holderId: String): CardResourceType {
+        MarsCardCatalog.get(holderId)?.cardResourceType?.let { type ->
+            if (type != CardResourceType.NONE) return type
+        }
+        return when (holderId) {
+            MarsCorpCatalog.RECYCLON -> CardResourceType.MICROBE
+            MarsCorpCatalog.ARKLIGHT -> CardResourceType.ANIMAL
+            else -> CardResourceType.NONE
+        }
+    }
+
+    private fun resourceHolderIds(player: MarsPlayerState): List<String> =
+        if (cardResourceTypeOf(player.corporationId) != CardResourceType.NONE) {
+            player.playedCardIds + player.corporationId
+        } else {
+            player.playedCardIds
+        }
 
     private fun eligibleStealCardTargets(
         state: MarsMatchState,
@@ -775,9 +793,7 @@ object MarsRulesEngine {
             }
             for ((cid, count) in owner.cardResources) {
                 if (count <= 0 || cid == sourceCardId) continue
-                val matchesType = MarsCardCatalog.get(cid)?.cardResourceType == resourceType ||
-                    (cid == MarsCorpCatalog.RECYCLON && resourceType == CardResourceType.MICROBE)
-                if (matchesType) {
+                if (cardResourceTypeOf(cid) == resourceType) {
                     targets += owner.id to cid
                 }
             }
@@ -1142,8 +1158,9 @@ object MarsRulesEngine {
         if (prelude.placeTile != null) {
             val validHexes = validHexesForCardTile(working, playerId, prelude)
             if (validHexes.isNotEmpty()) {
-                working = working.copy(
-                    pendingPrompt = MarsPendingPrompt(
+                working = enqueuePrompt(
+                    working,
+                    MarsPendingPrompt(
                         kind = MarsPromptKind.PLACE_TILE,
                         playerId = playerId,
                         sourceCardId = prelude.id,
@@ -1159,8 +1176,9 @@ object MarsRulesEngine {
             val oceansToPlace = minOf(prelude.oceanCount, MAX_OCEANS - working.oceansPlaced)
             val validOceans = TharsisAtlas.validHexIdsForTile(MarsTileType.OCEAN, playerId, working.hexes)
             if (validOceans.isNotEmpty()) {
-                working = working.copy(
-                    pendingPrompt = MarsPendingPrompt(
+                working = enqueuePrompt(
+                    working,
+                    MarsPendingPrompt(
                         kind = MarsPromptKind.PLACE_OCEAN,
                         playerId = playerId,
                         sourceCardId = prelude.id,
@@ -2082,8 +2100,9 @@ object MarsRulesEngine {
                 }
             }
             "ELECTRO_CATAPULT" -> {
-                working = working.copy(
-                    pendingPrompt = MarsPendingPrompt(
+                working = enqueuePrompt(
+                    working,
+                    MarsPendingPrompt(
                         kind = MarsPromptKind.ELECTRO_CATAPULT_SELL,
                         playerId = player.id,
                         sourceCardId = cardId,
@@ -3433,6 +3452,31 @@ object MarsRulesEngine {
                         queuedPrompts = remaining,
                     )
                 }
+                if (head.kind == MarsPromptKind.PLACE_TILE) {
+                    val refreshedHexes = head.sourceCardId?.let { MarsCardCatalog.get(it) }?.let { cardSpec ->
+                        validHexesForCardTile(state, head.playerId, cardSpec)
+                    } ?: head.tileType?.let { tileType ->
+                        TharsisAtlas.validHexIdsForTile(tileType, head.playerId, state.hexes)
+                    } ?: head.validHexIds.filter { hid ->
+                        val hex = state.hexes.firstOrNull { it.id == hid }
+                        hex != null && hex.tileType == null && (hex.landClaimedBy == null || hex.landClaimedBy == head.playerId)
+                    }
+                    if (refreshedHexes.isEmpty()) continue
+                    return state.copy(
+                        pendingPrompt = head.copy(validHexIds = refreshedHexes),
+                        queuedPrompts = remaining,
+                    )
+                }
+                if (head.kind == MarsPromptKind.LAND_CLAIM) {
+                    val refreshedHexes = state.hexes
+                        .filter { !it.isOffBoard && !it.isOceanReserved && it.tileType == null && it.landClaimedBy == null }
+                        .map { it.id }
+                    if (refreshedHexes.isEmpty()) continue
+                    return state.copy(
+                        pendingPrompt = head.copy(validHexIds = refreshedHexes),
+                        queuedPrompts = remaining,
+                    )
+                }
                 return state.copy(
                     pendingPrompt = head,
                     queuedPrompts = remaining,
@@ -3873,6 +3917,8 @@ object MarsRulesEngine {
         val hexIdx = state.hexes.indexOfFirst { it.id == hexId }
         if (hexIdx < 0) return state
         val targetHex = state.hexes[hexIdx]
+        if (targetHex.tileType != null) return state
+        if (targetHex.landClaimedBy != null && targetHex.landClaimedBy != playerId) return state
 
         val owner = if (tileType == MarsTileType.OCEAN) null else playerId
         val updatedHex = targetHex.copy(tileType = tileType, ownerId = owner, landClaimedBy = null)
@@ -4518,8 +4564,9 @@ object MarsRulesEngine {
                     working = executeBlueCardAction(refreshed, refreshed.playerById(playerId)!!, targetCid, paymentOverride = null, consumeActionSlot = false)
                         .getOrDefault(working)
                 } else if (candidates.size > 1) {
-                    working = working.copy(
-                        pendingPrompt = MarsPendingPrompt(
+                    working = enqueuePrompt(
+                        working,
+                        MarsPendingPrompt(
                             kind = MarsPromptKind.CHOOSE_REFRESH_ACTION_CARD,
                             playerId = playerId,
                             sourceCardId = card.id,
@@ -4575,8 +4622,9 @@ object MarsRulesEngine {
                 }
             }
             "LUNAR_EXPORTS" -> {
-                working = working.copy(
-                    pendingPrompt = MarsPendingPrompt(
+                working = enqueuePrompt(
+                    working,
+                    MarsPendingPrompt(
                         kind = MarsPromptKind.CHOOSE_OPTION,
                         playerId = playerId,
                         sourceCardId = card.id,
@@ -4605,7 +4653,7 @@ object MarsRulesEngine {
         count: Int,
     ): MarsMatchState {
         val player = state.playerById(playerId) ?: return state
-        val targets = player.playedCardIds.filter { MarsCardCatalog.get(it)?.cardResourceType == type }
+        val targets = resourceHolderIds(player).filter { cardResourceTypeOf(it) == type }
         if (targets.isEmpty()) return state
         val chosen = targets.first()
         return updatePlayer(state, playerId) { p ->
@@ -4622,19 +4670,20 @@ object MarsRulesEngine {
         sourceCardId: String = "",
     ): MarsMatchState {
         val player = state.playerById(playerId) ?: return state
-        val targets = player.playedCardIds.filter { cid ->
-            cid != excludeCardId && MarsCardCatalog.get(cid)?.cardResourceType in types
+        val targets = resourceHolderIds(player).filter { cid ->
+            cid != excludeCardId && cardResourceTypeOf(cid) in types
         }
         if (targets.isEmpty()) return state
-        if (targets.size == 1 || state.pendingPrompt != null) {
+        if (targets.size == 1) {
             val chosen = targets.first()
             return updatePlayer(state, playerId) { p ->
                 p.copy(cardResources = p.cardResources + (chosen to ((p.cardResources[chosen] ?: 0) + count)))
             }
         }
         val srcSpec = MarsCardCatalog.get(sourceCardId)
-        return state.copy(
-            pendingPrompt = MarsPendingPrompt(
+        return enqueuePrompt(
+            state,
+            MarsPendingPrompt(
                 kind = MarsPromptKind.CHOOSE_CARD_FOR_RESOURCE,
                 playerId = playerId,
                 sourceCardId = sourceCardId,

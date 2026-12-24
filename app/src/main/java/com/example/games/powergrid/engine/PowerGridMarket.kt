@@ -41,9 +41,6 @@ object PowerGridMarket {
                     remaining -= add
                 }
             }
-            if (remaining > 0) {
-                mapSlots[1] = (mapSlots[1] ?: 0) + remaining
-            }
             slots[resource] = mapSlots
         }
 

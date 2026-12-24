@@ -185,7 +185,7 @@ internal fun ChokepointMapDrill(
                                 x = (w * node.xFrac - 54.dp).coerceIn(6.dp, w - 114.dp),
                                 y = (h * node.yFrac - 20.dp).coerceIn(6.dp, h - 46.dp),
                             )
-                            .heightIn(min = 40.dp)
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .clickable {
                                 if (node.isBorder) {
@@ -759,7 +759,7 @@ internal fun DiceCombatLabDrill(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 42.dp)
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .clickable(enabled = enabled) {
                                 haptics.cardTap()

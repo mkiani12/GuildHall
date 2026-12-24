@@ -2,7 +2,7 @@ package com.example.core.multiplayer
 
 /**
  * Canonical GuildHall multiplayer disconnect grace policy, bot-takeover timer math,
- * and seat-reclaim state tracker shared by all 10 games.
+ * and seat-reclaim state tracker shared by all 12 games.
  *
  * Platform contract:
  * 1. When a human seat disconnects in Nearby P2P or Online Firestore play, start a 90-second

@@ -496,7 +496,7 @@ fun PowerGridSetupScreen(
                 border = BorderStroke(1.1.dp, PowerGridTokens.Brass.copy(alpha = 0.65f)),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("powergrid_lobby_how_to_play_btn"),
             ) {
-                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, tint = PowerGridTokens.BrassBright, modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, tint = PowerGridTokens.accentGold, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.size(8.dp))
                 Text(localized.howToPlay, color = PowerGridTokens.uiTextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
             }
@@ -540,7 +540,7 @@ fun PowerGridSetupScreen(
                         }
                         Text(
                             text = localized.digits(uiState.seats.size),
-                            color = PowerGridTokens.BrassBright,
+                            color = PowerGridTokens.accentGold,
                             fontFamily = PowerGridTokens.monoFont(),
                             fontWeight = FontWeight.Black,
                             fontSize = 17.sp,
@@ -650,7 +650,7 @@ fun PowerGridSeatRow(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(
                         text = if (seat.isBot) strings.botSeat else strings.humanSeat,
-                        color = if (seat.isBot) PowerGridTokens.BrassBright else PowerGridTokens.positiveText,
+                        color = if (seat.isBot) PowerGridTokens.accentGold else PowerGridTokens.positiveText,
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.Black,
                     )
@@ -697,7 +697,7 @@ fun PowerGridSeatRow(
                         ) {
                             Text(
                                 text = strings.digits(seat.botLevel),
-                                color = PowerGridTokens.BrassBright,
+                                color = PowerGridTokens.accentGold,
                                 fontFamily = PowerGridTokens.monoFont(),
                                 fontWeight = FontWeight.Black,
                                 fontSize = 10.sp,
@@ -893,7 +893,7 @@ fun PowerGridNearbyLobbyScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(table.tableName, color = PowerGridTokens.uiTextPrimary, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(strings.joinLabel, color = PowerGridTokens.BrassBright, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                            Text(strings.joinLabel, color = PowerGridTokens.accentGold, fontWeight = FontWeight.Black, fontSize = 11.sp)
                         }
                     }
                 }
@@ -976,7 +976,7 @@ fun PowerGridTutorialScreen(
         bottomBar = {
             GuildLobbyBottomBar(
                 leftSummary = strings.t("5 steps", "۵ گام"),
-                rightSummary = strings.t("20 maps · 10 modules", "۲۰ نقشه · ۱۰ ماژول"),
+                rightSummary = strings.t("Germany · 10 modules", "آلمان · ۱۰ ماژول"),
                 ctaLabel = strings.tutorialStartSetup,
                 ctaIcon = Icons.Default.PlayArrow,
                 ctaTestTag = "powergrid_tutorial_start_btn",
@@ -1019,14 +1019,14 @@ fun PowerGridTutorialScreen(
                         ) {
                             Text(
                                 text = strings.digits(number),
-                                color = PowerGridTokens.BrassBright,
+                                color = PowerGridTokens.accentGold,
                                 fontFamily = PowerGridTokens.monoFont(),
                                 fontWeight = FontWeight.Black,
                                 fontSize = 12.sp,
                             )
                         }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(title, color = PowerGridTokens.BrassBright, fontWeight = FontWeight.Black, fontSize = 13.sp)
+                            Text(title, color = PowerGridTokens.accentGold, fontWeight = FontWeight.Black, fontSize = 13.sp)
                             Text(body, color = PowerGridTokens.uiTextMuted, fontSize = 10.5.sp, lineHeight = 15.sp)
                         }
                     }
@@ -1043,7 +1043,7 @@ fun PowerGridTutorialScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(Icons.Default.Bolt, contentDescription = null, tint = PowerGridTokens.BrassBright, modifier = Modifier.size(24.dp))
+                    Icon(Icons.Default.Bolt, contentDescription = null, tint = PowerGridTokens.accentGold, modifier = Modifier.size(24.dp))
                     Text(
                         text = strings.tagline,
                         color = PowerGridTokens.uiTextPrimary,

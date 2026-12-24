@@ -1320,7 +1320,7 @@ private fun RefinedGenrePill(
     ) {
         Box(
             modifier = Modifier
-                .height(38.dp)
+                .heightIn(min = 38.dp)
                 .shadow(if (selected) 4.dp else 1.dp, chipShape)
                 .clip(chipShape)
                 .background(bgBrush)
@@ -1329,7 +1329,7 @@ private fun RefinedGenrePill(
                     color = if (selected) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.38f),
                     shape = chipShape,
                 )
-                .padding(horizontal = 13.dp),
+                .padding(horizontal = 13.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
             Row(
@@ -1557,10 +1557,10 @@ private fun SmallFilterToggleChip(
                 width = 1.dp,
                 color = if (selected) BurnishedGoldBright else BurnishedGold.copy(alpha = 0.28f),
             ),
-            modifier = Modifier.height(34.dp),
+            modifier = Modifier.heightIn(min = 34.dp),
         ) {
             Box(
-                modifier = Modifier.padding(horizontal = 11.dp),
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

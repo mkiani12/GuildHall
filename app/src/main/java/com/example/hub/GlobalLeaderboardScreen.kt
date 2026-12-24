@@ -222,7 +222,7 @@ fun GlobalLeaderboardTabContent(
                     }
                 }
             } else {
-                // 2. Game Filter Scrollable Chips (All Games + all 10 GuildHall titles)
+                // 2. Game Filter Scrollable Chips (All Games + all 12 GuildHall titles)
                 LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()

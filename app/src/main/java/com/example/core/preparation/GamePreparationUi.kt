@@ -47,10 +47,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Palette
@@ -1092,7 +1092,7 @@ fun GamePreparationMapDock(
                             modifier = Modifier.testTag("prep_map_dock_collapse_btn"),
                         ) {
                             Icon(
-                                imageVector = Icons.Default.ChevronRight,
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                 contentDescription = if (isPersian) {
                                     "جمع کردن پنل آماده‌سازی"
                                 } else {
@@ -1428,7 +1428,7 @@ private fun PrepCollapsedMapDock(
             verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             Icon(
-                imageVector = Icons.Default.ChevronLeft,
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                 contentDescription = if (isPersian) {
                     "باز کردن پنل آماده‌سازی"
                 } else {

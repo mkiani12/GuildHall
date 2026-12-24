@@ -303,7 +303,7 @@ fun PowerGridMatchScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(
                                 text = strings.roundStep(state.round, state.step),
-                                color = PowerGridTokens.BrassBright,
+                                color = PowerGridTokens.accentGold,
                                 fontFamily = PowerGridTokens.monoFont(),
                                 fontSize = 8.5.sp,
                                 fontWeight = FontWeight.Bold,
@@ -317,11 +317,11 @@ fun PowerGridMatchScreen(
                                 Surface(
                                     shape = RoundedCornerShape(999.dp),
                                     color = PowerGridTokens.Copper.copy(alpha = 0.18f),
-                                    border = BorderStroke(0.8.dp, PowerGridTokens.CopperBright.copy(alpha = 0.55f)),
+                                    border = BorderStroke(0.8.dp, PowerGridTokens.warningText.copy(alpha = 0.55f)),
                                 ) {
                                     Text(
                                         text = strings.phaseLabel(phase),
-                                        color = PowerGridTokens.CopperGlow,
+                                        color = PowerGridTokens.warningText,
                                         fontSize = 8.sp,
                                         fontWeight = FontWeight.Black,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp),
@@ -334,7 +334,7 @@ fun PowerGridMatchScreen(
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
                             text = strings.money(topCash),
-                            color = PowerGridTokens.BrassBright,
+                            color = PowerGridTokens.accentGold,
                             fontFamily = PowerGridTokens.monoFont(),
                             fontWeight = FontWeight.Black,
                             fontSize = 11.sp,
@@ -373,11 +373,11 @@ fun PowerGridMatchScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).testTag("powergrid_phase_banner"),
                     shape = RoundedCornerShape(12.dp),
                     color = PowerGridTokens.Copper.copy(alpha = 0.2f),
-                    border = BorderStroke(1.dp, PowerGridTokens.BrassBright.copy(alpha = 0.7f)),
+                    border = BorderStroke(1.dp, PowerGridTokens.accentGold.copy(alpha = 0.7f)),
                 ) {
                     Text(
                         text = phaseBanner.orEmpty(),
-                        color = PowerGridTokens.BrassBright,
+                        color = PowerGridTokens.accentGold,
                         fontWeight = FontWeight.Black,
                         fontSize = 11.sp,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -418,7 +418,7 @@ fun PowerGridMatchScreen(
                         text = disconnectedSeconds.entries.joinToString(" · ") { (id, seconds) ->
                             "${state.playerById(id)?.name ?: id}: ${strings.reconnectGraceLabel} ${strings.digits(seconds)}s"
                         },
-                        color = PowerGridTokens.BrassBright,
+                        color = PowerGridTokens.accentGold,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -466,19 +466,19 @@ fun PowerGridMatchScreen(
                                 onReconnectNearby?.invoke()
                             },
                             enabled = !nearbyState.reconnecting && onReconnectNearby != null,
-                            border = BorderStroke(1.dp, PowerGridTokens.BrassBright.copy(alpha = 0.7f)),
+                            border = BorderStroke(1.dp, PowerGridTokens.accentGold.copy(alpha = 0.7f)),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.heightIn(min = 48.dp).testTag("powergrid_nearby_reconnect_btn"),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
                                 contentDescription = null,
-                                tint = PowerGridTokens.BrassBright,
+                                tint = PowerGridTokens.accentGold,
                                 modifier = Modifier.size(15.dp),
                             )
                             Text(
                                 text = " ${appStrings.nearbyReconnectBtn}",
-                                color = PowerGridTokens.BrassBright,
+                                color = PowerGridTokens.accentGold,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Black,
                             )
@@ -587,7 +587,7 @@ fun PowerGridMatchScreen(
                                             } else {
                                                 option.reason ?: strings.t("Cannot build here.", "ساخت در اینجا ممکن نیست.")
                                             },
-                                            color = if (option.legal) PowerGridTokens.CopperGlow else PowerGridTokens.dangerText,
+                                            color = if (option.legal) PowerGridTokens.warningText else PowerGridTokens.dangerText,
                                             fontSize = 9.sp,
                                             lineHeight = 12.sp,
                                             fontWeight = FontWeight.Bold,
@@ -792,6 +792,15 @@ fun PowerGridMatchScreen(
                                     player = activePlayer,
                                     strings = strings,
                                     onCollect = { viewModel.performAction(PowerGridAction.ResolveBureaucracy(activePlayer.id)) },
+                                    onProduce = { plantIds, fuelMix ->
+                                        viewModel.performAction(
+                                            PowerGridAction.ProduceElectricity(
+                                                playerId = activePlayer.id,
+                                                activatedPlantIds = plantIds,
+                                                fuelBurnByPlant = fuelMix,
+                                            ),
+                                        )
+                                    },
                                     animationsEnabled = motionEnabled,
                                 )
                             } else {
@@ -1016,9 +1025,9 @@ private fun PowerGridWaitingPanel(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (botThinking) {
-                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = PowerGridTokens.BrassBright)
+                CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = PowerGridTokens.accentGold)
             } else {
-                Icon(Icons.Default.Bolt, contentDescription = null, tint = PowerGridTokens.BrassBright, modifier = Modifier.size(22.dp))
+                Icon(Icons.Default.Bolt, contentDescription = null, tint = PowerGridTokens.accentGold, modifier = Modifier.size(22.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(

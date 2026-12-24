@@ -1450,14 +1450,21 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { it.copy(nearbyRoster = emptyList()) }
     }
 
+    private fun maxNearbySeats(rules: HeartsRules): Int = minOf(
+        rules.maxPlayers(),
+        GameCatalog.gameById(GameCatalog.HEARTS_ID)?.maxPlayers ?: 5,
+        5,
+    )
+
     fun startNearbyMatchAsHost() {
         val current = _uiState.value
         if (nearbyState.value.role != NearbyRole.HOST) return
         val hostId = current.localPlayerId.ifBlank { "hearts_host" }
+        val maxSeats = maxNearbySeats(current.rules)
         val targetCount = maxOf(
             current.nearbyRoster.size + 1,
-            current.playerCount.coerceIn(current.rules.minPlayers(), current.rules.maxPlayers()),
-        ).coerceIn(current.rules.minPlayers(), current.rules.maxPlayers())
+            current.playerCount.coerceIn(current.rules.minPlayers(), maxSeats),
+        ).coerceIn(current.rules.minPlayers(), maxSeats)
         val roster = padSeatsForCount(
             seats = current.nearbyRoster,
             targetCount = targetCount,
@@ -1494,6 +1501,10 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
                 botThinking = actionableBotSeat(state) != null,
             )
         }
+        nearbyManager.lockMatchSeats(
+            allowedHumanPlayerIds = state.players.filterNot { it.isBot }.map { it.id }.toSet(),
+            botPlayerIds = state.players.filter { it.isBot }.map { it.id }.toSet(),
+        )
         nearbyManager.updateHostMatchStatus(true)
         sendNearbyStateToAll(state)
         nearbyManager.broadcastRoster(roster = roster, voiceChatEnabled = current.nearbyVoiceChatEnabled)
@@ -1629,17 +1640,28 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
         }
 
         val existing = _uiState.value.nearbyRoster
+        val maxGuests = (maxNearbySeats(_uiState.value.rules) - 1).coerceAtLeast(1)
+        val withoutSender = existing.filterNot { it.id == playerId }
+        if (withoutSender.size >= maxGuests) {
+            nearbyManager.sendJoinRejected(
+                endpointId = endpointId,
+                gameId = GameCatalog.HEARTS_ID,
+                message = "This Hearts table is already full.",
+            )
+            nearbyManager.disconnectEndpoint(endpointId)
+            return
+        }
         val candidate = LobbySeat(
             id = playerId,
             name = name,
-            colorIndex = existing.size % HeartsMatchState.MAX_PLAYERS,
+            colorIndex = withoutSender.size % maxNearbySeats(_uiState.value.rules),
             ready = true,
             host = false,
             avatarId = avatar,
             isBot = false,
             onlineUid = null,
         )
-        val roster = (existing.filterNot { it.id == playerId } + candidate).take(HeartsMatchState.MAX_PLAYERS)
+        val roster = (withoutSender + candidate).take(maxGuests)
         _uiState.update { it.copy(nearbyRoster = roster) }
         nearbyManager.broadcastRoster(roster = roster, voiceChatEnabled = _uiState.value.nearbyVoiceChatEnabled)
         nearbyManager.sendSeatAssigned(endpointId, GameCatalog.HEARTS_ID, playerId)

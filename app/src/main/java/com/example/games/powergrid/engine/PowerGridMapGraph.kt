@@ -59,7 +59,7 @@ data class PowerGridMapGraph(
             if (cityId == targetCityId) break
             for (edge in neighbors(cityId)) {
                 val next = if (edge.a == cityId) edge.b else edge.a
-                val candidate = distance + edge.baseCost.coerceAtLeast(0)
+                val candidate = distance + edgeCost(edge, costDelta)
                 if (candidate < (distances[next] ?: Int.MAX_VALUE)) {
                     distances[next] = candidate
                     previous[next] = cityId
@@ -68,7 +68,8 @@ data class PowerGridMapGraph(
             }
         }
         val rawTotal = distances[targetCityId] ?: return null
-        val adjustedTotal = (rawTotal + costDelta).coerceIn(0, spec.rules.maxConnectionCost)
+        val pathCap = spec.rules.maxPathConnectionCost
+        val adjustedTotal = if (pathCap != null) rawTotal.coerceIn(0, pathCap) else rawTotal.coerceAtLeast(0)
         val path = mutableListOf(targetCityId)
         var cursor = targetCityId
         while (previous[cursor] != null) {

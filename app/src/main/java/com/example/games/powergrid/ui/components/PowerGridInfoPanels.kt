@@ -194,7 +194,7 @@ fun PowerGridOperatingNotePanel(
                     Text(
                         text = "${strings.operatingNoteModules}: " +
                             state.modules.map { strings.module(it) }.joinToString(" · "),
-                        color = PowerGridTokens.CopperGlow,
+                        color = PowerGridTokens.warningText,
                         fontSize = 8.5.sp,
                         lineHeight = 12.sp,
                         fontWeight = FontWeight.Bold,
@@ -205,7 +205,7 @@ fun PowerGridOperatingNotePanel(
             if (fabled != null) {
                 Text(
                     text = "${strings.fabledChapterLabel}: ${strings.fabledCard(fabled)} — ${strings.fabledCardDescription(fabled)}",
-                    color = PowerGridTokens.BrassBright,
+                    color = PowerGridTokens.accentGold,
                     fontSize = 9.sp,
                     lineHeight = 12.sp,
                     fontWeight = FontWeight.Bold,

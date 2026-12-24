@@ -93,7 +93,7 @@ fun PowerGridRulesDialog(
                             .background(PowerGridTokens.Copper.copy(alpha = 0.18f)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, tint = PowerGridTokens.BrassBright)
+                        Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, tint = PowerGridTokens.accentGold)
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -128,7 +128,7 @@ fun PowerGridRulesDialog(
                     ) {
                         Text(
                             text = "${strings.mapRuleLabel}: $mapRule",
-                            color = PowerGridTokens.BrassBright,
+                            color = PowerGridTokens.accentGold,
                             fontSize = 10.5.sp,
                             lineHeight = 14.sp,
                             fontWeight = FontWeight.Bold,
@@ -165,7 +165,7 @@ private fun PowerGridRulesSection(title: String, body: String) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = title,
-            color = PowerGridTokens.BrassBright,
+            color = PowerGridTokens.accentGold,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Black,
         )
@@ -232,7 +232,7 @@ fun PowerGridLogDialog(
                         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text(
                                 text = "${strings.roundStep(entry.round, entry.step)} · ${entry.tone.name}",
-                                color = PowerGridTokens.BrassBright,
+                                color = PowerGridTokens.accentGold,
                                 fontSize = 8.sp,
                                 fontWeight = FontWeight.Black,
                             )
@@ -262,7 +262,9 @@ fun PowerGridEndGameDialog(
     var revealed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { revealed = true }
     val scores = if (state.finalScores.isNotEmpty()) state.finalScores else emptyList()
-    val winner = scores.firstOrNull()
+    val champions = scores.filter { it.rank == 1 }.ifEmpty { listOfNotNull(scores.firstOrNull()) }
+    val winner = champions.firstOrNull()
+    val championNames = champions.joinToString(" & ") { it.playerName }
     GuildEdgeToEdgeDialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier
@@ -272,7 +274,7 @@ fun PowerGridEndGameDialog(
                 .testTag("powergrid_end_dialog"),
             shape = RoundedCornerShape(26.dp),
             color = PowerGridTokens.uiSurface,
-            border = BorderStroke(1.8.dp, PowerGridTokens.BrassBright.copy(alpha = 0.75f)),
+            border = BorderStroke(1.8.dp, PowerGridTokens.accentGold.copy(alpha = 0.75f)),
             tonalElevation = 10.dp,
         ) {
             Column(
@@ -283,7 +285,7 @@ fun PowerGridEndGameDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = PowerGridTokens.BrassBright, modifier = Modifier.size(44.dp))
+                Icon(Icons.Default.EmojiEvents, contentDescription = null, tint = PowerGridTokens.accentGold, modifier = Modifier.size(44.dp))
                 Text(
                     text = strings.finalStandingsTitle,
                     color = PowerGridTokens.uiTextPrimary,
@@ -293,8 +295,8 @@ fun PowerGridEndGameDialog(
                 )
                 if (winner != null) {
                     Text(
-                        text = "${strings.winnerLabel}: ${winner.playerName}",
-                        color = PowerGridTokens.BrassBright,
+                        text = "${strings.winnerLabel}: $championNames",
+                        color = PowerGridTokens.accentGold,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 14.sp,
                         textAlign = TextAlign.Center,
@@ -302,7 +304,7 @@ fun PowerGridEndGameDialog(
                     Text(
                         text = "${strings.powerableCitiesLabel}: ${winner.powerableCities} · ${strings.money(winner.money)} · ${strings.cityCount(winner.cityCount)}",
                         color = PowerGridTokens.uiTextMuted,
-                        fontSize = 10.5.sp,
+                        fontSize = 11.sp,
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -327,7 +329,7 @@ fun PowerGridEndGameDialog(
                         color = if (index == 0) PowerGridTokens.Brass.copy(alpha = 0.18f) else PowerGridTokens.uiSurfaceAlt.copy(alpha = 0.78f),
                         border = BorderStroke(
                             1.dp,
-                            if (index == 0) PowerGridTokens.BrassBright else PowerGridTokens.uiBorder,
+                            if (index == 0) PowerGridTokens.accentGold else PowerGridTokens.uiBorder,
                         ),
                     ) {
                         Row(
@@ -367,7 +369,7 @@ fun PowerGridEndGameDialog(
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
                                     text = strings.money(score.money),
-                                    color = PowerGridTokens.BrassBright,
+                                    color = PowerGridTokens.accentGold,
                                     fontFamily = PowerGridTokens.monoFont(),
                                     fontWeight = FontWeight.Black,
                                     fontSize = 11.sp,
@@ -438,7 +440,7 @@ fun PowerGridHandoffOverlay(
                 .padding(20.dp),
             shape = RoundedCornerShape(24.dp),
             color = PowerGridTokens.uiSurface,
-            border = BorderStroke(1.5.dp, PowerGridTokens.BrassBright.copy(alpha = 0.7f)),
+            border = BorderStroke(1.5.dp, PowerGridTokens.accentGold.copy(alpha = 0.7f)),
             tonalElevation = 12.dp,
         ) {
             Column(
@@ -446,7 +448,7 @@ fun PowerGridHandoffOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(Icons.Default.Bolt, contentDescription = null, tint = PowerGridTokens.BrassBright, modifier = Modifier.size(38.dp))
+                Icon(Icons.Default.Bolt, contentDescription = null, tint = PowerGridTokens.accentGold, modifier = Modifier.size(38.dp))
                 Text(
                     text = strings.passDeviceTitle,
                     color = PowerGridTokens.uiTextPrimary,

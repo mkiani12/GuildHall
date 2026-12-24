@@ -16,7 +16,7 @@
 - [x] Bite spread choice paths (KILL and ROLL)
 - [x] Multiple full bot-driven games from start to finish, iterate on bugs found
 - [x] Run scenarios on emulator, capture logs/screenshots, iterate on UI/UX glitches
-- [x] Final full test suite green
+- [x] Final full test suite green (2026-12-17 DoW sweep snapshot; see `docs/DEEPSEEK_REVIEW_RESPONSE.md` for ongoing cross-game verification)
 
 ## User-reported issues (batch 2)
 - [x] Search-extra ability (e.g. look at one extra card at Grocery Store and keep an extra card) must clearly show what happened when triggered/used; no confusing silent "ability happened" action
@@ -68,7 +68,7 @@
 
 ## Latest phone-log bug sweep (2026-12-17)
 - Captured phone logcat to `/tmp/phone_logs/logcat_all.txt`; confirmed old APK re-ran searches repeatedly with the same survivor/die and attributed resolve-search story to Thomas Heart instead of Talia Jones.
-- Search flow corrected: one die per search reveals 1 card; during the pending reveal the player may Keep or Make Noise (1 noise token = 1 extra card, max 3 noise at the location); second search requires another die. Removed pre-search noise selectors and old free-repeat UI. Covered by rewritten `DowRepeatedSearchTest` plus updated search/panic/UI tests.
+- Search flow corrected: one die per search reveals 1 card (plus any pre-selected extra noise tokens from `DowBoardFloatingControls` capped by location noise slots and deck size); during the pending reveal the player may Keep or Make Noise (1 noise token = 1 extra card, max 3 noise at the location); second search requires another die. Removed old free-repeat UI. Covered by rewritten `DowRepeatedSearchTest` plus `ReviewAuditRegressionTest`.
 - Talia Jones ability now displays a private "Crisis Deck Peek" popup with the actual top crisis cards (plus engine log); search-resolve story uses the pending-search survivor (Talia, not Thomas).
 - Thomas Heart corrected from duplicated Talia crisis-peek text to his colony defense ability: "(5+) Once per round you may kill 2 zombies at the colony. Do not roll for exposure."
 - Story and Secret HUD popups are centered floating cards with no background/dim; overlays moved out of main Column so the map never collapses behind them.

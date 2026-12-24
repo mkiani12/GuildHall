@@ -40,7 +40,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.imageResource
+import com.example.core.ui.rememberAsyncDrawableBitmap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -342,10 +342,10 @@ fun DowExposureRollOverlay(
     }
     val timeline = remember(eventId) { Animatable(0f) }
     val throwSim = remember(eventId) { ExposureThrowSim(eventId) }
-    val blankFaceArt = ImageBitmap.imageResource(R.drawable.img_dow_die_face_blank)
-    val woundFaceArt = ImageBitmap.imageResource(R.drawable.img_dow_die_face_wound)
-    val frostbiteFaceArt = ImageBitmap.imageResource(R.drawable.img_dow_die_face_frostbite)
-    val bittenFaceArt = ImageBitmap.imageResource(R.drawable.img_dow_die_face_bite)
+    val blankFaceArt = rememberAsyncDrawableBitmap(R.drawable.img_dow_die_face_blank, reqWidthPx = 256, reqHeightPx = 256)
+    val woundFaceArt = rememberAsyncDrawableBitmap(R.drawable.img_dow_die_face_wound, reqWidthPx = 256, reqHeightPx = 256)
+    val frostbiteFaceArt = rememberAsyncDrawableBitmap(R.drawable.img_dow_die_face_frostbite, reqWidthPx = 256, reqHeightPx = 256)
+    val bittenFaceArt = rememberAsyncDrawableBitmap(R.drawable.img_dow_die_face_bite, reqWidthPx = 256, reqHeightPx = 256)
     val faceArt = remember(blankFaceArt, woundFaceArt, frostbiteFaceArt, bittenFaceArt) {
         DowDieFaceArt(
             blank = blankFaceArt,
@@ -675,7 +675,7 @@ fun DowExposureRollOverlay(
                         text = strings.t("EXPOSURE ROLL · d12", "تاس مواجهه · d12"),
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.4.sp,
+                        letterSpacing = if (strings.isPersian) 0.sp else 1.4.sp,
                         color = DeadOfWinterArtPalette.C_FFFF8F99,
                         maxLines = 1,
                     )

@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.audio.rememberBoardHaptics
+import com.example.core.i18n.LocalAppStrings
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
@@ -1180,13 +1181,14 @@ private fun VintageLedgerSection(
                             CircleShape,
                         ),
                 )
+                val isPersian = LocalAppStrings.current.isPersian
                 Text(
-                    text = title.uppercase(),
+                    text = if (isPersian) title else title.uppercase(),
                     color = if (highlightedBorder) MonopolyPalette.MortgagedStampRed else MonopolyPalette.BoardWoodMid,
                     fontFamily = FontFamily.Serif,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Black,
-                    letterSpacing = 0.8.sp,
+                    letterSpacing = if (isPersian) 0.sp else 0.8.sp,
                 )
             }
             HorizontalDivider(color = MonopolyPalette.BrassDark.copy(alpha = 0.28f))

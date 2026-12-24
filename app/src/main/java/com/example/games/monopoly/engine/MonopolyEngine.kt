@@ -135,7 +135,9 @@ object MonopolyEngine {
                     spec.rents.getOrElse(prop.buildingLevel) { spec.rents.lastOrNull() ?: 0 }
                 } else {
                     val base = spec.rents.firstOrNull() ?: 0
-                    if (ownsFullColorGroup(state, ownerId, spec.group) && !groupHasAnyMortgaged(state, spec.group)) base * 2 else base
+                    // Official Hasbro rules: owning all properties in a color group doubles rent on
+                    // unimproved lots even if another lot in the group is mortgaged (only building is blocked).
+                    if (ownsFullColorGroup(state, ownerId, spec.group)) base * 2 else base
                 }
             }
             MonopolySpaceType.RAILROAD -> {
@@ -850,6 +852,13 @@ object MonopolyEngine {
         initiatorPlayerId: String?,
         isBankruptcyLiquidation: Boolean,
         pendingSpaces: List<Int>,
+        postLiquidationReturnPhase: String? = null,
+        postLiquidationDebtorWasActive: Boolean = true,
+        postLiquidationCollectCreditorId: String? = null,
+        postLiquidationCollectAmount: Int = 0,
+        postLiquidationCollectReasonEn: String = "",
+        postLiquidationCollectReasonFa: String = "",
+        postLiquidationRemainingCollectDebtorIds: List<String> = emptyList(),
     ): MonopolyGameState {
         val bidders = orderedBiddersStartingAfter(state, initiatorPlayerId)
         if (bidders.isEmpty()) {
@@ -866,6 +875,13 @@ object MonopolyEngine {
             isBankruptcyLiquidation = isBankruptcyLiquidation,
             pendingLiquidationSpaces = pendingSpaces,
             bidHistory = emptyList(),
+            postLiquidationReturnPhase = postLiquidationReturnPhase,
+            postLiquidationDebtorWasActive = postLiquidationDebtorWasActive,
+            postLiquidationCollectCreditorId = postLiquidationCollectCreditorId,
+            postLiquidationCollectAmount = postLiquidationCollectAmount,
+            postLiquidationCollectReasonEn = postLiquidationCollectReasonEn,
+            postLiquidationCollectReasonFa = postLiquidationCollectReasonFa,
+            postLiquidationRemainingCollectDebtorIds = postLiquidationRemainingCollectDebtorIds,
         )
         val next = state.copy(
             phase = MonopolyPhase.AUCTION.name,
@@ -996,11 +1012,45 @@ object MonopolyEngine {
                 initiatorPlayerId = null,
                 isBankruptcyLiquidation = true,
                 pendingSpaces = auction.pendingLiquidationSpaces.drop(1),
+                postLiquidationReturnPhase = auction.postLiquidationReturnPhase,
+                postLiquidationDebtorWasActive = auction.postLiquidationDebtorWasActive,
+                postLiquidationCollectCreditorId = auction.postLiquidationCollectCreditorId,
+                postLiquidationCollectAmount = auction.postLiquidationCollectAmount,
+                postLiquidationCollectReasonEn = auction.postLiquidationCollectReasonEn,
+                postLiquidationCollectReasonFa = auction.postLiquidationCollectReasonFa,
+                postLiquidationRemainingCollectDebtorIds = auction.postLiquidationRemainingCollectDebtorIds,
             )
         }
 
         if (auction.isBankruptcyLiquidation) {
-            return advanceToNextPlayer(next.copy(activeAuction = null))
+            val cleared = next.copy(activeAuction = null)
+            val resumedDebt = if (auction.postLiquidationRemainingCollectDebtorIds.isNotEmpty() &&
+                auction.postLiquidationCollectCreditorId != null
+            ) {
+                MonopolyDebtState(
+                    debtorId = "",
+                    creditorId = auction.postLiquidationCollectCreditorId,
+                    amount = auction.postLiquidationCollectAmount,
+                    reasonEn = auction.postLiquidationCollectReasonEn,
+                    reasonFa = auction.postLiquidationCollectReasonFa,
+                    returnPhase = auction.postLiquidationReturnPhase ?: MonopolyPhase.MANAGE_TURN.name,
+                    remainingCollectDebtorIds = auction.postLiquidationRemainingCollectDebtorIds,
+                )
+            } else {
+                null
+            }
+            val afterQueue = advanceCollectFromEachQueue(cleared, resumedDebt)
+            if (afterQueue.pendingDebt != null) {
+                return afterQueue
+            }
+            return if (auction.postLiquidationDebtorWasActive) {
+                advanceToNextPlayer(afterQueue)
+            } else {
+                afterQueue.copy(
+                    phase = auction.postLiquidationReturnPhase ?: nextPhaseAfterAction(afterQueue).name,
+                    revision = afterQueue.revision + 1,
+                )
+            }
         }
 
         return next.copy(
@@ -1387,6 +1437,13 @@ object MonopolyEngine {
             if (debtor.cash >= debt.amount) {
                 next = updatePlayer(next, nextDebtorId) { it.copy(cash = it.cash - debt.amount) }
                 next = updatePlayer(next, creditorId) { it.copy(cash = it.cash + debt.amount) }
+                val creditorName = next.playerById(creditorId)?.name ?: "Player"
+                next = appendLog(
+                    next,
+                    en = "${debtor.name} paid $${debt.amount} to $creditorName (${debt.reasonEn}).",
+                    fa = "${debtor.name} مبلغ ${debt.amount} دلار به $creditorName پرداخت کرد (${debt.reasonFa}).",
+                    actorId = nextDebtorId,
+                )
             } else {
                 return next.copy(
                     phase = MonopolyPhase.DEBT_RECOVERY.name,
@@ -1411,8 +1468,19 @@ object MonopolyEngine {
         if (currentPhase == MonopolyPhase.AUCTION || state.activeAuction != null) return state
         val debtor = state.playerById(playerId) ?: return state
         if (debtor.bankrupt) return state
-        // Bankruptcy requires an active pending debt belonging to this debtor.
+        // Bankruptcy requires an active pending debt belonging to this debtor that they cannot pay in cash.
         val debt = state.pendingDebt?.takeIf { it.debtorId == playerId } ?: return state
+        val payEachOthers = if (debt.payEachOtherAmount > 0) {
+            state.activeNonBankruptPlayers.filter { it.id != playerId }
+        } else {
+            emptyList()
+        }
+        val effectiveDebtAmount = if (debt.payEachOtherAmount > 0) {
+            payEachOthers.size * debt.payEachOtherAmount
+        } else {
+            debt.amount
+        }
+        if (debtor.cash >= effectiveDebtAmount) return state
         val creditorId = debt.creditorId
 
         val updatedProps = state.properties.toMutableMap()
@@ -1494,6 +1562,26 @@ object MonopolyEngine {
                 },
                 actorId = playerId,
             )
+        } else if (debt.payEachOtherAmount > 0 && payEachOthers.isNotEmpty() && liquidatedCash > 0) {
+            val baseShare = liquidatedCash / payEachOthers.size
+            var remainder = liquidatedCash % payEachOthers.size
+            for (other in payEachOthers) {
+                val share = baseShare + if (remainder > 0) {
+                    remainder--
+                    1
+                } else {
+                    0
+                }
+                if (share > 0) {
+                    next = updatePlayer(next, other.id) { it.copy(cash = it.cash + share) }
+                }
+            }
+            next = appendLog(
+                next,
+                en = "${debtor.name} declared bankruptcy! $$liquidatedCash distributed across ${payEachOthers.size} owed players.",
+                fa = "${debtor.name} ورشکست شد! مبلغ $liquidatedCash دلار بین ${payEachOthers.size} بازیکن طلبکار تقسیم شد.",
+                actorId = playerId,
+            )
         } else {
             next = appendLog(
                 next,
@@ -1528,6 +1616,13 @@ object MonopolyEngine {
                 initiatorPlayerId = null,
                 isBankruptcyLiquidation = true,
                 pendingSpaces = sorted.drop(1),
+                postLiquidationReturnPhase = debt.returnPhase,
+                postLiquidationDebtorWasActive = state.activePlayer?.id == playerId,
+                postLiquidationCollectCreditorId = debt.creditorId,
+                postLiquidationCollectAmount = debt.amount,
+                postLiquidationCollectReasonEn = debt.reasonEn,
+                postLiquidationCollectReasonFa = debt.reasonFa,
+                postLiquidationRemainingCollectDebtorIds = debt.remainingCollectDebtorIds,
             )
         }
 

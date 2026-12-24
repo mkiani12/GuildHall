@@ -751,7 +751,19 @@ class WingspanSessionViewModel(application: Application) : AndroidViewModel(appl
 
     fun syncOnlineRoom(room: OnlineRoomSummary?) {
         if (room == null || room.gameId != GameCatalog.WINGSPAN_ID) {
-            if (_uiState.value.isOnline) detachOnlineRuntime()
+            if (_uiState.value.isOnline) {
+                detachOnlineRuntime()
+                currentStateRevision = 0
+                _uiState.update {
+                    it.copy(
+                        matchState = null,
+                        activeOnlineRoomCode = null,
+                        activeOnlineHostUid = null,
+                        isBotThinking = false,
+                        playMode = GuildPlayMode.PASS_AND_PLAY,
+                    )
+                }
+            }
             return
         }
         val ui = _uiState.value
@@ -785,7 +797,7 @@ class WingspanSessionViewModel(application: Application) : AndroidViewModel(appl
                 activeOnlineHostUid = room.hostUid,
             )
         }
-        if (room.status != "IN_PROGRESS") {
+        if (room.status != "IN_PROGRESS" && room.status != "FINISHED") {
             ensureOnlineHostRuntime(room, uid)
             return
         }
@@ -1299,6 +1311,10 @@ class WingspanSessionViewModel(application: Application) : AndroidViewModel(appl
                 lastMessage = null,
             )
         }
+        nearbyManager.lockMatchSeats(
+            allowedHumanPlayerIds = state.players.filterNot { it.isBot }.map { it.id }.toSet(),
+            botPlayerIds = state.players.filter { it.isBot }.map { it.id }.toSet(),
+        )
         nearbyManager.updateHostMatchStatus(true)
         nearbyManager.broadcastRoster(roster = rosterSeats, voiceChatEnabled = ui.nearbyVoiceChatEnabled)
         broadcastRedactedNearbyState(state, voiceChatEnabled = ui.nearbyVoiceChatEnabled)

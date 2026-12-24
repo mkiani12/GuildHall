@@ -36,17 +36,17 @@ object PowerGridStateCodec {
     fun decodeState(json: String): PowerGridMatchState? = decodeEnvelope(json)?.state
 
     fun redactState(state: PowerGridMatchState, viewerPlayerId: String?): PowerGridMatchState {
-        if (state.phase == PowerGridPhase.GAME_OVER) return state.copy(seed = 0L)
+        if (state.phase == PowerGridPhase.GAME_OVER) return state.copy(seed = 0L, isRedacted = true)
         return state.copy(
             seed = 0L,
             pendingStep3 = false,
             plantDeck = List(state.plantDeck.size) { HIDDEN_PREFIX + it },
+            isRedacted = true,
         )
     }
 
     fun isRedactedState(state: PowerGridMatchState): Boolean =
-        state.plantDeck.any { it.startsWith(HIDDEN_PREFIX) } ||
-            (state.seed == 0L && state.phase != PowerGridPhase.GAME_OVER)
+        state.isRedacted || state.plantDeck.any { it.startsWith(HIDDEN_PREFIX) }
 
     fun encodeRedactedState(
         state: PowerGridMatchState,
@@ -115,6 +115,14 @@ object PowerGridStateCodec {
             )
             is PowerGridAction.EndBuildTurn -> PowerGridActionWire("END_BUILD_TURN", action.playerId)
             is PowerGridAction.ResolveBureaucracy -> PowerGridActionWire("RESOLVE_BUREAUCRACY", action.playerId)
+            is PowerGridAction.ProduceElectricity -> PowerGridActionWire(
+                type = "PRODUCE_ELECTRICITY",
+                playerId = action.playerId,
+                activatedPlantIds = action.activatedPlantIds,
+                fuelBurnByPlant = action.fuelBurnByPlant.mapValues { (_, mix) ->
+                    mix.mapKeys { it.key.name }
+                },
+            )
             is PowerGridAction.UseEspionage -> PowerGridActionWire("USE_ESPIONAGE", action.playerId)
             is PowerGridAction.BuySubstation -> PowerGridActionWire("BUY_SUBSTATION", action.playerId, plantId = action.plantId)
             is PowerGridAction.BuyStorageToken -> PowerGridActionWire("BUY_STORAGE_TOKEN", action.playerId, plantId = action.plantId)
@@ -144,6 +152,15 @@ object PowerGridStateCodec {
             }
             "END_BUILD_TURN" -> PowerGridAction.EndBuildTurn(playerId)
             "RESOLVE_BUREAUCRACY" -> PowerGridAction.ResolveBureaucracy(playerId)
+            "PRODUCE_ELECTRICITY" -> PowerGridAction.ProduceElectricity(
+                playerId = playerId,
+                activatedPlantIds = wire.activatedPlantIds.orEmpty().filter { it.isNotBlank() },
+                fuelBurnByPlant = wire.fuelBurnByPlant.orEmpty().mapValues { (_, mix) ->
+                    mix.mapNotNull { (key, qty) ->
+                        runCatching { PowerGridResource.valueOf(key) }.getOrNull()?.let { it to qty.coerceAtLeast(0) }
+                    }.toMap()
+                },
+            )
             "USE_ESPIONAGE" -> PowerGridAction.UseEspionage(playerId)
             "BUY_SUBSTATION" -> wire.plantId?.takeIf { it.isNotBlank() }?.let { PowerGridAction.BuySubstation(playerId, it) }
             "BUY_STORAGE_TOKEN" -> wire.plantId?.takeIf { it.isNotBlank() }?.let { PowerGridAction.BuyStorageToken(playerId, it) }
@@ -193,6 +210,7 @@ object PowerGridStateCodec {
         lastBureaucracyEvent = lastBureaucracyEvent?.let {
             PowerGridBureaucracyEventWire(it.playerId, it.poweredCities, it.payout, it.burned.mapKeys { e -> e.key.name })
         },
+        isRedacted = isRedacted,
     )
 
     private fun PowerGridStateWire.toDomain(): PowerGridMatchState {
@@ -254,6 +272,7 @@ object PowerGridStateCodec {
                     }.toMap(),
                 )
             },
+            isRedacted = isRedacted,
         )
     }
 
@@ -355,6 +374,7 @@ data class PowerGridStateWire(
     val lastResourceEvent: PowerGridResourceEventWire? = null,
     val lastBuildEvent: PowerGridBuildEventWire? = null,
     val lastBureaucracyEvent: PowerGridBureaucracyEventWire? = null,
+    val isRedacted: Boolean = false,
 )
 
 data class PowerGridAuctionEventWire(
@@ -446,4 +466,6 @@ data class PowerGridActionWire(
     val marketChoice: Int? = null,
     val cityId: String? = null,
     val startNewNetwork: Boolean? = null,
+    val activatedPlantIds: List<String>? = null,
+    val fuelBurnByPlant: Map<String, Map<String, Int>>? = null,
 )

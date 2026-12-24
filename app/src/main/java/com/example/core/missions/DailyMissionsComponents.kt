@@ -1017,11 +1017,13 @@ private fun DailyMissionCardRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     if (game != null) {
-                        Image(
-                            painter = painterResource(game.iconRes),
+                        com.example.core.ui.AsyncDrawableImage(
+                            resId = game.iconRes,
                             contentDescription = gameBadgeLabel,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
+                            targetWidthDp = 44.dp,
+                            targetHeightDp = 44.dp,
                         )
                     } else {
                         Icon(

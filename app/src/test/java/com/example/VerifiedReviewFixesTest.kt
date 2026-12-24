@@ -89,6 +89,7 @@ class VerifiedReviewFixesTest {
         val state = base.copy(
             activePlayerIndex = 0,
             phase = MonopolyPhase.DEBT_RECOVERY.name,
+            players = base.players.map { if (it.id == "p1") it.copy(cash = 100) else it },
             pendingDebt = debt,
         )
 

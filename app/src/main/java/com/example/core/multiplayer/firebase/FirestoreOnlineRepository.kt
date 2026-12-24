@@ -538,17 +538,33 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                     ready = true,
                     host = false,
                 )
-                val newRoster = deduplicateLobbyRoster(room.roster + newSeat)
-                val newRosterMaps = newRoster.map { seat ->
-                    mapOf(
-                        "uid" to seat.id,
-                        "name" to seat.name,
-                        "colorIndex" to seat.colorIndex,
-                        "avatarId" to seat.avatarId,
-                        "isBot" to seat.isBot,
-                        "ready" to seat.ready,
-                    )
-                }
+                val dedupedNewName = deduplicateLobbyRoster(room.roster + newSeat).lastOrNull()?.name ?: cleanName
+                val finalNewSeat = newSeat.copy(name = dedupedNewName)
+                val newRoster = room.roster + finalNewSeat
+                val existingRawSeats = (snap.get("roster") as? List<*>)
+                    ?.mapNotNull { entry ->
+                        @Suppress("UNCHECKED_CAST")
+                        (entry as? Map<String, Any?>)?.toMap()
+                    }
+                    ?: room.roster.map { seat ->
+                        mapOf(
+                            "uid" to seat.id,
+                            "name" to seat.name,
+                            "colorIndex" to seat.colorIndex,
+                            "avatarId" to seat.avatarId,
+                            "isBot" to seat.isBot,
+                            "ready" to seat.ready,
+                        )
+                    }
+                val newSeatMap = mapOf(
+                    "uid" to finalNewSeat.id,
+                    "name" to finalNewSeat.name,
+                    "colorIndex" to finalNewSeat.colorIndex,
+                    "avatarId" to finalNewSeat.avatarId,
+                    "isBot" to finalNewSeat.isBot,
+                    "ready" to finalNewSeat.ready,
+                )
+                val newRosterMaps = existingRawSeats + newSeatMap
                 val newMembers = room.memberUids + uid
                 val newActive = (room.activeMemberUids + uid).distinct()
 
@@ -947,11 +963,15 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         status: String = if (state.phaseEnum() == GamePhase.GAME_OVER) "FINISHED" else "IN_PROGRESS",
         updatedRoster: List<LobbySeat>? = null,
         memberUids: List<String>? = null,
+        removedMemberUids: List<String> = emptyList(),
     ): Result<Unit> {
         val code = roomCode.trim().uppercase()
         val path = "onlineRooms/$code"
         return try {
             val hostUid = requireUserId()
+            val kickedSet = (removedMemberUids + state.players.filter { it.hostKicked }.map { it.id })
+                .filter { it.isNotBlank() && it != hostUid }
+                .toSet()
             val publicBoardMap = encodePublicGameStateToMap(state)
             val updates = mutableMapOf<String, Any>(
                 "status" to status,
@@ -961,10 +981,17 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 "boardState" to publicBoardMap,
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
+            if (removedMemberUids.isNotEmpty()) {
+                val safeRemoved = removedMemberUids.filter { it.isNotBlank() && it != hostUid }.distinct()
+                if (safeRemoved.isNotEmpty()) {
+                    updates["memberUids"] = FieldValue.arrayRemove(*safeRemoved.toTypedArray())
+                    updates["activeMemberUids"] = FieldValue.arrayRemove(*safeRemoved.toTypedArray())
+                }
+            }
             if (status == "FINISHED") {
                 val topCash = state.players.maxOfOrNull { it.cash } ?: Int.MIN_VALUE
                 val winners = state.players
-                    .filter { it.cash == topCash && !it.isBot }
+                    .filter { it.cash == topCash && !it.isBot && !it.hostKicked }
                     .map { it.id }
                     .distinct()
                     .take(6)
@@ -984,11 +1011,11 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 }
             }
             val humanTargets = (memberUids?.takeIf { it.isNotEmpty() }
-                ?: state.players.filter { !it.isBot || it.replacedByBotFromHuman }.map { it.id })
-                .filter { it.isNotBlank() && !it.startsWith("bot_") }
+                ?: state.players.filter { (!it.isBot || it.replacedByBotFromHuman) && !it.hostKicked }.map { it.id })
+                .filter { it.isNotBlank() && !it.startsWith("bot_") && it !in kickedSet }
                 .distinct()
             val roomDocRef = db.collection("onlineRooms").document(code)
-            if (humanTargets.isNotEmpty()) {
+            if (humanTargets.isNotEmpty() || kickedSet.isNotEmpty()) {
                 val batch = db.batch()
                 batch.update(roomDocRef, updates)
                 for (seatUid in humanTargets) {
@@ -1009,6 +1036,9 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                             "updatedAt" to FieldValue.serverTimestamp(),
                         ),
                     )
+                }
+                for (removedUid in removedMemberUids.filter { it.isNotBlank() && it != hostUid }.distinct()) {
+                    batch.delete(roomDocRef.collection("privateSeats").document(removedUid))
                 }
                 batch.commit().await()
             } else {
@@ -1035,11 +1065,14 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
         privateSeatPayloads: Map<String, Map<String, Any>> = emptyMap(),
         winnerUids: List<String>? = null,
         finishedPlayerCount: Int? = null,
+        removedMemberUids: List<String> = emptyList(),
     ): Result<Unit> {
         val code = roomCode.trim().uppercase()
         val path = "onlineRooms/$code"
         return try {
-            requireUserId()
+            val hostUid = requireUserId()
+            val safeRemoved = removedMemberUids.filter { it.isNotBlank() && it != hostUid }.distinct()
+            val removedSet = safeRemoved.toSet()
             val updates = mutableMapOf<String, Any>(
                 "status" to status,
                 "year" to turnNumber.coerceIn(1, 500),
@@ -1048,6 +1081,10 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 "boardState" to boardMap,
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
+            if (safeRemoved.isNotEmpty()) {
+                updates["memberUids"] = FieldValue.arrayRemove(*safeRemoved.toTypedArray())
+                updates["activeMemberUids"] = FieldValue.arrayRemove(*safeRemoved.toTypedArray())
+            }
             if (winnerUids != null) {
                 updates["winnerUids"] = winnerUids.distinct().take(6)
             }
@@ -1067,23 +1104,30 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                 }
             }
             val roomDocRef = db.collection("onlineRooms").document(code)
-            val validPrivateSeats = privateSeatPayloads.filterKeys { it.isNotBlank() && !it.startsWith("bot_") }
-            if (validPrivateSeats.isNotEmpty() && !gameId.isNullOrBlank()) {
+            val validPrivateSeats = privateSeatPayloads.filterKeys {
+                it.isNotBlank() && !it.startsWith("bot_") && it !in removedSet
+            }
+            if ((validPrivateSeats.isNotEmpty() && !gameId.isNullOrBlank()) || safeRemoved.isNotEmpty()) {
                 val batch = db.batch()
                 batch.update(roomDocRef, updates)
-                for ((seatUid, payload) in validPrivateSeats) {
-                    val seatRef = roomDocRef.collection("privateSeats").document(seatUid)
-                    batch.set(
-                        seatRef,
-                        mapOf(
-                            "roomId" to code,
-                            "seatUid" to seatUid,
-                            "gameId" to gameId,
-                            "revision" to revision.coerceIn(0, 100_000),
-                            "payload" to payload,
-                            "updatedAt" to FieldValue.serverTimestamp(),
-                        ),
-                    )
+                if (!gameId.isNullOrBlank()) {
+                    for ((seatUid, payload) in validPrivateSeats) {
+                        val seatRef = roomDocRef.collection("privateSeats").document(seatUid)
+                        batch.set(
+                            seatRef,
+                            mapOf(
+                                "roomId" to code,
+                                "seatUid" to seatUid,
+                                "gameId" to gameId,
+                                "revision" to revision.coerceIn(0, 100_000),
+                                "payload" to payload,
+                                "updatedAt" to FieldValue.serverTimestamp(),
+                            ),
+                        )
+                    }
+                }
+                for (removedUid in safeRemoved) {
+                    batch.delete(roomDocRef.collection("privateSeats").document(removedUid))
                 }
                 batch.commit().await()
             } else {

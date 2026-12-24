@@ -86,6 +86,21 @@ class NearbyEndpointAuthRegistry(
             reservedBotPlayerIds.clear()
             reservedBotPlayerIds.addAll(botPlayerIds.map { it.trim() }.filter { it.isNotBlank() })
             matchSeatLockActive = true
+
+            // Evict any pre-match bindings or tokens belonging to unlisted or bot players.
+            val staleEndpoints = endpointToPlayerId.entries
+                .filter { (_, pid) -> pid !in allowedMatchHumanIds }
+                .map { it.key to it.value }
+            staleEndpoints.forEach { (ep, pid) ->
+                endpointToPlayerId.remove(ep, pid)
+                playerIdToEndpoint.remove(pid, ep)
+            }
+            val staleTokenPlayers = issuedTokensByPlayerId.keys
+                .filter { pid -> pid !in allowedMatchHumanIds }
+            staleTokenPlayers.forEach { pid ->
+                issuedTokensByPlayerId.remove(pid)
+                playerIdToEndpoint.remove(pid)
+            }
         }
     }
 
@@ -123,6 +138,10 @@ class NearbyEndpointAuthRegistry(
                 return HelloAuthResult.Rejected("Endpoint is already bound to another player.")
             }
 
+            if (matchSeatLockActive && cleanPid !in allowedMatchHumanIds) {
+                return HelloAuthResult.Rejected("Match already in progress; unknown seat identity.")
+            }
+
             val requiredToken = issuedTokensByPlayerId[cleanPid]
             if (requiredToken != null) {
                 if (!constantTimeEquals(presentedToken, requiredToken)) {
@@ -138,10 +157,6 @@ class NearbyEndpointAuthRegistry(
                     sessionToken = requiredToken,
                     replacedEndpointId = previousEndpoint?.takeIf { it != cleanEndpoint },
                 )
-            }
-
-            if (matchSeatLockActive && allowedMatchHumanIds.isNotEmpty() && cleanPid !in allowedMatchHumanIds) {
-                return HelloAuthResult.Rejected("Match already in progress; unknown seat identity.")
             }
 
             val freshToken = tokenGenerator()

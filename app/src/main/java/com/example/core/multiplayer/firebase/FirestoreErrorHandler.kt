@@ -42,7 +42,7 @@ private val PII_PARENT_COLLECTIONS = setOf(
 )
 
 private val EMAIL_REGEX = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
-private val FIREBASE_UID_PATH_REGEX = Regex("/(users|leaderboard|playerProfiles|privateSeats|dailyMissions|onlineRooms)/[A-Za-z0-9_-]{6,}")
+private val PATH_TOKEN_REGEX = Regex("(?:/?[A-Za-z0-9_\\-]+(?:/[A-Za-z0-9_\\-]+)+)")
 
 internal fun redactFirestorePathPii(path: String?, currentUid: String? = null): String? {
     if (path == null) return null
@@ -60,6 +60,24 @@ internal fun redactFirestorePathPii(path: String?, currentUid: String? = null): 
         redactNext = segment in PII_PARENT_COLLECTIONS
     }
     return redacted.joinToString("/")
+}
+
+internal fun sanitizeFirestoreMessagePii(rawMessage: String, currentUid: String? = null): String {
+    val withoutCurrentUid = if (!currentUid.isNullOrBlank()) {
+        rawMessage.replace(currentUid, "<redacted>")
+    } else {
+        rawMessage
+    }
+    val withoutEmails = withoutCurrentUid.replace(EMAIL_REGEX, "<redacted-email>")
+    return withoutEmails.replace(PATH_TOKEN_REGEX) { match ->
+        val token = match.value
+        val hasPiiParent = token.split("/").any { it in PII_PARENT_COLLECTIONS }
+        if (hasPiiParent) {
+            redactFirestorePathPii(token, currentUid) ?: token
+        } else {
+            token
+        }
+    }
 }
 
 fun handleFirestoreError(
@@ -83,14 +101,7 @@ fun handleFirestoreError(
     }
 
     val rawMessage = rootError.message ?: rootError.toString()
-    val withoutCurrentUid = if (!currentUid.isNullOrBlank()) {
-        rawMessage.replace(currentUid, "<redacted>")
-    } else {
-        rawMessage
-    }
-    val sanitizedMessage = withoutCurrentUid
-        .replace(EMAIL_REGEX, "<redacted-email>")
-        .replace(FIREBASE_UID_PATH_REGEX) { match -> "/${match.groupValues[1]}/<redacted>" }
+    val sanitizedMessage = sanitizeFirestoreMessagePii(rawMessage, currentUid)
 
     val errorInfoJson = JSONObject().apply {
         put("error", sanitizedMessage)

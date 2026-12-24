@@ -892,13 +892,15 @@ fun AchievementTrophyCaseDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Image(
-                                    painter = painterResource(game.iconRes),
+                                com.example.core.ui.AsyncDrawableImage(
+                                    resId = game.iconRes,
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
                                         .size(18.dp)
                                         .clip(RoundedCornerShape(4.dp)),
+                                    targetWidthDp = 18.dp,
+                                    targetHeightDp = 18.dp,
                                 )
                                 Text(
                                     text = game.title(strings.isPersian),
@@ -978,13 +980,15 @@ fun AchievementTrophyCaseDialog(
                                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                                             modifier = Modifier.padding(top = 2.dp),
                                         ) {
-                                            Image(
-                                                painter = painterResource(gameDesc.iconRes),
+                                            com.example.core.ui.AsyncDrawableImage(
+                                                resId = gameDesc.iconRes,
                                                 contentDescription = null,
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier
                                                     .size(14.dp)
                                                     .clip(RoundedCornerShape(3.dp)),
+                                                targetWidthDp = 14.dp,
+                                                targetHeightDp = 14.dp,
                                             )
                                             Text(
                                                 text = gameDesc.title(strings.isPersian),

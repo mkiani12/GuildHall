@@ -6,9 +6,9 @@ Engine / UI touched: `DowEngine.kt`, `DowSurvivors.kt`, `DowModels.kt`, `DowSess
 
 ## Verification
 
-- `./gradlew :app:testDebugUnitTest --tests "com.example.ContributingGuideComplianceTest"` — PASS
-- `./gradlew :app:testDebugUnitTest` — PASS (full suite, including the new 35-test ability audit suite and debug scenario coverage)
-- `./gradlew :app:assembleDebug` — PASS
+- `./gradlew :app:testDebugUnitTest --tests "com.example.ContributingGuideComplianceTest"` — PASS (historical 2026-12-21 snapshot)
+- `./gradlew :app:testDebugUnitTest` — PASS (historical 2026-12-21 snapshot; `DowSurvivorAbilityAuditTest.kt` has since grown to 68 `@Test` cases alongside `ReviewAuditRegressionTest.kt`)
+- `./gradlew :app:assembleDebug` — PASS (historical 2026-12-21 snapshot)
 - Phone deploy script — no device attached (`EXIT:2`), so the dev APK was not installed on a phone.
 
 ## Key fixes & current scope note
@@ -23,7 +23,7 @@ Engine / UI touched: `DowEngine.kt`, `DowSurvivors.kt`, `DowModels.kt`, `DowSess
 - Fatima banish-to-move, Rodney extra move/food upkeep/apprehend, Huang Fen fuel-only move and search aura, Honiahaka double vote, Kodiak/Rocco colony modifiers, Rohan reroll/despair immunity, Kumar morale prevention, Nadia die upgrade, KD James bite reroll, Giggles noise, John Price passive copying, Felicia Crossroads identity, Oscar/George card returns, and Meryl/Talia crisis abilities were implemented and tested.
 - The ability action story popup now shows the specific ability result (including Sophie's seen card, Rich's roll, Meryl/Talia intel and other ability logs).
 
-## Per-survivor results (74/74)
+## Per-survivor baseline coverage (74 survivors — see scope clarification above)
 
 | # | Survivor | Ability verified | Scenarios and edge cases tested |
 |---|---|---|---|
