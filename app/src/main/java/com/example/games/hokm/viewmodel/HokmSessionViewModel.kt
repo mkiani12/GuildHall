@@ -496,7 +496,7 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
             HokmPhase.PLAYING -> state.currentSeat == seat
             HokmPhase.BAAM_DECISION -> {
                 val decisionSeat = state.baamDecisionSeat ?: state.currentSeat
-                seat == decisionSeat || (state.mode != HokmPlayMode.PASS_AND_PLAY && seat % 2 == decisionSeat % 2)
+                seat == decisionSeat
             }
             else -> false
         }
@@ -1242,6 +1242,7 @@ class HokmSessionViewModel(application: Application) : AndroidViewModel(applicat
     private fun observeNearbyDisconnects() {
         viewModelScope.launch {
             nearbyManager.disconnectedPlayerIds.collect { playerId ->
+                nearbyEndpointToPlayerId.entries.removeAll { it.value == playerId }
                 val current = _uiState.value
                 val state = current.matchState
                 if (state == null) {

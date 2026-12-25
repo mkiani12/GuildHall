@@ -1480,7 +1480,7 @@ object MonopolyEngine {
         } else {
             debt.amount
         }
-        if (debtor.cash >= effectiveDebtAmount) return state
+        if (debtor.cash >= effectiveDebtAmount || calculateLiquidationValue(state, playerId) >= effectiveDebtAmount) return state
         val creditorId = debt.creditorId
 
         val updatedProps = state.properties.toMutableMap()

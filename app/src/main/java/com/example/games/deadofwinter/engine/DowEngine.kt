@@ -1157,6 +1157,7 @@ object DowEngine {
             round = s.round,
             locationId = pending.locationId,
             playerName = player.name,
+            actorPlayerId = player.id,
             keptItemId = kept,
             dieValue = noiseDieVal,
             noiseTokensUsed = pending.noiseAdded,
@@ -1349,13 +1350,34 @@ object DowEngine {
             return DowActionOutcome(state = s, newLogEntries = s.log.takeLast(2))
         }
 
+        val livingLocations = player.livingSurvivors().map { it.locationId }.toSet()
+        val requestedLocationId = action.locationId?.takeIf { it.isNotBlank() }
+        val requiresLocalSurvivor = item.playEffect == DowPlayEffect.ADD_BARRICADE ||
+            item.playEffect == DowPlayEffect.KILL_ZOMBIE ||
+            item.playEffect == DowPlayEffect.DRAW_ITEM
+        if (requestedLocationId != null && requiresLocalSurvivor) {
+            val isRaxxonDraw = item.playEffect == DowPlayEffect.DRAW_ITEM &&
+                item.deck == DowBoard.RAXXON &&
+                requestedLocationId == DowBoard.RAXXON &&
+                DowBoard.RAXXON in state.locations
+            if (requestedLocationId !in livingLocations && !isRaxxonDraw) {
+                return reject(state, "You must have a living survivor at that location.")
+            }
+        }
+        val resolvedLocationId = requestedLocationId?.takeIf {
+            it in livingLocations || (item.playEffect == DowPlayEffect.DRAW_ITEM && item.deck == DowBoard.RAXXON && it == DowBoard.RAXXON)
+        } ?: player.survivorById(action.survivorId)?.takeIf { !it.isDead }?.locationId
+            ?: player.livingSurvivors().firstOrNull()?.locationId
+            ?: DowBoard.COLONY_ID
+        val sanitizedAction = if (requiresLocalSurvivor) action.copy(locationId = resolvedLocationId) else action
+
         player = player.copy(
             hand = player.hand - itemId,
             stats = player.stats.copy(itemsPlayed = player.stats.itemsPlayed + 1),
         )
         s = replacePlayer(s, player)
         s = s.copy(itemsPlayedTotal = s.itemsPlayedTotal + 1)
-        s = applyItemEffect(s, player, item, action, random)
+        s = applyItemEffect(s, player, item, sanitizedAction, random)
         s = addToWaste(s, itemId, player.isExiled)
         s = log(s, "${player.name} plays ${item.name}.", "CARD")
         s = maybeReturnPlayedCard(s, player.id, itemId, item, random)
@@ -1364,13 +1386,14 @@ object DowEngine {
             if (item.kind == DowItemKind.FOOD && DowSymbol.FOOD !in item.symbols) add(DowSymbol.FOOD)
         }
         val itemActorSurvivor = player.survivorById(action.survivorId)?.takeIf { !it.isDead }
+            ?: player.livingSurvivors().firstOrNull { it.locationId == resolvedLocationId }
             ?: player.livingSurvivors().firstOrNull()
         s = triggerCrossroads(
             s,
             DowCrossroadsTriggerContext(
                 triggerType = DowTriggerType.PLAY_ITEM,
                 actionType = "PLAY_ITEM",
-                locationId = action.locationId ?: itemActorSurvivor?.locationId,
+                locationId = resolvedLocationId,
                 survivorId = itemActorSurvivor?.instanceId,
                 playedItemSymbols = playedSymbols,
             ),
@@ -1429,7 +1452,7 @@ object DowEngine {
             }
             DowPlayEffect.KILL_ZOMBIE -> {
                 s = killZombiesAt(s, locationId, item.effectValue)
-                if (item.id == "molotov" && locationId != DowBoard.COLONY_ID) {
+                if (item.id == "molotov") {
                     s = addNoiseAtLocation(s, locationId, 1)
                 }
             }

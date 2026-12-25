@@ -605,8 +605,8 @@ object GamePreparationCodec {
     fun encodeStateForNearby(state: GamePreparationState): String =
         stateAdapter.toJson(state.copy(seats = state.seats.map { it.copy(onlineUid = null) }))
     fun sanitizeStateJsonForNearby(raw: String?): String? {
-        if (raw.isNullOrBlank()) return raw
-        val decoded = decodeState(raw) ?: return raw
+        if (raw.isNullOrBlank()) return null
+        val decoded = decodeState(raw) ?: return null
         return encodeStateForNearby(decoded)
     }
     fun decodeState(raw: String): GamePreparationState? = runCatching { stateAdapter.fromJson(raw) }.getOrNull()

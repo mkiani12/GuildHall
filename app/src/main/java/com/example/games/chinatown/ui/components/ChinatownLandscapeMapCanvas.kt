@@ -1157,7 +1157,7 @@ fun ChinatownLandscapeMapCanvas(
                                 border = BorderStroke(0.9.dp, BurnishedGoldBright.copy(alpha = 0.7f)),
                                 shape = RoundedCornerShape(9.dp),
                                 modifier = Modifier
-                                    .heightIn(min = 34.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("chinatown_quick_trade_lot_btn"),
                             ) {
                                 Icon(Icons.Default.Handshake, contentDescription = null, modifier = Modifier.size(14.dp))
@@ -1191,7 +1191,7 @@ fun ChinatownLandscapeMapCanvas(
                                 border = BorderStroke(0.9.dp, BurnishedGoldBright.copy(alpha = 0.7f)),
                                 shape = RoundedCornerShape(9.dp),
                                 modifier = Modifier
-                                    .heightIn(min = 34.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("chinatown_quick_build_lot_btn"),
                             ) {
                                 Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(14.dp))
@@ -1221,7 +1221,7 @@ fun ChinatownLandscapeMapCanvas(
                                 ),
                                 border = BorderStroke(0.9.dp, BurnishedGoldBright.copy(alpha = 0.7f)),
                                 shape = RoundedCornerShape(9.dp),
-                                modifier = Modifier.heightIn(min = 34.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -1254,7 +1254,7 @@ fun ChinatownLandscapeMapCanvas(
                                 border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.7f)),
                                 shape = RoundedCornerShape(9.dp),
                                 modifier = Modifier
-                                    .heightIn(min = 34.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("chinatown_quick_zoom_block_btn"),
                             ) {
                                 Icon(

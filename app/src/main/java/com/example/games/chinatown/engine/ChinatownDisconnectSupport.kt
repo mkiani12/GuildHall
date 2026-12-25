@@ -43,7 +43,7 @@ object ChinatownDisconnectSupport {
                 if (p.id == playerId) p.copy(disconnectedAtEpochMs = nowMs) else p
             },
             ledger = (state.ledger + LedgerEvent(
-                id = UUID.randomUUID().toString(),
+                id = "ct_dc_y${state.year}_r${state.revision + 1}_$playerId",
                 year = state.year,
                 summary = "${target.name} disconnected (1:30 grace countdown started).",
                 category = "INFO",
@@ -63,7 +63,7 @@ object ChinatownDisconnectSupport {
                 if (p.id == playerId) p.copy(disconnectedAtEpochMs = null) else p
             },
             ledger = (state.ledger + LedgerEvent(
-                id = UUID.randomUUID().toString(),
+                id = "ct_rc_y${state.year}_r${state.revision + 1}_$playerId",
                 year = state.year,
                 summary = "${target.name} reconnected to Mott Street.",
                 category = "INFO",

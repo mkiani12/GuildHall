@@ -116,6 +116,9 @@ class NearbyEndpointAuthRegistry(
         endpointId: String,
         claimedPlayerId: String,
         presentedToken: String?,
+        challenge: String? = null,
+        tokenProof: String? = null,
+        gameId: String = "",
     ): HelloAuthResult {
         val cleanEndpoint = endpointId.trim()
         val cleanPid = claimedPlayerId.trim().take(64)
@@ -144,7 +147,19 @@ class NearbyEndpointAuthRegistry(
 
             val requiredToken = issuedTokensByPlayerId[cleanPid]
             if (requiredToken != null) {
-                if (!constantTimeEquals(presentedToken, requiredToken)) {
+                val validDirectToken = constantTimeEquals(presentedToken, requiredToken)
+                val validChallengeProof = !challenge.isNullOrBlank() &&
+                    !tokenProof.isNullOrBlank() &&
+                    constantTimeEquals(
+                        tokenProof,
+                        computeTokenProof(
+                            sessionToken = requiredToken,
+                            challenge = challenge,
+                            gameId = gameId,
+                            playerId = cleanPid,
+                        ),
+                    )
+                if (!validDirectToken && !validChallengeProof) {
                     return HelloAuthResult.Rejected("Seat identity token mismatch.")
                 }
                 val previousEndpoint = playerIdToEndpoint.put(cleanPid, cleanEndpoint)
@@ -152,11 +167,19 @@ class NearbyEndpointAuthRegistry(
                     endpointToPlayerId.remove(previousEndpoint, cleanPid)
                 }
                 endpointToPlayerId[cleanEndpoint] = cleanPid
+                // SEC-01: Rotate session token on every accepted reconnect so captured/previous tokens cannot be replayed.
+                val rotatedToken = tokenGenerator()
+                issuedTokensByPlayerId[cleanPid] = rotatedToken
                 return HelloAuthResult.Accepted(
                     playerId = cleanPid,
-                    sessionToken = requiredToken,
+                    sessionToken = rotatedToken,
                     replacedEndpointId = previousEndpoint?.takeIf { it != cleanEndpoint },
                 )
+            }
+
+            // SEC-08: Once a match is locked, an allowed seat without a pre-issued lobby token cannot be first-claimed blindly.
+            if (matchSeatLockActive) {
+                return HelloAuthResult.Rejected("Match already in progress; seat requires a pre-issued session token.")
             }
 
             val freshToken = tokenGenerator()
@@ -338,6 +361,24 @@ class NearbyEndpointAuthRegistry(
             val chars = CharArray(bytes.size * 2)
             for (i in bytes.indices) {
                 val v = bytes[i].toInt() and 0xFF
+                chars[i * 2] = hexChars[v ushr 4]
+                chars[i * 2 + 1] = hexChars[v and 0x0F]
+            }
+            return String(chars)
+        }
+
+        fun computeTokenProof(
+            sessionToken: String,
+            challenge: String,
+            gameId: String,
+            playerId: String,
+        ): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val input = "guildhall-nearby-proof-v1|$sessionToken|$challenge|$gameId|$playerId"
+            val hash = digest.digest(input.toByteArray(StandardCharsets.UTF_8))
+            val chars = CharArray(hash.size * 2)
+            for (i in hash.indices) {
+                val v = hash[i].toInt() and 0xFF
                 chars[i * 2] = hexChars[v ushr 4]
                 chars[i * 2 + 1] = hexChars[v and 0x0F]
             }

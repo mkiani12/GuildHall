@@ -798,6 +798,11 @@ class WingspanSessionViewModel(application: Application) : AndroidViewModel(appl
             )
         }
         if (room.status != "IN_PROGRESS" && room.status != "FINISHED") {
+            val prevMatch = _uiState.value.matchState
+            if ((prevMatch != null && prevMatch.matchId != room.roomCode) || (room.status == "LOBBY" && prevMatch != null)) {
+                currentStateRevision = 0
+                _uiState.update { it.copy(matchState = null, handoffPlayerName = null, lastError = null) }
+            }
             ensureOnlineHostRuntime(room, uid)
             return
         }

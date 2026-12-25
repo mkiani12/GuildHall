@@ -35,7 +35,7 @@ Run in this exact order before reporting completion:
 # Step 1: Fail-fast GuildHall Compliance Gate (matches CI)
 ./gradlew :app:testDebugUnitTest --tests "com.example.ContributingGuideComplianceTest"
 
-# Step 2: Full JVM & Robolectric test suite across all 10 games
+# Step 2: Full JVM & Robolectric test suite across all 12 games
 ./gradlew :app:testDebugUnitTest
 
 # Step 3: Verify Debug APK builds cleanly

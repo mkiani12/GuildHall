@@ -1585,6 +1585,7 @@ class HeartsSessionViewModel(application: Application) : AndroidViewModel(applic
     private fun observeNearbyDisconnects() {
         viewModelScope.launch {
             nearbyManager.disconnectedPlayerIds.collect { playerId ->
+                nearbyEndpointToPlayerId.entries.removeAll { it.value == playerId }
                 val current = _uiState.value
                 val state = current.matchState
                 if (state == null) {

@@ -217,7 +217,7 @@ fun PowerGridPlantCard(
     val accent = plant?.let { PowerGridTokens.plantTypeInk(it.type) } ?: PowerGridTokens.boardCopperDeep
     val shape = RoundedCornerShape(if (compact) 12.dp else 16.dp)
     val borderColor = when {
-        selected -> PowerGridTokens.BrassBright
+        selected -> PowerGridTokens.accentGold
         faceDown -> PowerGridTokens.uiBorder
         else -> accent.copy(alpha = 0.8f)
     }

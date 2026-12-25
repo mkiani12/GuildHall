@@ -24,7 +24,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -112,7 +112,7 @@ fun CatanTacticalAnalyticsDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = if (activeTab == 0) Icons.Default.TrendingUp else Icons.Default.BarChart,
+                            imageVector = if (activeTab == 0) Icons.AutoMirrored.Filled.TrendingUp else Icons.Default.BarChart,
                             contentDescription = null,
                             tint = CatanPalette.ParlorBrassRule,
                         )

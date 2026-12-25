@@ -268,16 +268,24 @@ fun MonopolyBoardCanvas(
         modifier = modifier.testTag("monopoly_board_canvas"),
         contentAlignment = Alignment.Center,
     ) {
-        val availW = (maxWidth - 4.dp).coerceAtLeast(180.dp)
-        val availH = (maxHeight - 4.dp).coerceAtLeast(180.dp)
-        // Generous wide landscape proportion (~1.24x) so tiles are spacious & readable without wasted void
-        val boardH: Dp = availH
-        val boardW: Dp = if (availW > availH) {
-            minOf(availW, availH * 1.24f)
+        val availW = maxWidth.coerceAtLeast(180.dp)
+        val availH = (maxHeight - 2.dp).coerceAtLeast(180.dp)
+        val framePad = 5.dp
+        val viewportW = (availW - framePad * 2).coerceAtLeast(120.dp)
+        val viewportH = (availH - framePad * 2).coerceAtLeast(120.dp)
+        val viewportWpx = with(density) { viewportW.toPx() }.coerceAtLeast(120f)
+        val viewportHpx = with(density) { viewportH.toPx() }.coerceAtLeast(120f)
+
+        // Default 1.0x board preserves the exact fit-to-screen wide-landscape proportion (~1.24x),
+        // while the outer parlor frame spans the full screen stage width so zooming expands freely
+        // across the entire viewport without being clipped by the inner board boundaries.
+        val innerH: Dp = viewportH
+        val innerW: Dp = if (viewportW > viewportH) {
+            minOf(viewportW, viewportH * 1.24f)
         } else {
-            minOf(availW, availH)
+            minOf(viewportW, viewportH)
         }
-        val aspect = (boardW.value / boardH.value).coerceIn(1f, 1.3f)
+        val aspect = (innerW.value / innerH.value).coerceIn(1f, 1.3f)
         val rects = remember(aspect) {
             buildBoardLayoutFractions(
                 cornerUnitsX = if (aspect > 1.08f) 1.50f else 1.64f,
@@ -285,16 +293,23 @@ fun MonopolyBoardCanvas(
             )
         }
 
-        val framePad = 6.dp
-        val innerW = (boardW - framePad * 2).coerceAtLeast(120.dp)
-        val innerH = (boardH - framePad * 2).coerceAtLeast(120.dp)
         val innerWpx = with(density) { innerW.toPx() }.coerceAtLeast(120f)
         val innerHpx = with(density) { innerH.toPx() }.coerceAtLeast(120f)
 
-        // Heirloom Walnut & Brass Board Frame
+        fun clampPanFor(rawPan: Offset, targetZoom: Float): Offset {
+            if (targetZoom <= 1.01f) return Offset.Zero
+            val maxPanX = ((innerWpx * targetZoom - viewportWpx) / 2f).coerceAtLeast(0f)
+            val maxPanY = ((innerHpx * targetZoom - viewportHpx) / 2f).coerceAtLeast(0f)
+            return Offset(
+                x = rawPan.x.coerceIn(-maxPanX, maxPanX),
+                y = rawPan.y.coerceIn(-maxPanY, maxPanY),
+            )
+        }
+
+        // Full-Width Heirloom Walnut & Brass Map Frame
         Box(
             modifier = Modifier
-                .size(width = boardW, height = boardH)
+                .size(width = availW, height = availH)
                 .shadow(14.dp, RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp))
                 .background(
@@ -320,7 +335,7 @@ fun MonopolyBoardCanvas(
                 }
             }
 
-            // Inner Board Viewport (clips zoomed/panned content & captures transform + tap gestures)
+            // Full-Width Viewport (clips only at the outer screen frame; zoomed board expands freely beyond its 1x inner edges)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -329,23 +344,17 @@ fun MonopolyBoardCanvas(
                     .clipToBounds()
                     .border(1.dp, MonopolyPalette.BrassDark.copy(alpha = 0.8f), RoundedCornerShape(8.dp))
                     .background(MonopolyPalette.BoardCenterFeltDeep)
-                    .pointerInput(innerWpx, innerHpx) {
+                    .pointerInput(viewportWpx, viewportHpx, innerWpx, innerHpx) {
                         detectTransformGestures { _, gesturePan, gestureZoom, _ ->
-                            val newZoom = (zoom * gestureZoom).coerceIn(1f, 2.6f)
-                            val maxPanX = (innerWpx * (newZoom - 1f)) / 2f
-                            val maxPanY = (innerHpx * (newZoom - 1f)) / 2f
+                            val newZoom = (zoom * gestureZoom).coerceIn(1f, 2.8f)
                             zoom = newZoom
-                            pan = if (newZoom <= 1.01f) {
-                                Offset.Zero
-                            } else {
-                                Offset(
-                                    x = (pan.x + gesturePan.x).coerceIn(-maxPanX, maxPanX),
-                                    y = (pan.y + gesturePan.y).coerceIn(-maxPanY, maxPanY),
-                                )
-                            }
+                            pan = clampPanFor(
+                                rawPan = Offset(pan.x + gesturePan.x, pan.y + gesturePan.y),
+                                targetZoom = newZoom,
+                            )
                         }
                     }
-                    .pointerInput(rects, innerWpx, innerHpx, tradeDraft.open) {
+                    .pointerInput(rects, viewportWpx, viewportHpx, innerWpx, innerHpx, tradeDraft.open) {
                         detectTapGestures(
                             onDoubleTap = { tapOffset ->
                                 if (zoom > 1.08f) {
@@ -353,21 +362,16 @@ fun MonopolyBoardCanvas(
                                     pan = Offset.Zero
                                 } else {
                                     val targetZoom = 1.85f
-                                    val maxPanX = (innerWpx * (targetZoom - 1f)) / 2f
-                                    val maxPanY = (innerHpx * (targetZoom - 1f)) / 2f
-                                    val rawPanX = -(tapOffset.x - innerWpx / 2f) * (targetZoom - 1f)
-                                    val rawPanY = -(tapOffset.y - innerHpx / 2f) * (targetZoom - 1f)
+                                    val rawPanX = -(tapOffset.x - viewportWpx / 2f) * (targetZoom - 1f)
+                                    val rawPanY = -(tapOffset.y - viewportHpx / 2f) * (targetZoom - 1f)
                                     zoom = targetZoom
-                                    pan = Offset(
-                                        x = rawPanX.coerceIn(-maxPanX, maxPanX),
-                                        y = rawPanY.coerceIn(-maxPanY, maxPanY),
-                                    )
+                                    pan = clampPanFor(Offset(rawPanX, rawPanY), targetZoom)
                                 }
                             },
                             onTap = { tapOffset ->
-                                // Accurate inverse transform from viewport tap -> normalized board [0..1]
-                                val localX = (tapOffset.x - innerWpx / 2f - pan.x) / zoom + innerWpx / 2f
-                                val localY = (tapOffset.y - innerHpx / 2f - pan.y) / zoom + innerHpx / 2f
+                                // Accurate inverse transform from full-width viewport tap -> normalized board [0..1]
+                                val localX = (tapOffset.x - viewportWpx / 2f - pan.x) / zoom + innerWpx / 2f
+                                val localY = (tapOffset.y - viewportHpx / 2f - pan.y) / zoom + innerHpx / 2f
                                 val nx = localX / innerWpx
                                 val ny = localY / innerHpx
                                 val hit = rects.firstOrNull { r ->
@@ -380,17 +384,19 @@ fun MonopolyBoardCanvas(
                             },
                         )
                     },
+                contentAlignment = Alignment.Center,
             ) {
-                // Zoomable / Pannable Tabletop Layer
+                // Zoomable / Pannable Tabletop Board Layer (default 1.0x fits screen; zooms freely across full viewport width)
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .size(width = innerW, height = innerH)
                         .graphicsLayer {
                             scaleX = zoom
                             scaleY = zoom
                             translationX = pan.x
                             translationY = pan.y
-                        },
+                        }
+                        .border(1.dp, MonopolyPalette.BrassMid.copy(alpha = 0.65f)),
                 ) {
                     // 1. Master Canvas Layer: Parlor Felt, Angled Decks, Parchment Tiles, Beveled Bands, 3D Buildings, Vector Art, Ribbons, Glows
                     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -699,14 +705,9 @@ fun MonopolyBoardCanvas(
                         IconButton(
                             onClick = {
                                 haptics.blockZoomIn()
-                                val next = (zoom + 0.35f).coerceAtMost(2.6f)
-                                val maxPanX = (innerWpx * (next - 1f)) / 2f
-                                val maxPanY = (innerHpx * (next - 1f)) / 2f
+                                val next = (zoom + 0.35f).coerceAtMost(2.8f)
                                 zoom = next
-                                pan = Offset(
-                                    x = pan.x.coerceIn(-maxPanX, maxPanX),
-                                    y = pan.y.coerceIn(-maxPanY, maxPanY),
-                                )
+                                pan = clampPanFor(pan, next)
                             },
                             modifier = Modifier.testTag("monopoly_zoom_in_btn"),
                         ) {
@@ -731,16 +732,7 @@ fun MonopolyBoardCanvas(
                                 haptics.blockZoomOut()
                                 val next = (zoom - 0.35f).coerceAtLeast(1f)
                                 zoom = next
-                                if (next <= 1.02f) {
-                                    pan = Offset.Zero
-                                } else {
-                                    val maxPanX = (innerWpx * (next - 1f)) / 2f
-                                    val maxPanY = (innerHpx * (next - 1f)) / 2f
-                                    pan = Offset(
-                                        x = pan.x.coerceIn(-maxPanX, maxPanX),
-                                        y = pan.y.coerceIn(-maxPanY, maxPanY),
-                                    )
-                                }
+                                pan = clampPanFor(pan, next)
                             },
                             modifier = Modifier.testTag("monopoly_zoom_out_btn"),
                         ) {

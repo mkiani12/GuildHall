@@ -629,15 +629,24 @@ private fun TurnControlTab(
                                             fontWeight = FontWeight.Bold,
                                         )
                                     }
+                                    val canDeclareBankruptcy = MonopolyEngine.calculateLiquidationValue(state, debtor.id) < effectiveAmount
                                     OutlinedButton(
                                         onClick = onDeclareBankruptcy,
-                                        border = BorderStroke(1.dp, LacquerRed),
+                                        enabled = canDeclareBankruptcy,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (canDeclareBankruptcy) LacquerRed else LacquerRed.copy(alpha = 0.35f),
+                                        ),
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .heightIn(min = 48.dp)
                                             .testTag("monopoly_bankruptcy_btn"),
                                     ) {
-                                        Text(MonopolyStrings.declareBankruptcy(isPersian), color = WarmIvoryText, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            MonopolyStrings.declareBankruptcy(isPersian),
+                                            color = if (canDeclareBankruptcy) WarmIvoryText else WarmIvoryText.copy(alpha = 0.45f),
+                                            fontWeight = FontWeight.Bold,
+                                        )
                                     }
                                 }
                             }

@@ -73,7 +73,9 @@ android {
     unitTests {
       isIncludeAndroidResources = true
       all { testTask ->
-        val cachedRoboSdkDir = file("/home/appuser/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7")
+        testTask.maxHeapSize = "2048m"
+        testTask.jvmArgs("-XX:MaxMetaspaceSize=512m", "-Djava.awt.headless=true")
+        val cachedRoboSdkDir = file("${System.getProperty("user.home")}/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7")
         if (cachedRoboSdkDir.isDirectory) {
           testTask.systemProperty("robolectric.offline", "true")
           testTask.systemProperty("robolectric.dependency.dir", cachedRoboSdkDir.absolutePath)

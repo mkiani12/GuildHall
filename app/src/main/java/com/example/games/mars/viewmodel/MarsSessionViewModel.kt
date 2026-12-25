@@ -1661,6 +1661,9 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun maybeEmitMatchCompletion(state: MarsMatchState) {
         if (state.phase != MarsPhase.MARS_GAME_OVER) return
+        if (state.mode == MarsPlayMode.NEARBY_LOCAL && nearbyState.value.role == NearbyRole.HOST) {
+            nearbyManager.updateHostMatchStatus(inMatch = false)
+        }
         if (!recordedCompletedSessionIds.add(state.matchId)) return
         val standings = state.finalStandings.ifEmpty { MarsRulesEngine.calculateVpStandings(state) }
         val viewerId = _uiState.value.viewingPlayerId ?: state.players.firstOrNull()?.id ?: return
@@ -1866,6 +1869,10 @@ class MarsSessionViewModel(application: Application) : AndroidViewModel(applicat
                     )
                 }
             }
+        } else if (current != null && current.mode == MarsPlayMode.NEARBY_LOCAL) {
+            stopNearbySession()
+        } else if (nearbyState.value.role != NearbyRole.IDLE) {
+            stopNearbySession()
         }
         botTurnJob?.cancel()
         onlineActionsJob?.cancel()

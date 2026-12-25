@@ -585,6 +585,7 @@ object DowActionFeedback {
             detailFa = detailFa,
             itemId = action.itemId,
             foundItemId = if (canSeePrivateSearchItem) foundCard?.id else null,
+            privateToPlayerId = if (canSeePrivateSearchItem && foundCard != null) actor.id else null,
             rollSummaryEn = rollEn,
             rollSummaryFa = rollFa,
             exposureRolls = exposureRolls,

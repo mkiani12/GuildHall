@@ -659,10 +659,16 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
                 delay(450L)
                 val turnState = _uiState.value.matchState ?: break
                 val action = PowerGridSmartBotEngine.chooseAction(turnState) ?: break
-                val result = PowerGridEngine.applyAction(turnState, action)
+                var result = PowerGridEngine.applyAction(turnState, action)
                 if (!result.ok) {
-                    postError(result.error ?: "Bot action rejected.")
-                    break
+                    val fallback = safeFallbackBotAction(turnState, actor)
+                    if (fallback != null) {
+                        result = PowerGridEngine.applyAction(turnState, fallback)
+                    }
+                    if (!result.ok) {
+                        postError(result.error ?: "Bot action rejected.")
+                        break
+                    }
                 }
                 commitAuthoritativeState(result.state, _uiState.value, result.message, scheduleBots = false)
                 if (result.state.phase == PowerGridPhase.GAME_OVER) break
@@ -681,6 +687,19 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
             if (afterState?.phase != PowerGridPhase.GAME_OVER) {
                 _uiState.update { it.copy(isBotThinking = false) }
             }
+        }
+    }
+
+    private fun safeFallbackBotAction(state: PowerGridMatchState, actor: com.example.games.powergrid.model.PowerGridPlayer): PowerGridAction? {
+        if (state.pendingDiscardPlayerId == actor.id) {
+            return actor.plants.firstOrNull()?.let { PowerGridAction.DiscardPlant(actor.id, it.plantId) }
+        }
+        return when (state.phase) {
+            PowerGridPhase.AUCTION -> if (state.auction != null) PowerGridAction.PassBid(actor.id) else PowerGridAction.PassAuction(actor.id)
+            PowerGridPhase.BUY_RESOURCES -> PowerGridAction.SkipBuy(actor.id)
+            PowerGridPhase.BUILD_NETWORK -> PowerGridAction.EndBuildTurn(actor.id)
+            PowerGridPhase.BUREAUCRACY -> PowerGridAction.ResolveBureaucracy(actor.id)
+            PowerGridPhase.GAME_OVER -> null
         }
     }
 
@@ -1039,23 +1058,10 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
         }
         viewModelScope.launch {
             try {
-                val memberUids = room.memberUids.ifEmpty { state.players.filter { !it.isBot }.map { it.id } }
-                firestoreRepo.publishHostRawBoardState(
-                    roomCode = room.roomCode,
-                    status = "IN_PROGRESS",
-                    turnNumber = state.round,
-                    phase = state.phase.name,
-                    revision = currentStateRevision,
-                    boardMap = PowerGridStateCodec.toFirestoreBoardState(state, currentStateRevision),
-                    updatedRoster = activeOnlineRoster.ifEmpty { room.roster },
-                    gameId = GameCatalog.POWERGRID_ID,
-                    privateSeatPayloads = PowerGridStateCodec.encodePrivateSeatPayloads(
-                        state = state,
-                        revision = currentStateRevision,
-                        memberUids = memberUids,
-                        hostUid = room.hostUid,
-                    ),
-                ).onFailure { err -> postError(err.message ?: "Failed to publish Power Grid match.") }
+                // Publish initial revision 1 through the conflated publisher so subsequent actions
+                // cannot race ahead of revision 1 with an out-of-order Firestore write (GAME-04).
+                publishOnlineState(state, room.roomCode)
+                onlinePublishJob?.join()
                 startHostOnlineActionObserver(room.roomCode)
                 ensureOnlineWatchdogRunning(room.roomCode)
                 scheduleBotTurnsIfNeeded()

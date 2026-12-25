@@ -2656,6 +2656,9 @@ class RiskSessionViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun maybeEmitMatchCompletion(state: RiskGameState) {
         if (state.phaseEnum() != RiskPhase.GAME_OVER) return
+        if (state.modeEnum() == GameMode.NEARBY_LOCAL && nearbyState.value.role == NearbyRole.HOST) {
+            nearbyManager.updateHostMatchStatus(inMatch = false)
+        }
         if (!recordedCompletedSessionIds.add(state.sessionId)) return
 
         val localId = when (state.modeEnum()) {

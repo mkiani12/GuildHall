@@ -1836,6 +1836,7 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
     private fun observeNearbyDisconnects() {
         viewModelScope.launch {
             nearbyManager.disconnectedPlayerIds.collect { playerId ->
+                nearbyEndpointToPlayerId.entries.removeAll { it.value == playerId }
                 val current = _uiState.value
                 val state = current.matchState
                 if (state == null) {
@@ -1872,7 +1873,8 @@ class ShelemSessionViewModel(application: Application) : AndroidViewModel(applic
             }
         }
         viewModelScope.launch {
-            nearbyManager.disconnectedEndpoints.collect {
+            nearbyManager.disconnectedEndpoints.collect { endpointId ->
+                nearbyEndpointToPlayerId.remove(endpointId)
                 if (nearbyState.value.role == NearbyRole.GUEST &&
                     _uiState.value.matchState?.mode == ShelemPlayMode.NEARBY
                 ) {

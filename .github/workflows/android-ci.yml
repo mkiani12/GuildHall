@@ -201,6 +201,7 @@ jobs:
           --stacktrace
 
       - name: Run unit tests
+        timeout-minutes: 15
         run: >-
           gradle :app:testDebugUnitTest
           -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8 -Djava.awt.headless=true"
@@ -229,11 +230,14 @@ jobs:
           -Dorg.gradle.workers.max=2
           --stacktrace
 
-      - name: Verify APK signature
+      - name: Verify APK signature & size
         shell: bash
         run: |
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
           test -f "$APK_PATH"
+          APK_BYTES=$(stat -c%s "$APK_PATH")
+          APK_MB=$(awk "BEGIN { printf \"%.2f\", $APK_BYTES / 1048576 }")
+          echo "Release APK size: ${APK_MB} MiB (${APK_BYTES} bytes)"
           APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
           if [ -z "$APKSIGNER" ]; then
             echo "::error::apksigner not found under ${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools; refusing to skip v2/v3 APK signature verification." >&2
@@ -262,6 +266,15 @@ jobs:
           name: android-lint-report
           path: app/build/reports/lint-results-release.html
           if-no-files-found: ignore
+
+      - name: Upload R8 mapping file
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-r8-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload Ready-to-Install APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

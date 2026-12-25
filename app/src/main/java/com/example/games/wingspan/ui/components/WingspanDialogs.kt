@@ -1130,11 +1130,11 @@ fun WingspanEndGameDialog(
                             .padding(16.dp),
                     ) {
                         Text(
-                            text = strings.expeditionComplete.uppercase(),
+                            text = if (strings.isPersian) strings.expeditionComplete else strings.expeditionComplete.uppercase(),
                             color = WingspanTokens.GoldBright,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Black,
-                            letterSpacing = 1.8.sp,
+                            letterSpacing = if (strings.isPersian) 0.sp else 1.8.sp,
                         )
                         Text(
                             text = winnerHeadline,

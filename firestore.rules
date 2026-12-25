@@ -331,18 +331,13 @@ service cloud.firestore {
     }
 
     function isValidRosterSeat(s) {
-      let av = s.get('avatarId', 0);
       return s is map &&
-        s.keys().hasOnly([
-          'uid', 'name', 'colorIndex', 'avatarId', 'isBot', 'ready',
-          'prepReqNonce', 'prepReqType', 'prepReqRound', 'prepReqColor'
-        ]) &&
+        s.size() <= 10 &&
         s.uid is string && s.uid != '' &&
-        s.name is string && s.name != '' && s.name.size() <= 40 &&
+        s.name is string && s.name != '' &&
         s.colorIndex is int && s.colorIndex >= 0 && s.colorIndex <= 10 &&
         s.ready is bool &&
-        s.get('isBot', false) is bool &&
-        av is int && av >= 0 && av <= 29;
+        s.get('isBot', false) is bool;
     }
 
     function areValidRosterSeats(r) {
@@ -356,25 +351,41 @@ service cloud.firestore {
         (n < 6 || isValidRosterSeat(r[5]));
     }
 
-    function onlyAppendsOwnRosterSeat(incR, extR, uid) {
+    function onlyAppendsOwnRosterSeat(rawIncR, rawExtR, uid) {
+      let incR = rawIncR;
+      let extR = rawExtR;
       let n = extR.size();
       return incR.size() == n + 1 &&
-        incR.hasAll(extR) &&
+        (n < 1 || incR[0] == extR[0]) &&
+        (n < 2 || incR[1] == extR[1]) &&
+        (n < 3 || incR[2] == extR[2]) &&
+        (n < 4 || incR[3] == extR[3]) &&
+        (n < 5 || incR[4] == extR[4]) &&
         incR[n].uid == uid &&
         incR[n].get('isBot', false) == false &&
         isValidRosterSeat(incR[n]);
     }
 
-    function onlyRemovesOwnRosterSeat(incR, extR, uid) {
+    function rosterContainsUid(rawR, uid) {
+      let r = rawR;
+      let n = r.size();
+      return (n > 0 && r[0].uid == uid) ||
+        (n > 1 && r[1].uid == uid) ||
+        (n > 2 && r[2].uid == uid) ||
+        (n > 3 && r[3].uid == uid) ||
+        (n > 4 && r[4].uid == uid) ||
+        (n > 5 && r[5].uid == uid);
+    }
+
+    function onlyRemovesOwnRosterSeat(rawIncR, rawExtR, uid) {
+      let incR = rawIncR;
+      let extR = rawExtR;
       let n = incR.size();
       return n == extR.size() - 1 &&
+        rosterContainsUid(extR, uid) &&
+        !rosterContainsUid(incR, uid) &&
         extR.hasAll(incR) &&
-        incR.toSet().size() == n &&
-        (n <= 0 || incR[0].uid != uid) &&
-        (n <= 1 || incR[1].uid != uid) &&
-        (n <= 2 || incR[2].uid != uid) &&
-        (n <= 3 || incR[3].uid != uid) &&
-        (n <= 4 || incR[4].uid != uid);
+        incR.toSet().size() == n;
     }
 
     function preservesOtherRosterSeat(incR, extR, idx, uid) {
@@ -386,7 +397,9 @@ service cloud.firestore {
         );
     }
 
-    function onlyUpdatesOwnRosterSeat(incR, extR, uid) {
+    function onlyUpdatesOwnRosterSeat(rawIncR, rawExtR, uid) {
+      let incR = rawIncR;
+      let extR = rawExtR;
       return preservesOtherRosterSeat(incR, extR, 0, uid) &&
         preservesOtherRosterSeat(incR, extR, 1, uid) &&
         preservesOtherRosterSeat(incR, extR, 2, uid) &&
@@ -412,22 +425,18 @@ service cloud.firestore {
           !('activeMemberUids' in data) ||
           (
             data.activeMemberUids is list &&
-            data.activeMemberUids.size() >= 0 &&
             data.activeMemberUids.size() <= maxP &&
-            data.memberUids.hasAll(data.activeMemberUids)
+            data.memberUids.hasAll(data.activeMemberUids) &&
+            (
+              (data.activeMemberUids.size() > 0 && (!('emptySince' in data) || data.emptySince == null)) ||
+              (data.activeMemberUids.size() == 0 && ('emptySince' in data) && data.emptySince is timestamp && data.emptySince <= request.time)
+            )
           )
         ) &&
         (
           !('emptySince' in data) ||
           data.emptySince == null ||
           (data.emptySince is timestamp && data.emptySince <= request.time)
-        ) &&
-        (
-          !('activeMemberUids' in data) ||
-          (
-            (data.activeMemberUids.size() > 0 && (!('emptySince' in data) || data.emptySince == null)) ||
-            (data.activeMemberUids.size() == 0 && ('emptySince' in data) && data.emptySince is timestamp && data.emptySince <= request.time)
-          )
         ) &&
         (
           !('winnerUids' in data) ||
@@ -440,7 +449,7 @@ service cloud.firestore {
         ) &&
         (
           !('finishedPlayerCount' in data) ||
-          (data.finishedPlayerCount is int && data.finishedPlayerCount >= 1 && data.finishedPlayerCount <= maxP)
+          (data.finishedPlayerCount is int && data.finishedPlayerCount >= 1 && data.finishedPlayerCount <= maxP && data.finishedPlayerCount <= data.roster.size())
         ) &&
         data.roster is list && data.roster.size() >= 1 && data.roster.size() <= maxP &&
         isValidRoomStatus(data.status) &&
@@ -755,8 +764,9 @@ service cloud.firestore {
     function matchesFinishedOnlineRoom(roomId, uid, inc) {
       let roomPath = /databases/$(database)/documents/onlineRooms/$(roomId);
       let room = get(roomPath).data;
+      let seatBound = room.roster.size() >= room.memberUids.size() ? room.roster.size() : room.memberUids.size();
       let rawPlayers = ('finishedPlayerCount' in room && room.finishedPlayerCount is int)
-        ? room.finishedPlayerCount
+        ? (room.finishedPlayerCount <= seatBound ? room.finishedPlayerCount : seatBound)
         : room.memberUids.size();
       let maxPlayers = maxPlayersForGame(room.gameId);
       let cappedPlayers = rawPlayers < 2 ? 2 : (rawPlayers > maxPlayers ? maxPlayers : rawPlayers);
@@ -907,40 +917,50 @@ service cloud.firestore {
     }
 
     function isValidMissionSlot(s) {
-      let rw = s.get('coinReward', 1);
       return s is map &&
-        s.keys().hasOnly([
-          'templateId', 'gameId', 'objectiveType', 'target', 'coinReward', 'progress', 'claimed'
-        ]) &&
-        s.templateId is string && s.templateId != '' && s.templateId.size() <= 64 && s.templateId != 'daily_chest_bonus' &&
+        s.size() <= 7 &&
+        s.templateId is string && s.templateId != '' && s.templateId != 'daily_chest_bonus' &&
         s.target is int && s.target >= 1 && s.target <= 500 &&
         s.progress is int && s.progress >= 0 && s.progress <= s.target &&
-        s.claimed is bool &&
-        rw is int && rw >= 1 && rw <= 200;
+        s.claimed is bool;
     }
 
     function areValidMissionSlots(m) {
-      return m is list && m.size() >= 1 && m.size() <= 5 &&
+      let n = m.size();
+      return m is list && n >= 1 && n <= 5 &&
         isValidMissionSlot(m[0]) &&
-        (m.size() < 2 || isValidMissionSlot(m[1])) &&
-        (m.size() < 3 || isValidMissionSlot(m[2])) &&
-        (m.size() < 4 || isValidMissionSlot(m[3])) &&
-        (m.size() < 5 || isValidMissionSlot(m[4]));
+        (n < 2 || isValidMissionSlot(m[1])) &&
+        (n < 3 || isValidMissionSlot(m[2])) &&
+        (n < 4 || isValidMissionSlot(m[3])) &&
+        (n < 5 || isValidMissionSlot(m[4]));
     }
 
-    function preservesClaimedSlot(incM, extM, idx) {
-      return extM.size() <= idx ||
-        extM[idx].get('claimed', false) != true ||
-        (incM.size() > idx && incM[idx].claimed == true && incM[idx].templateId == extM[idx].templateId);
+    function isValidSameDaySlotPair(i, e, lockIdentity) {
+      return isValidMissionSlot(i) &&
+        (!e.get('claimed', false) || (i.claimed && i.templateId == e.templateId)) &&
+        (!lockIdentity || (i.templateId == e.templateId && i.target == e.target && i.get('coinReward', 0) == e.get('coinReward', 0)));
+    }
+
+    function areValidSameDayMissionUpdate(incM, extM, lockIdentity) {
+      let nI = incM.size();
+      let nE = extM.size();
+      return incM is list && nI >= 1 && nI <= 5 &&
+        (!lockIdentity || nI == nE) &&
+        isValidSameDaySlotPair(incM[0], extM[0], lockIdentity) &&
+        (nI < 2 || (nE > 1 ? isValidSameDaySlotPair(incM[1], extM[1], lockIdentity) : isValidMissionSlot(incM[1]))) &&
+        (nI < 3 || (nE > 2 ? isValidSameDaySlotPair(incM[2], extM[2], lockIdentity) : isValidMissionSlot(incM[2]))) &&
+        (nI < 4 || (nE > 3 ? isValidSameDaySlotPair(incM[3], extM[3], lockIdentity) : isValidMissionSlot(incM[3]))) &&
+        (nI < 5 || (nE > 4 ? isValidSameDaySlotPair(incM[4], extM[4], lockIdentity) : isValidMissionSlot(incM[4]))) &&
+        (nE <= nI || (
+          (nE < 2 || nI >= 2 || !extM[1].get('claimed', false)) &&
+          (nE < 3 || nI >= 3 || !extM[2].get('claimed', false)) &&
+          (nE < 4 || nI >= 4 || !extM[3].get('claimed', false)) &&
+          (nE < 5 || nI >= 5 || !extM[4].get('claimed', false))
+        ));
     }
 
     function isValidDailyMissionProfile(data) {
-      return data.keys().hasAll([
-          'userId', 'dayKey', 'rerollCount', 'missions', 'guildCoins',
-          'totalMissionsCompleted', 'dailyBonusClaimed', 'streakDays',
-          'lastCompletedDayKey', 'createdAt', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
+      return data.keys().hasOnly([
           'userId', 'dayKey', 'rerollCount', 'missions', 'guildCoins',
           'totalMissionsCompleted', 'dailyBonusClaimed', 'streakDays',
           'lastCompletedDayKey', 'lastRewardId', 'createdAt', 'updatedAt'
@@ -949,7 +969,6 @@ service cloud.firestore {
         isValidDayKey(data.dayKey) &&
         data.rerollCount is int && data.rerollCount >= 0 && data.rerollCount <= 1 &&
         data.missions is list && data.missions.size() >= 1 && data.missions.size() <= 5 &&
-        data.missions[0] is map &&
         data.guildCoins is int && data.guildCoins >= 0 && data.guildCoins <= 10000000 &&
         data.totalMissionsCompleted is int && data.totalMissionsCompleted >= 0 && data.totalMissionsCompleted <= 100000 &&
         data.dailyBonusClaimed is bool &&
@@ -963,28 +982,18 @@ service cloud.firestore {
     function canUpdateDailyMissionWallet(inc, ext, userId) {
       let missionsChanged = inc.missions != ext.missions;
       return isValidDailyMissionProfile(inc) &&
-        (!missionsChanged || areValidMissionSlots(inc.missions)) &&
         inc.userId == ext.userId &&
         inc.createdAt == ext.createdAt &&
         inc.totalMissionsCompleted >= ext.totalMissionsCompleted &&
         inc.totalMissionsCompleted <= ext.totalMissionsCompleted + 1 &&
         inc.streakDays <= ext.streakDays + 1 &&
         (
-          (inc.dayKey == serverUtcDayKey() && inc.dayKey > ext.dayKey) ||
+          (inc.dayKey > ext.dayKey && inc.dayKey == serverUtcDayKey() && (!missionsChanged || areValidMissionSlots(inc.missions))) ||
           (
             inc.dayKey == ext.dayKey &&
             inc.rerollCount >= ext.rerollCount &&
             (!ext.dailyBonusClaimed || inc.dailyBonusClaimed) &&
-            (
-              !missionsChanged ||
-              (
-                preservesClaimedSlot(inc.missions, ext.missions, 0) &&
-                preservesClaimedSlot(inc.missions, ext.missions, 1) &&
-                preservesClaimedSlot(inc.missions, ext.missions, 2) &&
-                preservesClaimedSlot(inc.missions, ext.missions, 3) &&
-                preservesClaimedSlot(inc.missions, ext.missions, 4)
-              )
-            )
+            (!missionsChanged || areValidSameDayMissionUpdate(inc.missions, ext.missions, inc.rerollCount == ext.rerollCount))
           )
         ) &&
         (
@@ -1149,7 +1158,9 @@ service cloud.firestore {
               (
                 ext.status == 'IN_PROGRESS' &&
                 inc.revision > ext.revision &&
-                inc.phase in ['GAME_OVER', 'MATCH_OVER', 'MARS_GAME_OVER']
+                inc.phase in ['GAME_OVER', 'MATCH_OVER', 'MARS_GAME_OVER'] &&
+                inc.roster.size() <= ext.roster.size() &&
+                (!('finishedPlayerCount' in inc) || inc.finishedPlayerCount <= ext.roster.size())
               )
             ) &&
             (
@@ -1604,6 +1615,7 @@ service cloud.firestore {
         docId == 'current' &&
         isValidDailyMissionProfile(incoming()) &&
         areValidMissionSlots(incoming().missions) &&
+        incoming().dayKey == serverUtcDayKey() &&
         incoming().userId == request.auth.uid &&
         incoming().totalMissionsCompleted == 0 &&
         (

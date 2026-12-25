@@ -87,6 +87,7 @@ import com.example.core.theme.LocalIsDarkTheme
 import com.example.core.theme.MahoganyInk
 import com.example.core.ui.GuildTopHudDivider
 import com.example.core.ui.GuildTopHudIconButton
+import com.example.core.ui.AsyncDrawableImage
 import com.example.core.ui.GuildTopHudMenuButton
 import com.example.games.mars.data.MarsCorpCatalog
 import com.example.games.mars.engine.MarsRulesEngine
@@ -108,10 +109,11 @@ fun MarsSpaceTabletopBackdrop(
 ) {
     val isDark = LocalIsDarkTheme.current
     Box(modifier = modifier.fillMaxSize()) {
-        Image(
-            painter = painterResource(id = R.drawable.img_mars_space_backdrop),
+        AsyncDrawableImage(
+            resId = R.drawable.img_mars_space_backdrop,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            placeholderColor = MarsPalette.Navy_FF070B12,
             modifier = Modifier.fillMaxSize(),
         )
         Box(

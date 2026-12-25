@@ -187,7 +187,7 @@ fun HokmMatchWorkspaceScreen(
                 HokmPhase.PLAYING -> state.currentSeat == viewerSeat
                 HokmPhase.BAAM_DECISION -> {
                     val decisionSeat = state.baamDecisionSeat ?: state.currentSeat
-                    viewerSeat == decisionSeat || (state.mode != HokmPlayMode.PASS_AND_PLAY && viewerSeat % 2 == decisionSeat % 2)
+                    viewerSeat == decisionSeat
                 }
                 else -> false
             }

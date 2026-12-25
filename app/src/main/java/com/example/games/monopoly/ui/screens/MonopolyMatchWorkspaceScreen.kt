@@ -208,7 +208,7 @@ fun MonopolyMatchWorkspaceScreen(
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .displayCutoutPadding()
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                    .padding(vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

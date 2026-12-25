@@ -1259,6 +1259,7 @@ class HaftKhabisSessionViewModel(application: Application) : AndroidViewModel(ap
     private fun observeNearbyDisconnects() {
         viewModelScope.launch {
             nearbyManager.disconnectedPlayerIds.collect { disconnectedId ->
+                nearbyEndpointToPlayerId.entries.removeAll { it.value == disconnectedId }
                 val current = _uiState.value
                 val active = current.matchState
                 if (active == null) {

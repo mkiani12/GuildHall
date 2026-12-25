@@ -218,6 +218,7 @@ object PowerGridMapCatalog {
             secondNetworkBaseCost = 15,
             noUranium = true,
             maxConnectionCost = 20,
+            maxPathConnectionCost = 20,
             connectionCostScalePercent = 105,
         ),
     )
@@ -228,6 +229,7 @@ object PowerGridMapCatalog {
         PowerGridMapRules(
             resourceScarcity = true,
             maxConnectionCost = 20,
+            maxPathConnectionCost = 20,
             connectionCostScalePercent = 110,
             garbageStartDelta = -3,
         ),

@@ -96,6 +96,7 @@ import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.HeartsPalette
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.ShelemPalette
+import com.example.core.ui.AsyncDrawableImage
 import com.example.games.hearts.model.HeartsCard
 import com.example.games.hearts.model.HeartsMatchState
 import com.example.games.hearts.model.HeartsPassDirection
@@ -145,10 +146,11 @@ fun HeartsRubyCarpetBackdrop(
             .fillMaxSize()
             .background(HeartsPalette.RubyCarpetBase),
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.img_hearts_royal_carpet),
+        AsyncDrawableImage(
+            resId = R.drawable.img_hearts_royal_carpet,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            placeholderColor = HeartsPalette.RubyCarpetBase,
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("hearts_royal_carpet_backdrop"),

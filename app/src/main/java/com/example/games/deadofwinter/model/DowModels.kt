@@ -567,6 +567,7 @@ data class DowNoiseDieRoll(
     val round: Int = 1,
     val locationId: String = "",
     val playerName: String = "",
+    val actorPlayerId: String = "",
     val keptItemId: String = "",
     val dieValue: Int = 6,
     val noiseTokensUsed: Int = 0,
@@ -872,6 +873,7 @@ data class DowActionStory(
     val detailFa: String = "",
     val itemId: String? = null,
     val foundItemId: String? = null,
+    val privateToPlayerId: String? = null,
     val rollSummaryEn: String = "",
     val rollSummaryFa: String = "",
     /** Raw exposure-die rolls for this action, replayed as d12 cinematics AFTER the story card. */

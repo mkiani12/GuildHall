@@ -43,11 +43,15 @@ object DowStateCodec {
     fun stateToRedactedJson(state: DowGameState, viewerPlayerId: String?): String {
         val isGameOver = state.isOver()
         val redactedPlayers = state.players.map { p ->
+            val sanitizedSurvivors = p.survivors.map { sv ->
+                if (sv.isDead && sv.equippedItemIds.isNotEmpty()) sv.copy(equippedItemIds = emptyList()) else sv
+            }
+            val cleanedPlayer = if (sanitizedSurvivors != p.survivors) p.copy(survivors = sanitizedSurvivors) else p
             val canSeePrivate = isGameOver || (viewerPlayerId != null && p.id == viewerPlayerId)
             if (canSeePrivate) {
-                p
+                cleanedPlayer
             } else {
-                p.copy(
+                cleanedPlayer.copy(
                     hand = List(p.hand.size) { idx -> "HIDDEN_${p.id}_$idx" },
                     secretObjectiveId = null,
                     exileObjectiveId = null,
@@ -78,8 +82,12 @@ object DowStateCodec {
                 (viewerPlayerId != null && entry.privateToPlayerId == viewerPlayerId)
         }
         val redactedNoiseRoll = state.lastNoiseDieRoll?.let { roll ->
-            val viewerName = viewerPlayerId?.let { state.playerById(it)?.name }
-            if (isGameOver || (viewerName != null && roll.playerName == viewerName)) {
+            val isOwner = when {
+                viewerPlayerId == null -> false
+                roll.actorPlayerId.isNotBlank() -> roll.actorPlayerId == viewerPlayerId
+                else -> state.playerById(viewerPlayerId)?.name == roll.playerName
+            }
+            if (isGameOver || isOwner) {
                 roll
             } else {
                 roll.copy(keptItemId = "HIDDEN")

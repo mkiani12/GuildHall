@@ -574,11 +574,11 @@ fun WingspanBirdDetailDialog(
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Text(
-                            text = strings.powerTrigger(card.power.trigger).uppercase(),
+                            text = if (strings.isPersian) strings.powerTrigger(card.power.trigger) else strings.powerTrigger(card.power.trigger).uppercase(),
                             color = accent,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Black,
-                            letterSpacing = 1.sp,
+                            letterSpacing = if (strings.isPersian) 0.sp else 1.sp,
                         )
                         Text(
                             text = strings.powerEffect(card.power).replaceFirstChar { it.uppercase() } + ".",

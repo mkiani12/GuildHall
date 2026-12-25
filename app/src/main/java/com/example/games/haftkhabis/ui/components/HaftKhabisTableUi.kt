@@ -89,6 +89,7 @@ import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.HaftKhabisPalette
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.ShelemPalette
+import com.example.core.ui.AsyncDrawableImage
 import com.example.games.haftkhabis.model.HaftKhabisCard
 import com.example.games.haftkhabis.model.HaftKhabisEventKind
 import com.example.games.haftkhabis.model.HaftKhabisMatchState
@@ -131,10 +132,11 @@ fun HaftKhabisEmeraldCarpetBackdrop(
             .fillMaxSize()
             .background(HaftKhabisPalette.EmeraldCarpetBase),
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.img_haft_khabis_royal_carpet),
+        AsyncDrawableImage(
+            resId = R.drawable.img_haft_khabis_royal_carpet,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            placeholderColor = HaftKhabisPalette.EmeraldCarpetBase,
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("haft_khabis_royal_carpet_backdrop"),

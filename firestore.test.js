@@ -460,6 +460,12 @@ test("Global Leaderboard: receipt-verified finished-room increments succeed, unv
         roomCode: RISK_ROOM,
         memberUids: [ALICE_UID, BOB_UID],
         activeMemberUids: [ALICE_UID],
+        roster: [
+          { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+          { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+          { uid: "bot_1", name: "Bot 1", colorIndex: 2, isBot: true, ready: true },
+          { uid: "bot_2", name: "Bot 2", colorIndex: 3, isBot: true, ready: true },
+        ],
         status: "FINISHED",
         phase: "GAME_OVER",
         revision: 12,
@@ -473,6 +479,11 @@ test("Global Leaderboard: receipt-verified finished-room increments succeed, unv
         roomCode: CT_ROOM,
         memberUids: [ALICE_UID, BOB_UID],
         activeMemberUids: [ALICE_UID],
+        roster: [
+          { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+          { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+          { uid: "bot_1", name: "Bot 1", colorIndex: 2, isBot: true, ready: true },
+        ],
         status: "FINISHED",
         phase: "GAME_OVER",
         revision: 9,
@@ -1517,6 +1528,13 @@ test("Terraforming Mars online room, actions, solo matchHistory, mission rewards
       year: 1,
       phase: "MARS_PRELUDE",
       revision: 1,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+        { uid: "bot_mars_1", name: "Bot 1", colorIndex: 2, ready: true, isBot: true },
+        { uid: "bot_mars_2", name: "Bot 2", colorIndex: 3, ready: true, isBot: true },
+        { uid: "bot_mars_3", name: "Bot 3", colorIndex: 4, ready: true, isBot: true },
+      ],
       boardState: { marsStateJson: "{\"generation\":1,\"phase\":\"MARS_PRELUDE\"}" },
       updatedAt: nowPast(1700),
     })
@@ -3642,6 +3660,12 @@ test("SEC-03 & GAME-03: Anti-self-finish leaderboard receipts + all 10 games sup
         gameId: "catan_classic",
         roomCode: catanWinRoom,
         memberUids: [ALICE_UID, BOB_UID],
+        roster: [
+          { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+          { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+          { uid: "bot_1", name: "Bot 1", colorIndex: 2, isBot: true, ready: true },
+          { uid: "bot_2", name: "Bot 2", colorIndex: 3, isBot: true, ready: true },
+        ],
         status: "FINISHED",
         phase: "GAME_OVER",
         revision: 18,
@@ -4229,6 +4253,8 @@ test("32. Leaderboard extended game maps block poisoning on create and receipt u
       roster: [
         { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
         { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+        { uid: "bot_mn_1", name: "Bot 1", colorIndex: 2, ready: true, isBot: true },
+        { uid: "bot_mn_2", name: "Bot 2", colorIndex: 3, ready: true, isBot: true },
       ],
       updatedAt: nowPast(300),
     });
@@ -4949,3 +4975,129 @@ test("36. SEC-03, SEC-07, SEC-08, SEC-10 & SEC-15: Host kick membership revocati
 
 
 
+
+test("39. Pass-12 Hardening: SEC-02 finishedPlayerCount bound, SEC-03 unrerolled slot immutability & UTC create, SEC-04 strict roster order & prep-ready leave", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+
+  // 1. SEC-02: Host CANNOT inflate finishedPlayerCount=6 on a 2-seat Risk match
+  const r2Code = "RSK2P9";
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("onlineRooms").doc(r2Code).set(
+      makeRoomPayload({
+        gameId: "risk_world",
+        roomCode: r2Code,
+        memberUids: [ALICE_UID, BOB_UID],
+        activeMemberUids: [ALICE_UID, BOB_UID],
+        roster: [
+          { uid: ALICE_UID, name: "Alice", colorIndex: 0, ready: true },
+          { uid: BOB_UID, name: "Bob", colorIndex: 1, ready: true },
+        ],
+        status: "IN_PROGRESS",
+        phase: "REINFORCE",
+        revision: 5,
+      })
+    );
+  });
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(r2Code).update({
+      status: "FINISHED",
+      phase: "GAME_OVER",
+      revision: 6,
+      winnerUids: [ALICE_UID],
+      finishedPlayerCount: 6,
+      updatedAt: nowPast(500),
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(r2Code).update({
+      status: "FINISHED",
+      phase: "GAME_OVER",
+      revision: 6,
+      winnerUids: [ALICE_UID],
+      finishedPlayerCount: 2,
+      updatedAt: nowPast(450),
+    })
+  );
+
+  // 2. SEC-03: Daily mission wallet rejects non-UTC dayKey create and same-day unrerolled slot rewrite
+  const bobWallet = bobDb.collection("users").doc(BOB_UID).collection("dailyMissions").doc("current");
+  await assertFails(
+    bobWallet.set(makeInitialMissionsPayload(BOB_UID, { dayKey: "2020-01-01" }))
+  );
+  const validWallet = makeInitialMissionsPayload(BOB_UID);
+  await assertSucceeds(bobWallet.set(validWallet));
+
+  const tamperedSlots = validWallet.missions.map((m, idx) =>
+    idx === 1
+      ? { ...m, templateId: "ct_win_1_match", target: 1, coinReward: 160, progress: 1 }
+      : m
+  );
+  await assertFails(
+    bobWallet.update({
+      missions: tamperedSlots,
+      updatedAt: nowPast(300),
+    })
+  );
+  await assertSucceeds(
+    bobWallet.update({
+      rerollCount: 1,
+      missions: tamperedSlots,
+      updatedAt: nowPast(250),
+    })
+  );
+
+  // 3. SEC-04: Joining guest CANNOT reorder existing roster seats; leaving guest preserves prepReq* fields
+  const prepRoom = "PREP12";
+  const hostSeatWithPrep = {
+    uid: ALICE_UID,
+    name: "Alice",
+    colorIndex: 0,
+    avatarId: 0,
+    isBot: false,
+    ready: true,
+    prepReqNonce: "n1",
+    prepReqType: "COLOR",
+    prepReqRound: 1,
+    prepReqColor: 2,
+  };
+  const bobSeat = {
+    uid: BOB_UID,
+    name: "Bob",
+    colorIndex: 1,
+    avatarId: 1,
+    isBot: false,
+    ready: true,
+  };
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("onlineRooms").doc(prepRoom).set(
+      makeRoomPayload({
+        gameId: "catan_classic",
+        roomCode: prepRoom,
+        memberUids: [ALICE_UID, BOB_UID],
+        activeMemberUids: [ALICE_UID, BOB_UID],
+        roster: [hostSeatWithPrep, bobSeat],
+        status: "LOBBY",
+      })
+    );
+  });
+  const carolSeat = { uid: CAROL_UID, name: "Carol", colorIndex: 2, avatarId: 2, isBot: false, ready: true };
+  await assertFails(
+    carolDb.collection("onlineRooms").doc(prepRoom).update({
+      memberUids: [ALICE_UID, BOB_UID, CAROL_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID, CAROL_UID],
+      roster: [bobSeat, hostSeatWithPrep, carolSeat],
+      updatedAt: nowPast(200),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(prepRoom).update({
+      memberUids: [ALICE_UID],
+      activeMemberUids: [ALICE_UID],
+      emptySince: null,
+      roster: [hostSeatWithPrep],
+      updatedAt: nowPast(150),
+    })
+  );
+});

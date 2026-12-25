@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -54,8 +55,11 @@ internal object AsyncDrawableBitmapCache {
 
     private val cache = object : LruCache<DrawableBitmapCacheKey, ImageBitmap>(maxCacheBytes) {
         override fun sizeOf(key: DrawableBitmapCacheKey, value: ImageBitmap): Int {
-            // Estimate RGBA/RGB565 memory footprint conservatively (~2-4 bytes/pixel)
-            val bytes = value.width.toLong() * value.height.toLong() * 3L
+            val bytes = runCatching {
+                value.asAndroidBitmap().allocationByteCount.toLong()
+            }.getOrElse {
+                value.width.toLong() * value.height.toLong() * 2L
+            }
             return bytes.coerceIn(1024L, Int.MAX_VALUE.toLong()).toInt()
         }
     }
@@ -91,6 +95,11 @@ internal object AsyncDrawableBitmapCache {
         return max(1, inSampleSize)
     }
 
+    // Only bundled WebP drawables that genuinely require an alpha channel stay ARGB_8888.
+    private val alphaWebpDrawables: Set<Int> = setOf(
+        com.example.R.drawable.img_dow_die_face_bite,
+    )
+
     fun decodeSubsampled(
         resources: Resources,
         @DrawableRes resId: Int,
@@ -113,10 +122,12 @@ internal object AsyncDrawableBitmapCache {
                 reqWidth = reqWidthPx,
                 reqHeight = reqHeightPx,
             )
+            val isOpaqueFormat = boundsOpts.outMimeType == "image/jpeg" ||
+                (boundsOpts.outMimeType == "image/webp" && resId !in alphaWebpDrawables)
             val decodeOpts = BitmapFactory.Options().apply {
                 inSampleSize = sampleSize
-                // Use RGB_565 for opaque JPEG artwork (halves memory & accelerates decode)
-                inPreferredConfig = if (boundsOpts.outMimeType == "image/jpeg") {
+                // Use RGB_565 for opaque JPEG & WebP artwork (halves decode RAM & doubles LRU cache capacity)
+                inPreferredConfig = if (isOpaqueFormat) {
                     Bitmap.Config.RGB_565
                 } else {
                     Bitmap.Config.ARGB_8888

@@ -321,10 +321,10 @@ fun DowMoraleSlideTrack(
                         },
                 )
                 Text(
-                    text = strings.morale.uppercase(),
+                    text = if (strings.isPersian) strings.morale else strings.morale.uppercase(),
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = FontWeight.Black,
-                        letterSpacing = 0.8.sp,
+                        letterSpacing = if (strings.isPersian) 0.sp else 0.8.sp,
                         fontSize = 10.sp,
                     ),
                     color = DeadOfWinterPalette.SnowdriftPaper,

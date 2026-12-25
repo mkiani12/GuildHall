@@ -334,19 +334,29 @@ fun DowLandscapeTopHud(
                     // Active Crisis Chip (tap -> Crisis Board Overlay)
                     if (crisis != null) {
                         val primarySymbol = crisis.preventSymbols.firstOrNull()
-                        val met = snapshot.crisisScore >= snapshot.crisisNeeded
-                        val bonus = snapshot.crisisScore >= snapshot.crisisNeeded + 2
+                        val hidden = snapshot.crisisHidden
+                        val met = !hidden && snapshot.crisisScore >= snapshot.crisisNeeded
+                        val bonus = !hidden && snapshot.crisisScore >= snapshot.crisisNeeded + 2
                         val crisisAccent = when {
+                            hidden -> p.GlacierIce
                             bonus -> p.MoraleSafeJade
                             met -> BurnishedGoldBright
                             else -> p.CrisisHeaderCrimson
                         }
+                        val crisisValue = if (hidden) {
+                            strings.t(
+                                "Sealed (${strings.digit(state.crisisContributions.size)})",
+                                "مهر (${strings.digit(state.crisisContributions.size)})",
+                            )
+                        } else {
+                            strings.ratio(snapshot.crisisScore, snapshot.crisisNeeded)
+                        }
                         DowHudVitalChip(
                             icon = primarySymbol?.let(::dowSymbolIcon) ?: Icons.Default.Warning,
                             label = strings.crisis,
-                            value = strings.ratio(snapshot.crisisScore, snapshot.crisisNeeded),
+                            value = crisisValue,
                             accent = crisisAccent,
-                            highlighted = !met,
+                            highlighted = !hidden && !met,
                             onClick = {
                                 haptics.cardTap()
                                 onOpenCrisis()

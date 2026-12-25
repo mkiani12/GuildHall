@@ -158,7 +158,7 @@ fun PowerGridSettingsSheetContent(
     ) {
         Text(
             text = strings.germanyFocusNote,
-            color = PowerGridTokens.BrassBright,
+            color = PowerGridTokens.accentGold,
             fontSize = 9.5.sp,
             lineHeight = 13.sp,
             fontWeight = FontWeight.Bold,
@@ -174,7 +174,7 @@ fun PowerGridSettingsSheetContent(
         Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = "${strings.mapRuleLabel} · ${strings.map(uiState.selectedMap)}",
-                color = PowerGridTokens.BrassBright,
+                color = PowerGridTokens.accentGold,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Black,
             )

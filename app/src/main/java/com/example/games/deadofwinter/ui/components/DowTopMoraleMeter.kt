@@ -337,10 +337,10 @@ fun DowTopMoraleMeter(
                                 .alpha(if (snapshot.isCriticalMorale) criticalPulseAlpha else 1f),
                         )
                         Text(
-                            text = strings.morale.uppercase(),
+                            text = if (strings.isPersian) strings.morale else strings.morale.uppercase(),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 0.6.sp,
+                                letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                             ),
                             color = MaterialTheme.colorScheme.onSurface,
                         )

@@ -108,20 +108,66 @@ class ReviewAuditRegressionTest {
         val catanBotHello = registry.authenticateHello("ep_bad", "catan_bot_2", presentedToken = null)
         assertTrue(catanBotHello is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected)
 
-        // Lock match seats: only p1 is a human seat; bot_seat is a pure bot seat
+        // Pre-match lobby authentication issues a session token for p1 before match lock
+        val lobbyClaim = registry.authenticateHello("ep_p1_lobby", "p1", presentedToken = null)
+        assertTrue(lobbyClaim is NearbyEndpointAuthRegistry.HelloAuthResult.Accepted)
+        val initialToken = (lobbyClaim as NearbyEndpointAuthRegistry.HelloAuthResult.Accepted).sessionToken
+
+        // Lock match seats: p1 and p_unclaimed are human seats; bot_seat is a pure bot seat
         registry.lockMatchSeats(
-            allowedHumanPlayerIds = setOf("p1"),
+            allowedHumanPlayerIds = setOf("p1", "p_unclaimed"),
             botPlayerIds = setOf("bot_seat"),
         )
         val pureBotClaim = registry.authenticateHello("ep_bad", "bot_seat", presentedToken = null)
         assertTrue(pureBotClaim is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected)
         val strangerClaim = registry.authenticateHello("ep_stranger", "p_new_999", presentedToken = null)
         assertTrue(strangerClaim is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected)
+        // SEC-08: Unclaimed allowed seat without a pre-issued lobby token cannot be blindly claimed after lock
+        val blindAllowedClaim = registry.authenticateHello("ep_blind", "p_unclaimed", presentedToken = null)
+        assertTrue(blindAllowedClaim is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected)
 
-        // Legitimate locked human seat p1 is still accepted
-        val validClaim = registry.authenticateHello("ep_p1", "p1", presentedToken = null)
+        // SEC-01: Returning human seat p1 proves possession via SHA-256 challenge-response (no raw token on wire)
+        val challenge = "chal_abc123"
+        val badProof = NearbyEndpointAuthRegistry.computeTokenProof(
+            sessionToken = initialToken,
+            challenge = "wrong_challenge",
+            gameId = "catan_classic",
+            playerId = "p1",
+        )
+        assertTrue(
+            registry.authenticateHello(
+                endpointId = "ep_p1",
+                claimedPlayerId = "p1",
+                presentedToken = null,
+                challenge = challenge,
+                tokenProof = badProof,
+                gameId = "catan_classic",
+            ) is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected,
+        )
+        val validProof = NearbyEndpointAuthRegistry.computeTokenProof(
+            sessionToken = initialToken,
+            challenge = challenge,
+            gameId = "catan_classic",
+            playerId = "p1",
+        )
+        val validClaim = registry.authenticateHello(
+            endpointId = "ep_p1",
+            claimedPlayerId = "p1",
+            presentedToken = null,
+            challenge = challenge,
+            tokenProof = validProof,
+            gameId = "catan_classic",
+        )
         assertTrue(validClaim is NearbyEndpointAuthRegistry.HelloAuthResult.Accepted)
+        val rotatedToken = (validClaim as NearbyEndpointAuthRegistry.HelloAuthResult.Accepted).sessionToken
+        assertNotEquals("SEC-01: Reconnect must rotate session token", initialToken, rotatedToken)
         assertEquals(setOf("ep_p1"), registry.authenticatedEndpoints())
+
+        // Replaying the old token after rotation is rejected
+        assertTrue(
+            registry.authenticateHello("ep_replay", "p1", presentedToken = initialToken)
+                is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected,
+        )
 
         // Rebind to pure bot seat is rejected even for authenticated endpoint
         assertNull(registry.rebindAuthoritativeSeat("bot_seat", "ep_p1"))
@@ -1006,5 +1052,212 @@ class ReviewAuditRegressionTest {
         )
         val oobResult = HaftKhabisEngine.applyAction(hkState, HaftKhabisAction.CatchTakKart(catcherSeat = 99, targetSeat = 0))
         assertTrue("GAME-45: Out-of-range catcherSeat must be rejected", oobResult is HaftKhabisMoveResult.Rejected)
+    }
+
+    @Test
+    fun powerGridPass12Step3DrawActiveRegionsDiscardAndCodecRegressions() {
+        val rules = PowerGridMapCatalog.specFor(PowerGridMap.GERMANY).rules
+
+        // GAME-01 [P0]: Non-deferred Step-3 draw must NOT draw an extra replacement plant from the deck
+        val ws = PowerGridMarketWorkspace(
+            deck = listOf(PowerGridPlant.STEP3_CARD_ID, "P25", "P30"),
+            current = listOf("P03", "P04", "P05"),
+            future = listOf("P07", "P08", "P09", "P10"),
+            step = 2,
+            pendingStep3 = false,
+            rules = rules,
+            seed = 19L,
+        )
+        ws.sortAndFill(deferStep3UntilAuctionEnd = false)
+        assertEquals("GAME-01: Step 3 must activate immediately", 3, ws.step)
+        assertEquals("GAME-01: Deck must NOT lose P25 after Step 3 card draw", listOf("P25", "P30"), ws.deck)
+        assertEquals("GAME-01: Step 3 market must have 6 plants (3+4 minus lowest P03)", 6, ws.current.size)
+        assertFalse("GAME-01: Lowest plant P03 must be discarded on Step 3 trigger", "P03" in ws.current)
+
+        // GAME-02: 3-player Germany match activates exactly 3 contiguous regions
+        val seats3 = listOf(
+            PowerGridSeatConfig(id = "p0", name = "A", isBot = false, colorHex = 0xFFE08A3CL),
+            PowerGridSeatConfig(id = "p1", name = "B", isBot = false, colorHex = 0xFF3C9AA3L),
+            PowerGridSeatConfig(id = "p2", name = "C", isBot = true, colorHex = 0xFFD94F45L),
+        )
+        val match3 = PowerGridEngine.createMatch(
+            matchId = "pg_regions_test",
+            seed = 42L,
+            map = PowerGridMap.GERMANY,
+            seats = seats3,
+        )
+        assertEquals("GAME-02: 3P Germany must activate 3 regions", 3, match3.activeRegionIndices.size)
+        val germanySpec = PowerGridMapCatalog.specFor(PowerGridMap.GERMANY)
+        val activeCity = germanySpec.cities.first { it.regionIndex in match3.activeRegionIndices }
+        val inactiveCity = germanySpec.cities.first { it.regionIndex !in match3.activeRegionIndices }
+        val buildPhase = match3.copy(
+            phase = PowerGridPhase.BUILD_NETWORK,
+            turnOrder = listOf("p2", "p1", "p0"),
+            phasePlayerIndex = 0,
+        )
+        val blockedBuild = PowerGridEngine.applyAction(
+            buildPhase,
+            PowerGridAction.BuildCity(playerId = "p0", cityId = inactiveCity.id),
+        )
+        assertFalse("GAME-02: Building in an inactive region must be rejected", blockedBuild.ok)
+        val allowedBuild = PowerGridEngine.applyAction(
+            buildPhase,
+            PowerGridAction.BuildCity(playerId = "p0", cityId = activeCity.id),
+        )
+        assertTrue("GAME-02: Building in an active region must succeed: ${allowedBuild.error}", allowedBuild.ok)
+
+        // GAME-02: Player-chosen plant discard preserves compatible stored fuel on remaining plants
+        val ownedCoal1 = PowerGridOwnedPlant(plantId = "P04", stored = mapOf(PowerGridResource.COAL to 2))
+        val ownedCoal2 = PowerGridOwnedPlant(plantId = "P08", stored = emptyMap())
+        val ownedOil = PowerGridOwnedPlant(plantId = "P03", stored = emptyMap())
+        val ownedNew = PowerGridOwnedPlant(plantId = "P10", stored = emptyMap())
+        val pendingDiscardState = match3.copy(
+            phase = PowerGridPhase.AUCTION,
+            pendingDiscardPlayerId = "p0",
+            players = match3.players.map { p ->
+                if (p.id == "p0") p.copy(plants = listOf(ownedCoal1, ownedCoal2, ownedOil, ownedNew)) else p
+            },
+        )
+        val discarded = PowerGridEngine.applyAction(
+            pendingDiscardState,
+            PowerGridAction.DiscardPlant(playerId = "p0", plantId = "P04"),
+        )
+        assertTrue("GAME-02: DiscardPlant must succeed: ${discarded.error}", discarded.ok)
+        assertNull("GAME-02: pendingDiscardPlayerId must clear after discard", discarded.state.pendingDiscardPlayerId)
+        val p0AfterDiscard = discarded.state.playerById("p0")!!
+        assertEquals(3, p0AfterDiscard.plants.size)
+        val coalTransferred = p0AfterDiscard.plants.sumOf { it.stored[PowerGridResource.COAL] ?: 0 }
+        assertEquals("GAME-02: Discarded plant coal should redistribute to remaining coal plant", 2, coalTransferred)
+
+        // GAME-06: Australia and Indian Subcontinent enforce maxPathConnectionCost == 20
+        assertEquals(20, PowerGridMapCatalog.specFor(PowerGridMap.AUSTRALIA).rules.maxPathConnectionCost)
+        assertEquals(20, PowerGridMapCatalog.specFor(PowerGridMap.INDIAN_SUBCONTINENT).rules.maxPathConnectionCost)
+
+        // GAME-05 & GAME-08: ProduceElectricity codec round-trip preserves poweredCitiesOverride; lowercase map decodes
+        val prodAction = PowerGridAction.ProduceElectricity(
+            playerId = "p0",
+            activatedPlantIds = listOf("P04"),
+            poweredCitiesOverride = 1,
+        )
+        val decodedAction = PowerGridStateCodec.decodeAction(PowerGridStateCodec.encodeAction(prodAction))
+        assertEquals(prodAction, decodedAction)
+        val lowerMapJson = PowerGridStateCodec.encodeState(match3).replace("\"GERMANY\"", "\"germany\"")
+        val decodedMatch = PowerGridStateCodec.decodeState(lowerMapJson)
+        assertNotNull(decodedMatch)
+        assertEquals(PowerGridMap.GERMANY, decodedMatch!!.map)
+    }
+
+    @Test
+    fun deadOfWinterMonopolyRiskAndPrepPass12Regressions() {
+        // GAME-11: DoW PLAY_ITEM rejects forged remote locationId where player has no survivor
+        val dowBase = DowEngine.createNewMatch(
+            seats = listOf(
+                LobbySeat("p1", "Aria", 0, host = true),
+                LobbySeat("p2", "Bram", 1),
+            ),
+            mode = GameMode.ONLINE,
+            settings = DowGameSettings(randomSeed = 99L, crossroadsEnabled = false),
+            sessionId = "dow_pass12",
+        )
+        val p1 = dowBase.players.first { it.id == "p1" }
+        val p1Surv = p1.survivors.first().copy(locationId = DowBoard.COLONY_ID, equippedItemIds = listOf("dead_gear_1"))
+        val p1DeadSurv = p1.survivors.last().copy(isDead = true, equippedItemIds = listOf("secret_dead_gear"))
+        val dowState = dowBase.copy(
+            activePlayerIndex = 0,
+            players = dowBase.players.map { player ->
+                if (player.id == "p1") {
+                    player.copy(
+                        survivors = listOf(p1Surv, p1DeadSurv),
+                        hand = listOf("molotov"),
+                    )
+                } else player
+            },
+            locations = dowBase.locations + (
+                DowBoard.HOSPITAL to (dowBase.locations[DowBoard.HOSPITAL] ?: DowLocationState(id = DowBoard.HOSPITAL)).copy(zombies = 2)
+                ),
+            lastNoiseDieRoll = DowNoiseDieRoll(
+                id = "noise_1",
+                round = 1,
+                locationId = DowBoard.HOSPITAL,
+                actorPlayerId = "p1",
+                playerName = "Aria",
+                keptItemId = "molotov",
+                dieValue = 5,
+                noiseTokensUsed = 1,
+                zombieLured = false,
+            ),
+        )
+        val forgedPlay = DowEngine.applyAction(
+            dowState,
+            DowAction(
+                senderId = "p1",
+                actionType = DowActionTypes.PLAY_ITEM,
+                itemId = "molotov",
+                locationId = DowBoard.HOSPITAL,
+            ),
+            Random(7L),
+        )
+        assertFalse("GAME-11: Forged remote locationId must be rejected on PLAY_ITEM", forgedPlay.accepted)
+
+        // GAME-15 & GAME-17: State redaction masks lastNoiseDieRoll keptItemId by actorPlayerId and strips dead survivor gear
+        val redactedForP2 = DowStateCodec.stateFromJson(DowStateCodec.stateToRedactedJson(dowState, viewerPlayerId = "p2"))!!
+        assertEquals("GAME-15: Non-actor must not see keptItemId on noise roll", "HIDDEN", redactedForP2.lastNoiseDieRoll?.keptItemId)
+        val deadSurvForP2 = redactedForP2.players.first { it.id == "p1" }.survivors.first { it.isDead }
+        assertTrue("GAME-17: Dead survivor equippedItemIds must be stripped in redacted JSON", deadSurvForP2.equippedItemIds.isEmpty())
+
+        // GAME-21: Monopoly asset-rich/cash-poor player cannot declare bankruptcy
+        val monoBase = MonopolyEngine.createMatch(
+            seats = listOf(
+                MonopolySeatSpec("p0", "Alice", 0, false, MonopolyToken.forSeat(0)),
+                MonopolySeatSpec("p1", "Bob", 1, false, MonopolyToken.forSeat(1)),
+            ),
+            matchId = "mono_asset_rich",
+            seed = 11L,
+        )
+        val assetRichDebt = monoBase.copy(
+            phase = MonopolyPhase.DEBT_RECOVERY.name,
+            activePlayerIndex = 0,
+            players = monoBase.players.map { if (it.id == "p0") it.copy(cash = 10) else it },
+            properties = monoBase.properties + (
+                39 to com.example.games.monopoly.model.MonopolyPropertyState(
+                    spaceIndex = 39,
+                    ownerId = "p0",
+                    buildingLevel = 0,
+                    mortgaged = false,
+                )
+                ),
+            pendingDebt = MonopolyDebtState(
+                debtorId = "p0",
+                creditorId = "p1",
+                amount = 150,
+                reasonEn = "Rent",
+                reasonFa = "اجاره",
+                returnPhase = MonopolyPhase.MANAGE_TURN.name,
+            ),
+        )
+        val afterAssetRichAttempt = MonopolyEngine.declareBankruptcy(assetRichDebt, "p0")
+        assertFalse("GAME-21: Asset-rich player with mortgage value >= debt cannot declare bankruptcy", afterAssetRichAttempt.playerById("p0")!!.bankrupt)
+
+        // GAME-27: Risk rejects blank senderId
+        val riskState = RiskEngine.createNewMatch(
+            sessionId = "risk_blank_sender",
+            mode = GameMode.ONLINE,
+            seats = listOf(
+                LobbySeat("p0", "Alice", 0, host = true),
+                LobbySeat("p1", "Bob", 1),
+            ),
+            random = Random(15L),
+        )
+        val blankOutcome = RiskEngine.applyAction(
+            riskState,
+            RiskAction(senderId = "   ", actionType = RiskActionTypes.END_TURN),
+        )
+        assertFalse("GAME-27: Blank senderId must be rejected by RiskEngine", blankOutcome.accepted)
+
+        // SEC-09: Preparation sanitizer fails closed on malformed JSON
+        assertNull(
+            "SEC-09: Malformed prep state JSON must return null instead of raw JSON",
+            GamePreparationCodec.sanitizeStateJsonForNearby("{not_valid_json"),
+        )
     }
 }

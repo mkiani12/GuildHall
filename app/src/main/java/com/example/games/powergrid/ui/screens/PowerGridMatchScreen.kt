@@ -73,6 +73,7 @@ import com.example.core.ui.GuildTopHudMenuButton
 import com.example.core.ui.GameImmersiveFullscreenEffect
 import com.example.core.ui.HostLeaveOrTerminateDialog
 import com.example.core.ui.LeaveTableConfirmDialog
+import com.example.games.powergrid.data.PowerGridPlantCatalog
 import com.example.games.powergrid.engine.PowerGridBotAi
 import com.example.games.powergrid.engine.PowerGridBuildOption
 import com.example.games.powergrid.engine.PowerGridDisconnectSupport
@@ -143,7 +144,7 @@ fun PowerGridMatchScreen(
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(Icons.Default.Bolt, contentDescription = null, tint = PowerGridTokens.BrassBright, modifier = Modifier.size(42.dp))
+                Icon(Icons.Default.Bolt, contentDescription = null, tint = PowerGridTokens.accentGold, modifier = Modifier.size(42.dp))
                 Text(
                     text = strings.t("No active grid.", "شبکه فعالی وجود ندارد."),
                     color = PowerGridTokens.uiTextPrimary,
@@ -680,11 +681,57 @@ fun PowerGridMatchScreen(
                     PowerGridOperatingNotePanel(state = state, strings = strings)
                     when (state.phase) {
                         PowerGridPhase.AUCTION -> {
+                            val discardPlayer = state.pendingDiscardPlayerId?.let { state.playerById(it) }
+                            if (discardPlayer != null && canControl && discardPlayer.id == activeId) {
+                                PowerGridPanelSurface(
+                                    accent = PowerGridTokens.CopperBright,
+                                    modifier = Modifier.testTag("powergrid_discard_plant_panel"),
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        PowerGridSectionLabel(
+                                            text = strings.t("Retire a Power Plant", "حذف یک نیروگاه"),
+                                            trailing = discardPlayer.name,
+                                        )
+                                        Text(
+                                            text = strings.t(
+                                                "Plant limit exceeded. Pick one plant to discard (compatible fuel transfers automatically).",
+                                                "سقف نیروگاه پر شد. یک نیروگاه را برای حذف انتخاب کنید (سوخت سازگار منتقل می‌شود).",
+                                            ),
+                                            color = PowerGridTokens.uiTextMuted,
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                        discardPlayer.plants.forEach { owned ->
+                                            val spec = PowerGridPlantCatalog.plantById(owned.plantId)
+                                            OutlinedButton(
+                                                onClick = {
+                                                    haptics.cardTap()
+                                                    viewModel.performAction(PowerGridAction.DiscardPlant(discardPlayer.id, owned.plantId))
+                                                },
+                                                border = BorderStroke(1.dp, PowerGridTokens.dangerText.copy(alpha = 0.7f)),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("powergrid_discard_plant_${owned.plantId}"),
+                                            ) {
+                                                Text(
+                                                    text = strings.t(
+                                                        "Discard #${spec?.number ?: owned.plantId} (powers ${spec?.production ?: 0})",
+                                                        "حذف نیروگاه #${spec?.number ?: owned.plantId} (توان ${spec?.production ?: 0})",
+                                                    ),
+                                                    color = PowerGridTokens.dangerText,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             PowerGridPlantMarketRow(
                                 state = state,
                                 strings = strings,
                                 selectedPlantId = selectedPlantId,
-                                onPlantClick = if (canControl && state.auction == null && activeId != null) {
+                                onPlantClick = if (canControl && state.auction == null && state.pendingDiscardPlayerId == null && activeId != null) {
                                     { plantId ->
                                         haptics.tradeProposed()
                                         selectedPlantId = plantId
@@ -697,7 +744,7 @@ fun PowerGridMatchScreen(
                             PowerGridAuctionPanel(
                                 state = state,
                                 strings = strings,
-                                canControlActivePlayer = canControl,
+                                canControlActivePlayer = canControl && state.pendingDiscardPlayerId == null,
                                 onAction = viewModel::performAction,
                                 animationsEnabled = motionEnabled,
                             )

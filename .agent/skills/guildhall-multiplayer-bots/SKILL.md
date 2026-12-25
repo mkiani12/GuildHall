@@ -14,9 +14,9 @@ Every game MUST support:
 - `GuildPlayMode.ONLINE` — Cloud Firestore via `FirestoreOnlineRepository`, gated behind Google Sign-In (`CredentialManager`). Anonymous auth is strictly prohibited.
 
 ## 2. Shared 90-Second Disconnect Grace (`DisconnectGraceCore`)
-All 10 games MUST delegate disconnect grace timing to `com.example.core.multiplayer.DisconnectGraceCore`:
+All 12 games MUST delegate disconnect grace timing to `com.example.core.multiplayer.DisconnectGraceCore`:
 - `DisconnectGraceCore.RECONNECT_GRACE_MS = 90_000L` (90 seconds).
-- For map-based tracking (e.g., `Monopoly`, `Catan`, `Hokm`, `Hearts`, `Haft Khabis`):
+- For map-based tracking (e.g., `Monopoly`, `Catan`, `Hokm`, `Hearts`, `Haft Khabis`, `Wingspan`, `Power Grid`):
   - `DisconnectGraceCore.markDisconnected(records, playerId, nowMs)`
   - `DisconnectGraceCore.evaluateTimeouts(records, nowMs)` -> apply bot takeover to `newlyExpiredPlayerIds`
   - `DisconnectGraceCore.markReconnected(records, playerId)` -> restore human seat

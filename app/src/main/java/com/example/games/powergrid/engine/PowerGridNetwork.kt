@@ -40,6 +40,9 @@ object PowerGridNetwork {
         val rules = graph.spec.rules
         val city = graph.cityById[cityId]
             ?: return PowerGridBuildOption(cityId, cityId, false, reason = "Unknown city")
+        if (state.activeRegionIndices.isNotEmpty() && city.regionIndex !in state.activeRegionIndices) {
+            return PowerGridBuildOption(cityId, city.name, false, reason = "Region is inactive for this player count")
+        }
         if (cityId in player.cities) {
             return PowerGridBuildOption(cityId, city.name, false, reason = "Already connected")
         }
@@ -111,6 +114,9 @@ object PowerGridNetwork {
     fun legalBuildOptions(state: PowerGridMatchState, player: PowerGridPlayer): List<PowerGridBuildOption> =
         buildOptions(state, player, startNewNetwork = false).filter { it.legal } +
             buildOptions(state, player, startNewNetwork = true).filter { it.legal && it.newNetwork }
+
+    fun maxStorageForPlant(plant: PowerGridPlant, modules: Set<PowerGridModule>): Int =
+        capacityOf(plant, modules)
 
     private fun capacityOf(plant: PowerGridPlant, modules: Set<PowerGridModule>): Int {
         if (plant.type.isRenewable) return 0
@@ -233,6 +239,7 @@ object PowerGridNetwork {
         player: PowerGridPlayer,
         activatedPlantIds: List<String>,
         fuelBurnByPlant: Map<String, Map<PowerGridResource, Int>> = emptyMap(),
+        poweredCitiesOverride: Int? = null,
     ): Pair<PowerGridPowerPlan?, String?> {
         if (activatedPlantIds.size != activatedPlantIds.distinct().size) {
             return null to "Duplicate power plant selected."
@@ -279,7 +286,15 @@ object PowerGridNetwork {
             }
             totalCapacity += effectiveProduction(owned, plant)
         }
-        val powered = min(player.cityCount, totalCapacity)
+        val maxPowerable = min(player.cityCount, totalCapacity)
+        val powered = if (poweredCitiesOverride != null) {
+            if (poweredCitiesOverride < 0 || poweredCitiesOverride > maxPowerable) {
+                return null to "Cannot power $poweredCitiesOverride cities (max $maxPowerable)."
+            }
+            poweredCitiesOverride
+        } else {
+            maxPowerable
+        }
         return PowerGridPowerPlan(
             playerId = player.id,
             activatedPlantIds = activatedPlantIds,

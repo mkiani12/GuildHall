@@ -601,6 +601,8 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                     }
                     if (game.modeEnum() == GameMode.ONLINE) {
                         stopChinatownOnlineLifecycleJobs()
+                    } else if (game.modeEnum() == GameMode.NEARBY_LOCAL && nearbyState.value.role == NearbyRole.HOST) {
+                        nearbyManager.updateHostMatchStatus(inMatch = false)
                     }
 
                     // Update Daily Missions for MatchFinished (Win, Play Match, Monopolies)

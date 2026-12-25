@@ -1228,7 +1228,7 @@ object RiskEngine {
         val active = state.activePlayer()
             ?: return RiskActionOutcome(state, accepted = false, errorMessage = "No active player.")
 
-        if (action.senderId.isNotBlank() && action.senderId != active.id) {
+        if (action.senderId.isBlank() || action.senderId != active.id) {
             return RiskActionOutcome(state, accepted = false, errorMessage = "It is ${active.name}'s turn.")
         }
 

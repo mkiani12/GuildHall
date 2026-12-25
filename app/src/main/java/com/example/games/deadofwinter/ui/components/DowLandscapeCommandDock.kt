@@ -1227,7 +1227,7 @@ private fun LazyListScope.dowDockActionItems(
                                 onClick = onRepeatSearch,
                                 enabled = isMyTurn && deckCount > 0 && survDef != null,
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                                modifier = Modifier.weight(1f).heightIn(min = 32.dp).testTag("dow_dock_action_repeat_search"),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("dow_dock_action_repeat_search"),
                             ) {
                                 Text(strings.t("Repeat +1 Noise", "جست‌وجوی مجدد"), fontSize = 9.sp, color = p.SnowdriftPaper, maxLines = 1)
                             }
@@ -1236,7 +1236,7 @@ private fun LazyListScope.dowDockActionItems(
                                     onClick = onDrawScavengerGear,
                                     enabled = canScavenge,
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                                    modifier = Modifier.weight(1f).heightIn(min = 32.dp).testTag("dow_dock_action_scavenge"),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("dow_dock_action_scavenge"),
                                 ) {
                                     Text(strings.t("Scavenge Gear", "تجهیزات غنیمتی"), fontSize = 9.sp, color = BurnishedGoldBright, maxLines = 1)
                                 }
@@ -1328,7 +1328,7 @@ private fun LazyListScope.dowDockActionItems(
                             enabled = isMyTurn && survDef != null && selectedDieValue != null && selectedDieValue >= survDef.attack,
                             colors = ButtonDefaults.buttonColors(containerColor = p.StarvationRust),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.heightIn(min = 36.dp).testTag("dow_dock_action_attack_bandit"),
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("dow_dock_action_attack_bandit"),
                         ) {
                             Text("${strings.attackBandit} (${strings.digit(banditsHere)})", fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
@@ -1341,7 +1341,7 @@ private fun LazyListScope.dowDockActionItems(
                             enabled = isMyTurn && survDef != null && selectedDieValue != null && selectedDieValue >= survDef.attack,
                             border = BorderStroke(1.dp, p.BetrayerCrimson),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                            modifier = Modifier.heightIn(min = 36.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             Text("${strings.attack} $tName", fontSize = 9.5.sp, color = p.SnowdriftPaper)
                         }

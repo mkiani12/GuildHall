@@ -36,7 +36,7 @@ object PowerGridStateCodec {
     fun decodeState(json: String): PowerGridMatchState? = decodeEnvelope(json)?.state
 
     fun redactState(state: PowerGridMatchState, viewerPlayerId: String?): PowerGridMatchState {
-        if (state.phase == PowerGridPhase.GAME_OVER) return state.copy(seed = 0L, isRedacted = true)
+        if (state.phase == PowerGridPhase.GAME_OVER) return state.copy(seed = 0L, isRedacted = false)
         return state.copy(
             seed = 0L,
             pendingStep3 = false,
@@ -122,7 +122,9 @@ object PowerGridStateCodec {
                 fuelBurnByPlant = action.fuelBurnByPlant.mapValues { (_, mix) ->
                     mix.mapKeys { it.key.name }
                 },
+                amount = action.poweredCitiesOverride,
             )
+            is PowerGridAction.DiscardPlant -> PowerGridActionWire("DISCARD_PLANT", action.playerId, plantId = action.plantId)
             is PowerGridAction.UseEspionage -> PowerGridActionWire("USE_ESPIONAGE", action.playerId)
             is PowerGridAction.BuySubstation -> PowerGridActionWire("BUY_SUBSTATION", action.playerId, plantId = action.plantId)
             is PowerGridAction.BuyStorageToken -> PowerGridActionWire("BUY_STORAGE_TOKEN", action.playerId, plantId = action.plantId)
@@ -160,7 +162,9 @@ object PowerGridStateCodec {
                         runCatching { PowerGridResource.valueOf(key) }.getOrNull()?.let { it to qty.coerceAtLeast(0) }
                     }.toMap()
                 },
+                poweredCitiesOverride = wire.amount,
             )
+            "DISCARD_PLANT" -> wire.plantId?.takeIf { it.isNotBlank() }?.let { PowerGridAction.DiscardPlant(playerId, it) }
             "USE_ESPIONAGE" -> PowerGridAction.UseEspionage(playerId)
             "BUY_SUBSTATION" -> wire.plantId?.takeIf { it.isNotBlank() }?.let { PowerGridAction.BuySubstation(playerId, it) }
             "BUY_STORAGE_TOKEN" -> wire.plantId?.takeIf { it.isNotBlank() }?.let { PowerGridAction.BuyStorageToken(playerId, it) }
@@ -211,10 +215,16 @@ object PowerGridStateCodec {
             PowerGridBureaucracyEventWire(it.playerId, it.poweredCities, it.payout, it.burned.mapKeys { e -> e.key.name })
         },
         isRedacted = isRedacted,
+        activeRegionIndices = activeRegionIndices.toList(),
+        pendingDiscardPlayerId = pendingDiscardPlayerId,
     )
 
     private fun PowerGridStateWire.toDomain(): PowerGridMatchState {
-        val parsedMap = runCatching { PowerGridMap.valueOf(map) }.getOrNull() ?: PowerGridMap.USA
+        val normalizedMap = map.trim()
+        val parsedMap = PowerGridMap.entries.firstOrNull {
+            it.name.equals(normalizedMap, ignoreCase = true) ||
+                it.id.equals(normalizedMap, ignoreCase = true)
+        } ?: PowerGridMap.GERMANY
         val parsedPhase = runCatching { PowerGridPhase.valueOf(phase) }.getOrNull() ?: PowerGridPhase.AUCTION
         return PowerGridMatchState(
             matchId = matchId,
@@ -273,6 +283,8 @@ object PowerGridStateCodec {
                 )
             },
             isRedacted = isRedacted,
+            activeRegionIndices = activeRegionIndices.toSet(),
+            pendingDiscardPlayerId = pendingDiscardPlayerId,
         )
     }
 
@@ -375,6 +387,8 @@ data class PowerGridStateWire(
     val lastBuildEvent: PowerGridBuildEventWire? = null,
     val lastBureaucracyEvent: PowerGridBureaucracyEventWire? = null,
     val isRedacted: Boolean = false,
+    val activeRegionIndices: List<Int> = emptyList(),
+    val pendingDiscardPlayerId: String? = null,
 )
 
 data class PowerGridAuctionEventWire(

@@ -335,9 +335,12 @@ data class PowerGridMatchState(
     val lastBuildEvent: PowerGridBuildEvent? = null,
     val lastBureaucracyEvent: PowerGridBureaucracyEvent? = null,
     val isRedacted: Boolean = false,
+    val activeRegionIndices: Set<Int> = emptySet(),
+    val pendingDiscardPlayerId: String? = null,
 ) {
     fun playerById(id: String): PowerGridPlayer? = players.firstOrNull { it.id == id }
     fun currentPhasePlayerId(): String? {
+        if (pendingDiscardPlayerId != null) return pendingDiscardPlayerId
         val order = phaseOrder()
         return order.getOrNull(phasePlayerIndex.coerceIn(0, (order.size - 1).coerceAtLeast(0)))
     }
@@ -382,7 +385,9 @@ sealed interface PowerGridAction {
         override val playerId: String,
         val activatedPlantIds: List<String>,
         val fuelBurnByPlant: Map<String, Map<PowerGridResource, Int>> = emptyMap(),
+        val poweredCitiesOverride: Int? = null,
     ) : PowerGridAction
+    data class DiscardPlant(override val playerId: String, val plantId: String) : PowerGridAction
     data class UseEspionage(override val playerId: String) : PowerGridAction
     data class BuySubstation(override val playerId: String, val plantId: String) : PowerGridAction
     data class BuyStorageToken(override val playerId: String, val plantId: String) : PowerGridAction

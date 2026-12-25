@@ -230,7 +230,7 @@ class PowerGridStrings(val isPersian: Boolean) {
     val fitMapLabel: String get() = t("Fit Map", "نمایش کامل نقشه")
     val zoomHintLabel: String get() = t("Pinch to zoom · drag to pan · double-tap to fit", "برای بزرگ‌نمایی دو انگشتی بکشید · برای جابه‌جایی بکشید · دوبار بزنید تا کامل شود")
     val cityInspectorLabel: String get() = t("City Inspector", "بازرس شهر")
-    val germanyFocusNote: String get() = t("Germany board redesign focus — other maps return after this pass.", "تمرکز بازطراحی نقشه آلمان — سایر نقشه‌ها پس از این مرحله برمی‌گردند.")
+    val germanyFocusNote: String get() = t("Official 42-city Germany board with 6 regions and 10 optional expansion modules.", "نقشه رسمی ۴۲ شهر آلمان با ۶ منطقه و ۱۰ ماژول اختیاری.")
     val legendCity: String get() = t("City node · houses show ownership", "گره شهر · خانه‌ها مالکیت را نشان می‌دهند")
     val legendEdge: String get() = t("Connection cost in Elektro", "هزینه اتصال به الکترو")
     val legendPath: String get() = t("Highlighted path = cheapest route", "مسیر روشن = ارزان‌ترین مسیر")

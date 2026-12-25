@@ -614,28 +614,44 @@ class FirestoreOnlineRepository(private val db: FirebaseFirestore) {
                     markPresenceLeft(room.roomCode)
                 }
             } else if (uid in room.memberUids && room.status == "LOBBY") {
-                val remainingMembers = room.memberUids.filterNot { it == uid }
-                val remainingActive = room.activeMemberUids.filterNot { it == uid }
-                val remainingRoster = room.roster.filterNot { it.id == uid }.map { seat ->
-                    mapOf(
-                        "uid" to seat.id,
-                        "name" to seat.name,
-                        "colorIndex" to seat.colorIndex,
-                        "avatarId" to seat.avatarId,
-                        "isBot" to seat.isBot,
-                        "ready" to seat.ready,
+                db.runTransaction { transaction ->
+                    val snap = transaction.get(docRef)
+                    if (!snap.exists()) return@runTransaction
+                    val currentStatus = snap.getString("status") ?: "LOBBY"
+                    if (currentStatus != "LOBBY") return@runTransaction
+                    val currentMembers = (snap.get("memberUids") as? List<*>)?.filterIsInstance<String>() ?: room.memberUids
+                    if (uid !in currentMembers) return@runTransaction
+                    val currentActive = (snap.get("activeMemberUids") as? List<*>)?.filterIsInstance<String>() ?: room.activeMemberUids
+                    val remainingMembers = currentMembers.filterNot { it == uid }
+                    val remainingActive = currentActive.filterNot { it == uid }
+                    val existingRawSeats = (snap.get("roster") as? List<*>)
+                        ?.mapNotNull { entry ->
+                            @Suppress("UNCHECKED_CAST")
+                            (entry as? Map<String, Any?>)?.toMap()
+                        }
+                        ?: room.roster.map { seat ->
+                            mapOf(
+                                "uid" to seat.id,
+                                "name" to seat.name,
+                                "colorIndex" to seat.colorIndex,
+                                "avatarId" to seat.avatarId,
+                                "isBot" to seat.isBot,
+                                "ready" to seat.ready,
+                            )
+                        }
+                    val remainingRoster = existingRawSeats.filterNot { (it["uid"] as? String) == uid }
+                    val emptyTs: Any? = if (remainingActive.isEmpty()) FieldValue.serverTimestamp() else null
+                    transaction.update(
+                        docRef,
+                        mapOf(
+                            "memberUids" to remainingMembers,
+                            "activeMemberUids" to remainingActive,
+                            "emptySince" to emptyTs,
+                            "roster" to remainingRoster,
+                            "updatedAt" to FieldValue.serverTimestamp(),
+                        ),
                     )
-                }
-                val emptyTs: Any? = if (remainingActive.isEmpty()) FieldValue.serverTimestamp() else null
-                docRef.update(
-                    mapOf(
-                        "memberUids" to remainingMembers,
-                        "activeMemberUids" to remainingActive,
-                        "emptySince" to emptyTs,
-                        "roster" to remainingRoster,
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    )
-                ).await()
+                }.await()
             } else if (uid in room.memberUids && room.status == "IN_PROGRESS") {
                 markPresenceLeft(room.roomCode)
             }

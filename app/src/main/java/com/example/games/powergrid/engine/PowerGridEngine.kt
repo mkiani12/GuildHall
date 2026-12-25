@@ -94,6 +94,7 @@ object PowerGridEngine {
             ?.distinct()
             ?.let { fixed -> fixed + playerIds.filter { it !in fixed } }
             ?: playerIds.shuffled(Random(seed))
+        val activeRegions = selectContiguousActiveRegions(map, players.size)
         val base = PowerGridMatchState(
             matchId = matchId,
             seed = seed,
@@ -111,6 +112,7 @@ object PowerGridEngine {
             marketFuture = workspace.future,
             resourceSlots = resourceSlots,
             pendingStep3 = workspace.pendingStep3,
+            activeRegionIndices = activeRegions,
         )
         val withLog = appendLog(
             base,
@@ -147,18 +149,27 @@ object PowerGridEngine {
         }
         val player = state.playerById(action.playerId)
             ?: return fail(state, "Unknown player: ${action.playerId}")
+        if (state.pendingDiscardPlayerId != null && action !is PowerGridAction.DiscardPlant) {
+            return fail(state, "Choose a power plant to discard before continuing.")
+        }
         return when (action) {
             is PowerGridAction.StartAuction -> startAuction(state, action)
             is PowerGridAction.RaiseBid -> raiseBid(state, action)
             is PowerGridAction.PassBid -> passBid(state, action)
             is PowerGridAction.PassAuction -> passAuction(state, action)
+            is PowerGridAction.DiscardPlant -> discardPlant(state, action)
             is PowerGridAction.BuyResources -> buyResources(state, action)
             is PowerGridAction.SkipBuy -> skipBuy(state, action)
             is PowerGridAction.BuildCity -> buildCity(state, action)
             is PowerGridAction.EndBuildTurn -> endBuildTurn(state, action)
             is PowerGridAction.ResolveBureaucracy -> resolveBureaucracy(state, action.playerId, customPlan = null, fuelBurnByPlant = emptyMap())
             is PowerGridAction.ProduceElectricity -> {
-                val (plan, error) = PowerGridNetwork.validateCustomPowerPlan(player, action.activatedPlantIds, action.fuelBurnByPlant)
+                val (plan, error) = PowerGridNetwork.validateCustomPowerPlan(
+                    player = player,
+                    activatedPlantIds = action.activatedPlantIds,
+                    fuelBurnByPlant = action.fuelBurnByPlant,
+                    poweredCitiesOverride = action.poweredCitiesOverride,
+                )
                 if (plan == null) fail(state, error ?: "Invalid power production selection.")
                 else resolveBureaucracy(state, action.playerId, customPlan = plan, fuelBurnByPlant = action.fuelBurnByPlant)
             }
@@ -167,6 +178,53 @@ object PowerGridEngine {
             is PowerGridAction.BuyStorageToken -> buyStorageToken(state, action)
             is PowerGridAction.BuyShare -> buyShare(state, player)
         }
+    }
+
+    private fun selectContiguousActiveRegions(map: PowerGridMap, playerCount: Int): Set<Int> {
+        val graph = PowerGridMapGraph.forMap(map)
+        val totalRegions = graph.spec.regions.size
+        if (totalRegions <= 1) return graph.spec.regions.map { it.index }.toSet()
+        val targetCount = when (playerCount) {
+            2, 3 -> 3
+            4 -> 4
+            else -> 5
+        }.coerceAtMost(totalRegions)
+        if (targetCount >= totalRegions) return graph.spec.regions.map { it.index }.toSet()
+        val regionAdj = mutableMapOf<Int, MutableSet<Int>>()
+        graph.spec.regions.forEach { regionAdj[it.index] = linkedSetOf() }
+        graph.edges.forEach { edge ->
+            val ra = graph.cityById[edge.a]?.regionIndex ?: return@forEach
+            val rb = graph.cityById[edge.b]?.regionIndex ?: return@forEach
+            if (ra != rb) {
+                regionAdj.getOrPut(ra) { linkedSetOf() }.add(rb)
+                regionAdj.getOrPut(rb) { linkedSetOf() }.add(ra)
+            }
+        }
+        val citiesPerRegion = graph.spec.cities.groupingBy { it.regionIndex }.eachCount()
+        val totalMapCities = graph.spec.cities.size
+        val minCitiesNeeded = PowerGridRules.END_GAME_CITIES.coerceAtMost(totalMapCities)
+        val selected = linkedSetOf<Int>()
+        val queue = ArrayDeque<Int>()
+        val startRegion = graph.spec.regions.first().index
+        selected += startRegion
+        queue.addLast(startRegion)
+        fun selectedCities(): Int = selected.sumOf { citiesPerRegion[it] ?: 0 }
+        fun needsMore(): Boolean = selected.size < targetCount || selectedCities() < minCitiesNeeded
+        while (queue.isNotEmpty() && needsMore()) {
+            val cur = queue.removeFirst()
+            for (nbr in regionAdj[cur].orEmpty().sorted()) {
+                if (!needsMore()) break
+                if (selected.add(nbr)) {
+                    queue.addLast(nbr)
+                }
+            }
+        }
+        // If map has disconnected island networks, fill remaining count deterministically.
+        for (region in graph.spec.regions) {
+            if (!needsMore()) break
+            selected += region.index
+        }
+        return selected
     }
 
     // -------------------------------------------------------------------------
@@ -326,21 +384,12 @@ object PowerGridEngine {
         workspace.sortAndFill(deferStep3UntilAuctionEnd = true)
         workspace.enforceCityCountDiscard(state.players.maxOfOrNull { it.cityCount } ?: 0, deferStep3UntilAuctionEnd = true)
 
-        var updatedWinner = winner.copy(
+        val updatedWinner = winner.copy(
             money = winner.money - auction.highBid,
             plants = winner.plants + PowerGridOwnedPlant(plant.id),
         )
-        var discardedPlantId: String? = null
         val maxPlants = PowerGridRules.maxPlantsForPlayerCount(state.players.size)
-        if (updatedWinner.plants.size > maxPlants) {
-            val lowest = updatedWinner.plants.minByOrNull { owned ->
-                PowerGridPlantCatalog.plantById(owned.plantId)?.number ?: Int.MAX_VALUE
-            }
-            if (lowest != null) {
-                discardedPlantId = lowest.plantId
-                updatedWinner = trimPlants(updatedWinner.copy(plants = updatedWinner.plants - lowest), state.modules)
-            }
-        }
+        val needsDiscard = updatedWinner.plants.size > maxPlants
         val updatedPlayers = state.players.map { if (it.id == winner.id) updatedWinner else it }
         val bought = state.auctionBought + winner.id
         val base = state.copy(
@@ -352,11 +401,12 @@ object PowerGridEngine {
             marketFuture = workspace.future,
             step = workspace.step,
             pendingStep3 = workspace.pendingStep3,
+            pendingDiscardPlayerId = if (needsDiscard) winner.id else null,
             lastAuctionEvent = PowerGridAuctionEvent(
                 plantId = plant.id,
                 winnerId = winner.id,
                 winningBid = auction.highBid,
-                discardedPlantId = discardedPlantId,
+                discardedPlantId = null,
             ),
         )
         val logged = appendLog(
@@ -365,6 +415,12 @@ object PowerGridEngine {
             "${winner.name} نیروگاه ${plant.number} را با ${auction.highBid} الکترو برد.",
             PowerGridLogTone.AUCTION,
         )
+        if (needsDiscard) {
+            return ok(
+                logged,
+                "Plant #${plant.number} purchased. Choose a plant to discard.",
+            )
+        }
         val nextIndex = if (winner.id == auction.starterId) {
             nextEligibleStarterIndex(logged, state.phasePlayerIndex)
         } else {
@@ -374,6 +430,68 @@ object PowerGridEngine {
             finishAuctionPhase(logged)
         } else {
             ok(logged.copy(phasePlayerIndex = nextIndex), "Plant #${plant.number} purchased.")
+        }
+    }
+
+    private fun discardPlant(state: PowerGridMatchState, action: PowerGridAction.DiscardPlant): PowerGridActionResult {
+        val pendingId = state.pendingDiscardPlayerId
+            ?: return fail(state, "No plant discard is currently required.")
+        if (action.playerId != pendingId) {
+            return fail(state, "Waiting for $pendingId to discard a plant.")
+        }
+        val player = state.playerById(action.playerId)
+            ?: return fail(state, "Player missing.")
+        val targetOwned = player.ownedPlant(action.plantId)
+            ?: return fail(state, "You do not own plant ${action.plantId}.")
+        val targetPlant = PowerGridPlantCatalog.plantById(targetOwned.plantId)
+        val remaining = player.plants.filterNot { it.plantId == action.plantId }.toMutableList()
+        // Official Power Grid rule: fuel on the discarded plant may be redistributed to other
+        // owned plants with matching fuel type and spare storage capacity.
+        val leftoverFuel = targetOwned.stored.toMutableMap()
+        for (idx in remaining.indices) {
+            val owned = remaining[idx]
+            val spec = PowerGridPlantCatalog.plantById(owned.plantId) ?: continue
+            if (spec.type.isRenewable) continue
+            val maxCap = PowerGridNetwork.maxStorageForPlant(spec, state.modules)
+            var currentStored = owned.stored.values.sum()
+            if (currentStored >= maxCap) continue
+            val updatedStored = owned.stored.toMutableMap()
+            for ((res, qty) in leftoverFuel.toList()) {
+                if (qty <= 0 || currentStored >= maxCap) continue
+                if (!spec.type.accepts(res)) continue
+                val move = minOf(qty, maxCap - currentStored)
+                if (move > 0) {
+                    updatedStored[res] = (updatedStored[res] ?: 0) + move
+                    leftoverFuel[res] = qty - move
+                    currentStored += move
+                }
+            }
+            remaining[idx] = owned.copy(stored = updatedStored)
+        }
+        val updatedPlayer = trimPlants(player.copy(plants = remaining), state.modules)
+        val updatedPlayers = state.players.map { if (it.id == player.id) updatedPlayer else it }
+        val cleared = state.copy(
+            players = updatedPlayers,
+            pendingDiscardPlayerId = null,
+            lastAuctionEvent = state.lastAuctionEvent?.copy(discardedPlantId = action.plantId),
+        )
+        val numLabel = targetPlant?.number?.toString() ?: action.plantId
+        val logged = appendLog(
+            cleared,
+            "${player.name} retires plant #$numLabel.",
+            "${player.name} نیروگاه $numLabel را کنار گذاشت.",
+            PowerGridLogTone.AUCTION,
+        )
+        val currentStarter = logged.turnOrder.getOrNull(logged.phasePlayerIndex)
+        val nextIndex = if (currentStarter == null || currentStarter in logged.auctionBought || currentStarter in logged.auctionPassed) {
+            nextEligibleStarterIndex(logged, logged.phasePlayerIndex)
+        } else {
+            logged.phasePlayerIndex
+        }
+        return if (nextIndex == null) {
+            finishAuctionPhase(logged)
+        } else {
+            ok(logged.copy(phasePlayerIndex = nextIndex), "Plant #$numLabel discarded.")
         }
     }
 

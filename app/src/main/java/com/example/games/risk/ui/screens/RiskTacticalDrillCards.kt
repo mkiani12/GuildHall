@@ -182,8 +182,8 @@ internal fun ChokepointMapDrill(
                         ),
                         modifier = Modifier
                             .offset(
-                                x = (w * node.xFrac - 54.dp).coerceIn(6.dp, w - 114.dp),
-                                y = (h * node.yFrac - 20.dp).coerceIn(6.dp, h - 46.dp),
+                                x = (w * node.xFrac - 54.dp).coerceIn(6.dp, (w - 114.dp).coerceAtLeast(6.dp)),
+                                y = (h * node.yFrac - 24.dp).coerceIn(6.dp, (h - 54.dp).coerceAtLeast(6.dp)),
                             )
                             .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(999.dp))

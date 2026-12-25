@@ -89,6 +89,7 @@ import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.HokmPalette
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.ShelemPalette
+import com.example.core.ui.AsyncDrawableImage
 import com.example.games.hokm.model.HokmCard
 import com.example.games.hokm.model.HokmMatchState
 import com.example.games.hokm.model.HokmPhase
@@ -135,10 +136,11 @@ fun HokmSapphireCarpetBackdrop(
             .fillMaxSize()
             .background(HokmPalette.SapphireCarpetBase),
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.img_hokm_royal_carpet),
+        AsyncDrawableImage(
+            resId = R.drawable.img_hokm_royal_carpet,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            placeholderColor = HokmPalette.SapphireCarpetBase,
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("hokm_royal_carpet_backdrop"),

@@ -12,9 +12,12 @@ import kotlin.math.min
 
 /** Deterministic Power Grid bot: evaluates plants, fuel needs and cheapest network links. */
 object PowerGridBotAi {
-    fun currentActorId(state: PowerGridMatchState): String? = when (state.phase) {
-        PowerGridPhase.AUCTION -> state.auction?.currentBidderId ?: state.currentPhasePlayerId()
-        else -> state.currentPhasePlayerId()
+    fun currentActorId(state: PowerGridMatchState): String? {
+        if (state.pendingDiscardPlayerId != null) return state.pendingDiscardPlayerId
+        return when (state.phase) {
+            PowerGridPhase.AUCTION -> state.auction?.currentBidderId ?: state.currentPhasePlayerId()
+            else -> state.currentPhasePlayerId()
+        }
     }
 
     fun chooseAction(state: PowerGridMatchState): PowerGridAction? {
@@ -22,6 +25,12 @@ object PowerGridBotAi {
         val actorId = currentActorId(state) ?: return null
         val actor = state.playerById(actorId) ?: return null
         if (!actor.isBot) return null
+        if (state.pendingDiscardPlayerId == actor.id) {
+            val lowest = actor.plants.minByOrNull { owned ->
+                PowerGridPlantCatalog.plantById(owned.plantId)?.number ?: Int.MAX_VALUE
+            } ?: return null
+            return PowerGridAction.DiscardPlant(actor.id, lowest.plantId)
+        }
         return when (state.phase) {
             PowerGridPhase.AUCTION -> chooseAuctionAction(state, actor)
             PowerGridPhase.BUY_RESOURCES -> chooseBuyAction(state, actor)
@@ -48,7 +57,8 @@ object PowerGridBotAi {
                 PowerGridAction.PassBid(actor.id)
             }
         }
-        if (actor.plants.size >= 3) {
+        val maxPlants = com.example.games.powergrid.model.PowerGridRules.maxPlantsForPlayerCount(state.players.size)
+        if (actor.plants.size >= maxPlants) {
             return PowerGridAction.PassAuction(actor.id)
         }
         val market = state.marketCurrent.mapNotNull { id -> PowerGridPlantCatalog.plantById(id)?.let { it to PowerGridEngine.minBidFor(state, it) } }

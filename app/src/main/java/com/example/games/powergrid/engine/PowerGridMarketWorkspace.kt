@@ -87,11 +87,9 @@ internal class PowerGridMarketWorkspace(
             val next = drawRawCard() ?: break
             if (next == PowerGridPlant.STEP3_CARD_ID) {
                 pendingStep3 = true
-                if (deferStep3UntilAuctionEnd) {
-                    // Step 3 occupies the highest future slot for the remainder of the auction phase.
-                    break
-                }
-                continue
+                // Official Power Grid rule: drawing the Step 3 card stops drawing immediately
+                // (never draw another card past STEP3, whether deferred during Auction or immediate).
+                break
             }
             pool += next
         }

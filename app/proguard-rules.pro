@@ -1,39 +1,47 @@
-# GuildHall R8 / ProGuard keep rules (SIZE-02)
+# GuildHall R8 / ProGuard keep rules (SIZE-01 / SIZE-02)
 # Preserve stack trace line numbers for crash diagnostics
 -keepattributes SourceFile,LineNumberTable,*Annotation*,Signature,InnerClasses,EnclosingMethod
 
-# Kotlin reflection metadata required by Moshi KotlinJsonAdapterFactory and Gson/Firestore models
+# Kotlin reflection metadata required by Moshi KotlinJsonAdapterFactory and @JsonClass adapters
 -keep class kotlin.Metadata { *; }
+-keep @com.squareup.moshi.JsonClass class * { *; }
 -keepclassmembers class * {
     @com.squareup.moshi.Json <fields>;
     @com.squareup.moshi.Json <methods>;
 }
 
-# Keep all Moshi-serialized game, multiplayer, card, mission, and profile models intact
+# Moshi reflective & codegen serialized app DTOs (never blanket-keep third-party SDKs)
 -keep class com.example.games.**.model.** { *; }
--keep class com.example.core.cards.** { *; }
--keep class com.example.core.multiplayer.** { *; }
--keep class com.example.core.preparation.** { *; }
--keep class com.example.core.missions.** { *; }
--keep class com.example.core.achievements.** { *; }
--keep class com.example.core.profile.** { *; }
--keep class com.example.core.registry.** { *; }
+-keep class com.example.games.hokm.stats.** { *; }
+-keep class com.example.core.storage.SavedLocalMatchRecord { *; }
+-keep class com.example.core.storage.SavedLocalMatchSummary { *; }
+-keep class com.example.core.storage.ActiveOnlineSessionPointer { *; }
+-keep class com.example.core.multiplayer.model.** { *; }
+-keep class com.example.core.multiplayer.nearby.NearbyWirePacket { *; }
+-keep class com.example.core.preparation.GamePreparationState { *; }
+-keep class com.example.core.preparation.GamePreparationAction { *; }
+-keep class com.example.core.preparation.PreparationSeatState { *; }
+-keep class com.example.core.preparation.PreparationTieBracket { *; }
+-keep class com.example.core.preparation.PreparationColorOption { *; }
+-keep class com.example.core.voice.VoiceSignalPacket { *; }
+-keep class com.example.core.update.GitHubReleaseApiDto { *; }
+-keep class com.example.core.update.GitHubReleaseAssetDto { *; }
+-keep class com.example.core.cards.CardDeckCosmetic { *; }
+-keep class com.example.core.cards.CardSuit { *; }
+-keep class com.example.core.cards.CardRank { *; }
+-keep class com.example.core.cards.PlayingCard { *; }
 
-# Moshi codegen adapters & KotlinJsonAdapterFactory
+# Moshi codegen adapters & factory interfaces (third-party Moshi AAR supplies its own consumer rules)
 -keep class * extends com.squareup.moshi.JsonAdapter { *; }
 -keep class * implements com.squareup.moshi.JsonAdapter$Factory { *; }
--keep class com.squareup.moshi.** { *; }
 
-# Room entities and generated implementations
+# Room entities and generated database implementations
 -keep class * extends androidx.room.RoomDatabase { *; }
 -keep @androidx.room.Entity class * { *; }
 
-# Firebase Firestore / Auth / Credential Manager / Nearby Connections
+# Firestore @Keep / @PropertyName annotated models (Firebase/Nearby/Credentials AARs supply their own consumer rules)
+-keep @androidx.annotation.Keep class * { *; }
 -keepclassmembers class * {
     @com.google.firebase.firestore.PropertyName <fields>;
     @com.google.firebase.firestore.PropertyName <methods>;
 }
--keep class com.google.firebase.** { *; }
--keep class com.google.android.gms.nearby.** { *; }
--keep class androidx.credentials.** { *; }
--keep class com.google.android.libraries.identity.googleid.** { *; }

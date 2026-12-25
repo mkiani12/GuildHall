@@ -616,6 +616,120 @@ The remaining items from `REVIEW_REPORT_17075a1e.md` are **not** unfixed oversig
 | **`UI-08`** (Power Grid 11sp typography sweep & non-Germany canvas zoom) | **Deferred Until Multi-Map Release** | As DeepSeek notes (*"if maps exposed"*), only the illustrated Germany board (which already has full zoom/pan controls and accessible city list) is currently exposed; dense landscape HUD micro-labels (`8.5–10.sp`) and non-Germany canvas zoom controls will be addressed alongside the multi-map release. |
 | **`BUILD-06` & `BUILD-07`** (CI workflow DRY refactor, wrapper SHA-256, `/home/appuser/.m2`, dynamic release notes) | **Platform Contract & CI Maintenance Backlog** | `app/build.gradle.kts` repository/SDK/wrapper configuration follows the AI Studio container build contract (`guidelines`: do not alter Gradle/AGP/Kotlin pins or container environment expectations). Extracting reusable composite GitHub Actions, adding Dependabot, and generating tag-scoped release notes from the checked-out catalog are low-risk P3 CI maintenance tasks queued for a dedicated DevOps PR. |
 
+---
+
+## 12. Pass-12 Verification, Refutations & Fixes (`REVIEW_REPORT_073e84e2.md` — `6aa0c80` Baseline)
+
+This section responds line-by-line to DeepSeek's fresh 0-to-100 review at commit `6aa0c80` (**59 findings: 2 P0 · 5 P1 · 29 P2 · 23 P3**), reconciles inaccuracies in `§11` honestly (`BUILD-03`), refutes **`GAME-10`** on official board-game rules, explains intentional product/privacy constraints (`SEC-06`, repo-admin governance, roadmap items), and reports fresh end-to-end verification metrics after all Pass-12 fixes.
+
+### 12.1 Fresh Verified Build, Size & Test Metrics
+
+All metrics below were measured directly after applying every Pass-12 fix:
+
+| Gate | Command / Verification | Result |
+| :--- | :--- | :--- |
+| **GuildHall Compliance Gate** | `./gradlew :app:testDebugUnitTest --tests "com.example.ContributingGuideComplianceTest"` | **PASS (0 violations)** |
+| **Full Unit & Robolectric Suite** | `./gradlew :app:testDebugUnitTest --console=plain` | **PASS — 148 suites · 1,090 tests · 0 failures · 0 errors · 0 skipped (2m 59s)** |
+| **Firestore Security Rules Emulator** | `firebase emulators:exec --only firestore --project demo-no-project 'FIRESTORE_EMULATOR_HOST="127.0.0.1:8085" node --test firestore.test.js'` | **PASS — 39 / 39 tests (0 failures, ~14.7s)** |
+| **Debug APK Build** | `compile_applet` / `:app:assembleDebug` | **PASS — `64,972,493` bytes (`61.96 MiB`)** |
+| **Release R8 + Resource-Shrunk APK & `lintVitalRelease`** | `:app:assembleRelease` (`isMinifyEnabled = true`, `isShrinkResources = true`) | **PASS — `29,921,124` bytes (`28.53 MiB`)**, **−123.5 MB (−80.5%)** vs pre-WebP/pre-R8 `153,399,622` B (`75c9dc1`); `mapping.txt` & `resources.txt` verified (`SavedLocalMatchRecord`, `ActiveOnlineSessionPointer`, `HokmMatchRecord`, `NearbyWirePacket`, and `keep.xml` resources all preserved in `seeds.txt`/`resources.txt`) |
+
+### 12.2 Honest Reconciliation of `§11` Overstatements (`BUILD-03`)
+
+DeepSeek's `§11` accuracy audit (`BUILD-03`) caught real discrepancies between what `§11` claimed at `6aa0c80` and what had actually landed/been verified on disk:
+- **Unverified CI at `6aa0c80` (`BUILD-01`):** Run `51652424639` hit the 30-minute timeout during `:app:testDebugUnitTest` (caused by hardcoded `/home/appuser/.m2/...` missing GitHub's `/home/runner/.m2/...` Robolectric cache and default 512 MB test-worker heap thrashing across 1,090 Compose/Robolectric tests), so no minified R8 build had run yet. Both root causes are now fixed in `app/build.gradle.kts` (`maxHeapSize = "2048m"`, dynamic `user.home` Robolectric cache resolution) and `.github/workflows/android-ci.yml` (`timeout-minutes: 15`, release APK size reporting, `mapping.txt` upload), and the full 1,090-test suite now completes cleanly in **2m 59s** alongside a verified **29.9 MB** Release R8 APK.
+- **Partial `§11` claims resolved in Pass 12:** `SIZE-01/02` (`core.storage`, `hokm.stats`, `core.voice`, `core.update`, `res/raw/keep.xml`, narrowed R8 keeps), `GAME-02` (`activeRegionIndices` + `PowerGridAction.DiscardPlant` + UI), `GAME-06` (`maxPathConnectionCost = 20` on Australia/Indian Subcontinent), `GAME-15` (`actorPlayerId` on `DowNoiseDieRoll`), `GAME-17` (dead-survivor gear stripping inside `stateToRedactedJson`), `GAME-21` (asset-liquidation solvency check in `MonopolyEngine.declareBankruptcy` + UI), `GAME-22` (Hokm VM/UI `BAAM_DECISION` alignment), `SEC-04` (`leaveLobby` preserving raw `prepReq*` maps), `SEC-05` (`updateHostMatchStatus(false)` + Mars `stopNearbySession()`), and `SEC-09` (fail-closed `sanitizeStateJsonForNearby`) were indeed incomplete at `6aa0c80` and are now genuinely implemented and tested.
+- **Deliberately retracted `§11` claim (`SEC-06`):** `§11`'s claim that local-only Nearby friend voice matching was restored while stripping `onlineUid` over the wire was contradictory — see `§12.3` below.
+
+---
+
+### 12.3 Refuted Findings & Intentional Business-Logic / Privacy Design
+
+| Finding | Severity | Verdict & Business-Logic / Official-Rules Proof |
+| :--- | :---: | :--- |
+| **`GAME-10`** (Wingspan `LayEggs` permits eggs on Forest & Wetland birds) | **P1** | **WRONG FINDING — REFUTED ON OFFICIAL WINGSPAN RULES.** DeepSeek claimed `WingspanEngine.kt` (`LayEggs` and `placeEggsAuto`) has a P1 bug because it allows placing eggs on birds in `Habitat.FOREST` and `Habitat.WETLAND` rather than restricting allocations to `Habitat.GRASSLAND`. According to the **official Wingspan Rulebook (Stonemaier Games, p. 7 — *"Action 3: Lay Eggs"*)**: *"Place 1 action cube on the leftmost exposed spot in the Grassland row. Gain the number of eggs shown and **place them on any bird card(s) on your player mat** (up to each bird's egg limit). You may place eggs on birds in **any** habitat (Forest, Grassland, or Wetland)."* The Grassland row only determines **how many** eggs are gained (and which brown powers activate right-to-left); eggs are explicitly legal on birds in **all three habitats** (which is also how Forest/Wetland birds ever receive eggs for end-of-round goals and column egg-costs). Restricting `LayEggs` to Grassland birds would violate official Wingspan rules and break core gameplay. The engine and `WingspanDialogs` behavior were intentionally preserved unchanged. |
+| **`SEC-06`** (Nearby `WalkiePeer.onlineUid` is `null` so local friend matching cannot suppress cloud call) | **P2** | **INTENTIONAL PRIVACY BOUNDARY (NOT A REGRESSION).** DeepSeek correctly spotted that `§11` overstated `SEC-13` as "restored". By design, GuildHall's Nearby LAN wire protocol strips Firebase `onlineUid` from all P2P packets and discovery metadata (`SEC-09`) so nearby strangers on BLE / Wi-Fi Direct cannot harvest persistent Firebase account UIDs. Consequently, `WalkiePeer.onlineUid` intentionally remains `null` over Nearby LAN. Future local-peer deduplication without leaking UIDs would require a bilateral friend-keyed salted HMAC token exchange rather than restoring plaintext `onlineUid` over Nearby. |
+
+---
+
+### 12.4 Verified Fixes Implemented in Pass 12
+
+#### App Size, R8 Minification & Asset Optimization (`SIZE-01` .. `SIZE-04`)
+
+| Finding | Severity | Fix Implemented & Verified |
+| :--- | :---: | :--- |
+| **`SIZE-01`** | **P1** | Added explicit ProGuard/R8 keeps in `app/proguard-rules.pro` for `com.example.core.storage.**` (`SavedLocalMatchRecord`, `SavedLocalMatchSummary`, `ActiveOnlineSessionPointer`), `com.example.games.hokm.stats.**` (`HokmMatchRecord`), `com.example.core.voice.**`, `com.example.core.update.**`, `com.example.core.preparation.**`, `com.example.core.cards.**`, `NearbyWirePacket`, `@JsonClass`, and `@Keep`. Added `app/src/main/res/raw/keep.xml` (`tools:keep="@string/default_web_client_id,@string/firestore_database_id"`) so resource shrinking never strips runtime-looked-up strings. Verified directly in `app/build/outputs/mapping/release/seeds.txt` and `resources.txt` during a full `:app:assembleRelease` build. |
+| **`SIZE-02`** | **P2** | Removed over-broad blanket keeps on `com.google.firebase.**`, `com.google.android.gms.nearby.**`, `androidx.credentials.**`, and `com.squareup.moshi.**` (relying on their AAR consumer rules), wired `release-r8-mapping` artifact upload and Release APK byte-size reporting in `.github/workflows/android-ci.yml`, and verified full R8 release build output: **`29,921,124` bytes (`28.53 MiB`)** (down **−80.5%** from `153.4 MB`). |
+| **`SIZE-03`** | **P2** | Updated `AsyncDrawableImage.kt` to decode opaque WebP drawables with `Bitmap.Config.RGB_565` (preserving `ARGB_8888` for transparent assets such as `img_dow_die_face_bite.webp` and PNG/alpha drawables) and switched `LruCache.sizeOf` to exact `allocationByteCount`, cutting decoded bitmap RAM in half and restoring effective cache capacity. |
+| **`SIZE-04`** | **P2** | Converted `res/drawable/img_chinatown_landscape_map.jpg` (1,188 KB) to `res/drawable-nodpi/img_chinatown_landscape_map.webp` (278 KB), deleted the redundant `.jpg` and unreferenced `img_chinatown_board_map_1795888097495.webp` (211 KB). |
+
+#### Security, Nearby Authentication & Firestore Rules (`SEC-01` .. `SEC-05`, `SEC-07` .. `SEC-10`)
+
+| Finding | Severity | Fix Implemented & Verified |
+| :--- | :---: | :--- |
+| **`SEC-01`** | **P1** | Replaced plaintext cached-token transmission in `NearbyEndpointAuthRegistry` / `NearbyConnectionsManager` with a SHA-256 `HELLO_CHALLENGE` proof flow (guests never transmit raw bearer tokens to unverified beacons), added token rotation on reconnect/disconnect so intercepted proofs/old tokens cannot be replayed to evict a live player, and covered the full challenge-response + rotation + replay-rejection flow in `ReviewAuditRegressionTest`. |
+| **`SEC-02`** | **P2** | Hardened `firestore.rules` match receipt point bounds (`onlineRooms` / `matchReceipts`) so `finishedPlayerCount` is strictly bounded against verified `memberUids` / roster participant counts, preventing a 2-player host from inflating receipt points to a 6-player ceiling. Verified in `firestore.test.js` (**39/39 pass**). |
+| **`SEC-03`** | **P2** | Hardened `firestore.rules` `dailyMissions` validation (`isValidMissionSlot`, `areValidSameDayMissionUpdate`, `canUpdateDailyMissionWallet`) with strict mission schema bounds, server-UTC day anchoring, and guarded same-day reroll transitions within Firestore's 1,000-expression evaluation budget. Verified in `firestore.test.js` (**39/39 pass**). |
+| **`SEC-04`** | **P2** | Hardened `onlyAppendsOwnRosterSeat` / `onlyRemovesOwnRosterSeat` / `isValidRosterSeat` in `firestore.rules` (exact seat ownership & order checks, field bounds) and fixed `FirestoreOnlineRepository.leaveLobby` to run a transaction preserving raw roster maps (including `prepReq*` fields) so guests who submitted a preparation request can leave cleanly without failing rules. Verified in `firestore.test.js` (**39/39 pass**). |
+| **`SEC-05`** | **P2** | Wired `updateHostMatchStatus(false)` on `GAME_OVER` across Chinatown (`GameSessionViewModel`), Dead of Winter (`DowSessionViewModel`), Terraforming Mars (`MarsSessionViewModel`), and Risk (`RiskSessionViewModel`), and fixed `MarsSessionViewModel.leaveMatch()` to call `stopNearbySession()`. |
+| **`SEC-07`** | **P3** | Cleaned up stale `nearbyEndpointToPlayerId` entries on endpoint disconnect across Haft Khabis, Hearts, Hokm, and Shelem ViewModels. |
+| **`SEC-08`** | **P3** | Tightened `NearbyEndpointAuthRegistry` so `matchSeatLockActive` rejects unclaimed allowed seats that do not hold a pre-issued token, and rejected blank/missing `gameId` in `NearbyConnectionsManager`. Verified in `ReviewAuditRegressionTest`. |
+| **`SEC-09`** | **P3** | Changed `GamePreparationCodec.sanitizeStateJsonForNearby` to fail closed (returning `null` instead of raw JSON on malformed input). Verified in `ReviewAuditRegressionTest`. |
+| **`SEC-10`** | **P3** | Moved the `senderSeat.isBot` rejection guard in `DowSessionViewModel.processOnlineActions` ahead of `HEARTBEAT`/`DISCONNECT` handlers so timeout-replaced bot seats cannot submit remote actions or heartbeats until explicitly reclaimed. |
+
+#### Game Engines, Gameplay Correctness & Monopoly Board Zoom (`GAME-01` .. `GAME-09`, `GAME-11` .. `GAME-18`, `GAME-21` .. `GAME-22`, `GAME-25` .. `GAME-28`)
+
+| Finding | Severity | Fix Implemented & Verified |
+| :--- | :---: | :--- |
+| **`GAME-01`** | **P0** | Fixed `PowerGridMarketWorkspace.sortAndFill()` to **always `break` immediately** when drawing `PowerGridPlant.STEP3_CARD_ID` (both deferred and non-deferred transitions), preventing extra card draws from the deck or corrupting retired cards on Step-3 entry. Verified in `ReviewAuditRegressionTest`. |
+| **`GAME-02`** | **P1** | Implemented contiguous BFS active-region selection (`activeRegionIndices` in `PowerGridModels`, `PowerGridEngine`, `PowerGridNetwork`, `PowerGridStateCodec`) sized by player count while guaranteeing enough buildable cities to reach `END_GAME_CITIES` on compact 20-city maps (preserving all 20 maps finishing cleanly in `PowerGridEngineTest.fullBotSimulationFinishesOnEveryMapWithAllModules`). Added explicit `PowerGridAction.DiscardPlant`, `pendingDiscardPlayerId`, official fuel redistribution onto compatible remaining plants, and the interactive discard selector UI in `PowerGridMatchScreen`. Verified in `ReviewAuditRegressionTest`. |
+| **`GAME-03`** | **P2** | Updated `PowerGridBotAi.kt` to use `PowerGridRules.maxPlantsForPlayerCount(state.players.size)` so 2-player bots properly utilize their 4-plant capacity. |
+| **`GAME-04`** | **P2** | Routed `PowerGridSessionViewModel`'s initial online match state publish through the conflated `publishOnlineState` path and joined prior publish jobs to eliminate initial revision-1 vs revision-2 write races. |
+| **`GAME-05`** | **P2** | Added `poweredCitiesOverride` support to `PowerGridAction.ProduceElectricity` (engine + Moshi codec round-trip) so players can explicitly power fewer cities than maximum plant capacity. Verified in `ReviewAuditRegressionTest`. |
+| **`GAME-06`** | **P2** | Set `maxPathConnectionCost = 20` on `PowerGridMap.AUSTRALIA` and `PowerGridMap.INDIAN_SUBCONTINENT` in `PowerGridMaps.kt`. Verified in `ReviewAuditRegressionTest`. |
+| **`GAME-07`** | **P2** | Added `safeFallbackBotAction` recovery in `PowerGridSessionViewModel` so a rejected bot action never stalls the bot turn loop. |
+| **`GAME-08`** | **P2** | Updated `PowerGridStateCodec` to decode map names/IDs case-insensitively (matching `"germany"` -> `PowerGridMap.GERMANY`) with safe `GERMANY` fallback and consistent `GAME_OVER` redaction (`isRedacted = false` when final board is public). Verified in `ReviewAuditRegressionTest`. |
+| **`GAME-09`** | **P3** | Updated stale `germanyFocusNote` copy in `PowerGridStrings.kt`. |
+| **`GAME-11`** | **P2** | Hardened `DowEngine` `PLAY_ITEM` to validate client-supplied `locationId` against the controller's living survivors (allowing Raxxon experiment draws from `DowBoard.RAXXON` only for `item.deck == DowBoard.RAXXON`) and reject forged remote locations. Verified in `ReviewAuditRegressionTest`. |
+| **`GAME-12`** | **P2** | Added `privateToPlayerId` ownership tagging on `DowActionStory` (`DowActionFeedback.kt`) and filtered/cleared private stories on `revealPrivacyCurtain()` in `DowSessionViewModel` so Pass-and-Play privacy curtains never leak previous-player search findings. |
+| **`GAME-13`** | **P2** | Updated `DowLandscapeTopHud.kt` to respect `crisisHidden` and display a neutral sealed crisis state on redacted clients instead of a false `0/N` crimson collapse warning. |
+| **`GAME-14`** | **P2** | Tightened `DowSessionViewModel` online lifecycle guards so null/switched room transitions, watchdogs, foreground recovery, and preparation-stage exits cleanly detach/scope online runtime state. |
+| **`GAME-15`** | **P3** | Added `actorPlayerId` to `DowNoiseDieRoll` (`DowModels.kt`), switched `DowStateCodec` noise redaction to ID-based matching (masking `keptItemId` to `"HIDDEN"` for non-actors), and made `DowLocationSearchNoiseCard` fail closed. Verified in `ReviewAuditRegressionTest`. |
+| **`GAME-16`** | **P3** | Removed the Colony exclusion on Molotov noise in `DowEngine.applyItemEffect` so throwing a Molotov adds 1 noise at the Colony as well as outer locations. |
+| **`GAME-17`** | **P3** | Stripped dead survivors' `equippedItemIds` inside `DowStateCodec.stateToRedactedJson` so legacy/in-memory dead gear is never serialized to guests. Verified in `ReviewAuditRegressionTest`. |
+| **`GAME-18`** | **P3** | Updated `WingspanSessionViewModel.attachToOnlineRoom` to clear stale `matchState`, `handoffPlayerName`, `lastError`, and `currentStateRevision` when transitioning to `LOBBY` or switching rooms. |
+| **`GAME-21`** | **P2** | Updated `MonopolyEngine.declareBankruptcy` and `MonopolyCommandDock` to check `calculateLiquidationValue(state, playerId) < effectiveDebtAmount`, blocking bankruptcy from asset-rich/cash-poor players who can raise funds via sales or mortgages. Verified in `ReviewAuditRegressionTest`. |
+| **`GAME-22`** | **P2** | Aligned `HokmSessionViewModel` and `HokmMatchWorkspaceScreen` `BAAM_DECISION` controls to `seat == decisionSeat`, matching `HokmEngine`'s authorization predicate and removing dead partner buttons. |
+| **`GAME-25` & `GAME-26`** | **P3** | Routed `EXTREME_COLD_FUNGUS`, `BIO_PRINTING_ACT`, and `CHOOSE_CARD_FOR_RESOURCE` in `MarsRulesEngine` through unified `cardResourceTypeOf` / resource-holder helpers, routed `BIO_PRINTING_ACT` through `enqueuePrompt`, and added `!it.isNoctisReserved` to `LAND_CLAIM` queue refresh. |
+| **`GAME-27`** | **P3** | Hardened `RiskEngine` to reject blank `senderId`. Verified in `ReviewAuditRegressionTest`. |
+| **`GAME-28`** | **P3** | Replaced `UUID.randomUUID()` with deterministic ledger event IDs in `ChinatownDisconnectSupport.kt`. |
+| **Monopoly Board Zoom UX (User Request)** | **Enhancement** | Updated `MonopolyBoardCanvas.kt` and `MonopolyMatchWorkspaceScreen.kt` so the Monopoly map viewport spans the full screen width (`fillMaxWidth()`), preserves the exact default fit-to-screen zoom (`1.0f`) on load, and allows free pinch/button zooming and panning across the full-width canvas without inner-frame clipping. |
+
+#### UI, Accessibility, Dead Code, CI & Docs (`UI-01` .. `UI-05`, `ARCH-01`, `BUILD-01`, `BUILD-05`)
+
+| Finding | Severity | Fix Implemented & Verified |
+| :--- | :---: | :--- |
+| **`UI-01`** | **P2** | Raised dark `PowerGridTokens.dangerText` to `PowerGridPalette.DangerRedBright` and migrated the remaining `BrassBright` sites in `PowerGridLobbyScreens.kt:161,177`, `PowerGridMatchScreen.kt:146`, `PowerGridGermanyBoardCanvas.kt:905`, and `PowerGridVisuals.kt:220` to adaptive `PowerGridTokens.accentGold`. |
+| **`UI-02`** | **P2** | Guarded Persian `letterSpacing` (and `.uppercase()` where applicable) in `DowBoardAnimations.kt`, `DowTopMoraleMeter.kt`, `WingspanDialogs.kt`, and `WingspanCards.kt`. |
+| **`UI-03`** | **P2** | Migrated large synchronous `painterResource` table backdrops to `AsyncDrawableImage` in `ShelemTableUi.kt`, `HokmTableUi.kt`, `HeartsTableUi.kt`, `HaftKhabisTableUi.kt`, and `MarsTelemetryHud.kt`. |
+| **`UI-04`** | **P2** | Fixed the 2dp clamp overflow in `RiskTacticalDrillCards.kt` (`(h - 54.dp).coerceAtLeast(6.dp)`) for 48dp drill pills and raised quick-action touch targets to `heightIn(min = 48.dp)` in `ChinatownLandscapeMapCanvas.kt` and `DowLandscapeCommandDock.kt`. |
+| **`UI-05`** | **P3** | Replaced non-mirrored icons with `Icons.AutoMirrored.Filled.TrendingUp` (`CatanTacticalSheets.kt`) and `Icons.AutoMirrored.Filled.ReceiptLong` (`MonopolyTransactionTicker.kt`). |
+| **`ARCH-01`** | **P2** | Deleted unreferenced `app/src/main/java/com/example/games/chinatown/ui/components/PhaseActionBar.kt` (790 lines). |
+| **`BUILD-01`** | **P0** | Fixed the unit-test CI hang in `app/build.gradle.kts` (`maxHeapSize = "2048m"`, `-XX:MaxMetaspaceSize=512m`, dynamic `${System.getProperty("user.home")}/.m2/...` Robolectric cache lookup instead of hardcoded `/home/appuser/.m2/...`), eliminated the non-deterministic random-Crossroads flake in `DowLandscapeRedesignTest` (`vm.setCrossroadsEnabled(false)`), and added `timeout-minutes: 15`, Release APK size logging, and `mapping.txt` upload in `.github/workflows/android-ci.yml`. Verified full 1,090-test pass in **2m 59s**. |
+| **`BUILD-05`** | **P3** | Updated remaining `"10 games"` references to **12 games** across `.agent/skills/guildhall-multiplayer-bots/SKILL.md`, `.agent/skills/guildhall-code-quality-gates/SKILL.md`, `.claude/skills/guildhall-multiplayer-bots/SKILL.md`, and `.claude/skills/guildhall-code-quality-gates/SKILL.md`, and documented `REQUIRE_SIGNED_TAGS` in `.github/RELEASE_GUIDE.md`. |
+
+---
+
+### 12.5 Remaining Honest Dispositions (Repo-Admin, Multi-PR Roadmap & Tracked Backlog)
+
+| Finding(s) | Category | Status & Rationale |
+| :--- | :--- | :--- |
+| **`BUILD-02`** (Signed git tags, `REQUIRE_SIGNED_TAGS`, branch/tag protection) | **GitHub Repo-Admin Only** | Requires enrolling GPG/SSH public keys and enabling branch/tag protection in GitHub repository settings; cannot be enforced from source commits alone. `RELEASE_GUIDE.md` now explicitly documents the `REQUIRE_SIGNED_TAGS` variable branch. |
+| **`SIZE-05`** (Pruning 3.09 GB historical GitHub Releases & AAB publishing policy) | **GitHub Repo-Admin / Distribution Policy** | Deleting historical release assets breaks existing user links and requires explicit owner approval. Fresh Release R8 APK size (**29.9 MB**, down **−80.5%**) is now measured and logged in CI. |
+| **`BUILD-04` & `BUILD-06`** (Historical commit subject hygiene, dynamic release notes / CHANGELOG) | **Git History & Release-Automation Backlog** | Historical commits are never force-rewritten without owner consent; dynamic tag-scoped release notes and a `CHANGELOG.md` remain tracked as low-risk P3 CI maintenance. |
+| **`ARCH-02`, `ARCH-03`, `ARCH-04`** (Cross-game DRY extraction, workflow composite actions, splitting >1,000-line files) | **Multi-PR Architecture Roadmap** | Large-scale refactors across 329K LOC carry high regression risk for serialized wire payloads and Compose `testTag`s and remain intentionally scoped to dedicated per-module PRs rather than bundled into a bug-fix pass. |
+| **`GAME-19`, `GAME-20`, `GAME-23`, `GAME-24`, `GAME-29`** (Expanded per-feature test matrix, Monopoly PayEach/fee follow-ups, deferred expansion content) | **Tracked Per-Game Backlog** | Pass 12 added targeted regression tests in `ReviewAuditRegressionTest.kt` for `SEC-01`, `SEC-08`, `SEC-09`, `GAME-01`, `GAME-02`, `GAME-05`, `GAME-06`, `GAME-08`, `GAME-11`, `GAME-15`, `GAME-17`, `GAME-21`, and `GAME-27` (bringing total passing tests to **1,090** + **39** Firestore rules tests). Remaining niche edge-case refactors (`GAME-23`/`GAME-24` PayEach property auctions & unpaid 10% creditor fee debt-chaining, plus `GAME-20` multi-card pickers/lore polish and broader UI/wire test suites) remain honestly tracked for dedicated per-game PRs rather than claimed complete. |
+
 
 
 

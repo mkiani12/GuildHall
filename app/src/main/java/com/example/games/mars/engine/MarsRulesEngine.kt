@@ -2088,8 +2088,8 @@ object MarsRulesEngine {
             }
             "EXTREME_COLD_FUNGUS" -> {
                 val cur = working.playerById(player.id)!!
-                val targetMicrobeCard = cur.playedCardIds.firstOrNull { cid ->
-                    cid != cardId && MarsCardCatalog.get(cid)?.cardResourceType == CardResourceType.MICROBE
+                val targetMicrobeCard = resourceHolderIds(cur).firstOrNull { cid ->
+                    cid != cardId && cardResourceTypeOf(cid) == CardResourceType.MICROBE
                 }
                 if (targetMicrobeCard != null) {
                     working = updatePlayer(working, player.id) { p ->
@@ -2208,12 +2208,13 @@ object MarsRulesEngine {
             }
             "BIO_PRINTING_ACT" -> {
                 val cur = working.playerById(player.id)!!
-                val hasAnimalTarget = cur.playedCardIds.any { cid ->
-                    cid != cardId && MarsCardCatalog.get(cid)?.cardResourceType == CardResourceType.ANIMAL
+                val hasAnimalTarget = resourceHolderIds(cur).any { cid ->
+                    cid != cardId && cardResourceTypeOf(cid) == CardResourceType.ANIMAL
                 }
                 if (hasAnimalTarget) {
-                    working = working.copy(
-                        pendingPrompt = MarsPendingPrompt(
+                    working = enqueuePrompt(
+                        working,
+                        MarsPendingPrompt(
                             kind = MarsPromptKind.CHOOSE_OPTION,
                             playerId = player.id,
                             sourceCardId = cardId,
@@ -2985,16 +2986,17 @@ object MarsRulesEngine {
             }
             MarsPromptKind.CHOOSE_CARD_FOR_RESOURCE -> {
                 val chosenSpec = MarsCardCatalog.get(chosenCardId)
+                val resolvedResType = cardResourceTypeOf(chosenCardId)
                 working = updatePlayer(working, prompt.playerId) { p ->
                     p.copy(cardResources = p.cardResources + (chosenCardId to ((p.cardResources[chosenCardId] ?: 0) + prompt.targetAmount)))
                 }
                 val resTextEn = MarsTelemetryLogFormatter.formatCardResourceType(
-                    chosenSpec?.cardResourceType ?: CardResourceType.NONE,
+                    resolvedResType,
                     prompt.targetAmount,
                     false,
                 )
                 val resTextFa = MarsTelemetryLogFormatter.formatCardResourceType(
-                    chosenSpec?.cardResourceType ?: CardResourceType.NONE,
+                    resolvedResType,
                     prompt.targetAmount,
                     true,
                 )
@@ -3469,7 +3471,7 @@ object MarsRulesEngine {
                 }
                 if (head.kind == MarsPromptKind.LAND_CLAIM) {
                     val refreshedHexes = state.hexes
-                        .filter { !it.isOffBoard && !it.isOceanReserved && it.tileType == null && it.landClaimedBy == null }
+                        .filter { !it.isOffBoard && !it.isOceanReserved && !it.isNoctisReserved && it.tileType == null && it.landClaimedBy == null }
                         .map { it.id }
                     if (refreshedHexes.isEmpty()) continue
                     return state.copy(

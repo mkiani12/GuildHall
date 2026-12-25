@@ -158,6 +158,7 @@ class DowLandscapeRedesignTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = DowSessionViewModel(app)
         // All-human seats keep the viewer as the active player, so the dock's die is enabled immediately.
+        vm.setCrossroadsEnabled(false)
         vm.startPassAndPlayMatch(
             overrideSeats = listOf(
                 LobbySeat("p1", "Commander", 0, host = true),

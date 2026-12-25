@@ -124,6 +124,7 @@ import com.example.core.cards.*
 import com.example.core.profile.PixelAvatarMedallion
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.ShelemPalette
+import com.example.core.ui.AsyncDrawableImage
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -161,10 +162,11 @@ fun ShelemPersianFeltBackdrop(
             .background(ShelemPalette.RoyalCarpetBase),
     ) {
         // Ornate woven royal amethyst purple & gold Persian carpet tapestry
-        Image(
-            painter = painterResource(id = R.drawable.img_shelem_royal_carpet),
+        AsyncDrawableImage(
+            resId = R.drawable.img_shelem_royal_carpet,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            placeholderColor = ShelemPalette.RoyalCarpetBase,
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("shelem_royal_carpet_backdrop"),

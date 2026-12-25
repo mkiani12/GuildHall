@@ -110,7 +110,7 @@ object PowerGridTokens {
     val positiveText: Color
         @Composable get() = if (isDark) GridGreenBright else PowerGridPalette.SignalJade
     val dangerText: Color
-        @Composable get() = if (isDark) LiveWireBright else PowerGridPalette.SignalRedDeep
+        @Composable get() = if (isDark) PowerGridPalette.DangerRedBright else PowerGridPalette.SignalRedDeep
     val warningText: Color
         @Composable get() = if (isDark) CopperGlow else PowerGridPalette.SignalAmberInk
 

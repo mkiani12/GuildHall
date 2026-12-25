@@ -902,7 +902,7 @@ private fun MapZoomButton(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = PowerGridTokens.BrassBright,
+                tint = PowerGridTokens.accentGold,
                 modifier = Modifier.size(20.dp),
             )
         }
