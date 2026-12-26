@@ -163,7 +163,7 @@ fun DowScavengerCacheCard(
                             text = strings.t("SCAVENGER GEAR DECK", "دسته تجهیزات تخصصی غارتگر"),
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = FontWeight.Black,
-                                letterSpacing = 0.4.sp,
+                                letterSpacing = if (strings.isPersian) 0.sp else 0.4.sp,
                             ),
                             color = DeadOfWinterPalette.WeatheredInk,
                         )

@@ -1,5 +1,7 @@
 package com.example.games.deadofwinter.ui.components
 
+import com.example.core.ui.mirrorForRtl
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -565,7 +567,7 @@ fun DowLandscapeCommandDock(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 38.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("dow_resolve_colony_phase_btn"),
                 ) {
                     Text(
@@ -593,10 +595,10 @@ fun DowLandscapeCommandDock(
                     shape = RoundedCornerShape(9.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 38.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("dow_end_turn_btn"),
                 ) {
-                    Icon(Icons.Default.SkipNext, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Default.SkipNext, contentDescription = null, modifier = Modifier.size(15.dp).mirrorForRtl())
                     Spacer(Modifier.width(5.dp))
                     Text(
                         text = if (isMyTurn) strings.endTurn else strings.t("Waiting…", "در انتظار…"),
@@ -934,7 +936,7 @@ private fun LazyListScope.dowDockSquadItems(
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                 border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.75f)),
                                 modifier = Modifier
-                                    .heightIn(min = 34.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("dow_dock_view_ability_${surv.instanceId}"),
                             ) {
                                 Icon(
@@ -964,7 +966,7 @@ private fun LazyListScope.dowDockSquadItems(
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 34.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("dow_dock_ability_${surv.instanceId}"),
                             ) {
                                 Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = BurnishedGoldBright, modifier = Modifier.size(12.dp))
@@ -988,7 +990,7 @@ private fun LazyListScope.dowDockSquadItems(
                                     if (surv.isResting) p.GlacierIce else p.FrostTableBorder,
                                 ),
                                 modifier = Modifier
-                                    .heightIn(min = 34.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("dow_dock_rest_${surv.instanceId}"),
                             ) {
                                 Icon(Icons.Default.NightsStay, contentDescription = null, tint = p.GlacierIce, modifier = Modifier.size(12.dp))
@@ -1211,7 +1213,7 @@ private fun LazyListScope.dowDockActionItems(
                                     contentColor = p.WeatheredInk,
                                 ),
                                 modifier = Modifier
-                                    .heightIn(min = 34.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("dow_dock_action_search"),
                             ) {
                                 Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(14.dp))
@@ -1496,7 +1498,7 @@ private fun LazyListScope.dowDockHandItems(
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 36.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("dow_dock_contribute_selected_btn"),
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
@@ -1525,7 +1527,7 @@ private fun LazyListScope.dowDockHandItems(
                         border = BorderStroke(1.dp, p.GlacierIce.copy(alpha = 0.7f)),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 32.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("dow_dock_request_${ally.id}"),
                     ) {
                         Icon(Icons.Default.SwapHoriz, contentDescription = null, tint = p.GlacierIce, modifier = Modifier.size(12.dp))

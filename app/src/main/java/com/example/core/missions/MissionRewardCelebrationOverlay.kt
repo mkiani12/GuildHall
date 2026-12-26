@@ -535,7 +535,7 @@ fun MissionRewardCelebrationOverlay(
                             text = if (event.isDailyChest) strings.dailyChestUnlockedRibbon else strings.missionCompletedRibbon,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 1.1.sp,
+                                letterSpacing = if (strings.isPersian) 0.sp else 1.1.sp,
                             ),
                             color = IvoryCardSurface,
                         )
@@ -762,7 +762,7 @@ fun MissionRewardCelebrationOverlay(
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.8.sp,
+                                        letterSpacing = if (strings.isPersian) 0.sp else 0.8.sp,
                                     ),
                                     color = BurnishedGoldBright.copy(alpha = 0.86f),
                                 )
@@ -828,7 +828,7 @@ fun MissionRewardCelebrationOverlay(
                                         text = strings.digits(displayedCoins),
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontWeight = FontWeight.ExtraBold,
-                                            letterSpacing = 0.4.sp,
+                                            letterSpacing = if (strings.isPersian) 0.sp else 0.4.sp,
                                         ),
                                         color = BurnishedGoldBright,
                                     )

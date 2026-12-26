@@ -308,7 +308,7 @@ private fun HokmWinRateGauge(
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
+                    letterSpacing = if (strings.isPersian) 0.sp else 0.8.sp,
                 ),
                 color = IvoryCardSurface.copy(alpha = 0.78f),
             )

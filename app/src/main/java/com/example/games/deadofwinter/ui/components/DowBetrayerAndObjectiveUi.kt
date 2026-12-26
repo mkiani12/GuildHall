@@ -209,7 +209,7 @@ fun DowHiddenObjectiveFlipCard(
                             text = strings.secretObjective.uppercase(),
                             style = MaterialTheme.typography.titleSmall.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 0.5.sp,
+                                letterSpacing = if (strings.isPersian) 0.sp else 0.5.sp,
                             ),
                             color = DeadOfWinterPalette.SnowdriftPaper,
                         )
@@ -274,7 +274,7 @@ fun DowHiddenObjectiveFlipCard(
                         text = roleLabel,
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.7.sp,
+                            letterSpacing = if (strings.isPersian) 0.sp else 0.7.sp,
                         ),
                         color = BurnishedGoldBright,
                     )
@@ -626,7 +626,7 @@ fun DowBetrayerSecretPanel(
                                     text = strings.t("CLASSIFIED · BETRAYER DOSSIER", "محرمانه · پرونده خیانتکار"),
                                     style = MaterialTheme.typography.titleSmall.copy(
                                         fontWeight = FontWeight.Black,
-                                        letterSpacing = 0.7.sp,
+                                        letterSpacing = if (strings.isPersian) 0.sp else 0.7.sp,
                                     ),
                                     color = DeadOfWinterPalette.SnowdriftPaper,
                                     maxLines = 1,
@@ -762,7 +762,7 @@ fun DowBetrayerSecretPanel(
                                     text = strings.t("SABOTAGE PROGRESS LEDGER", "دفترچه پیشرفت خرابکاری"),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = 0.7.sp,
+                                        letterSpacing = if (strings.isPersian) 0.sp else 0.7.sp,
                                     ),
                                     color = DeadOfWinterPalette.BetrayerCrimson,
                                 )
@@ -880,7 +880,7 @@ fun DowBetrayerSecretPanel(
                                         text = strings.t("COVERT CRISIS SABOTAGE", "خرابکاری مخفیانه در بحران"),
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.ExtraBold,
-                                            letterSpacing = 0.7.sp,
+                                            letterSpacing = if (strings.isPersian) 0.sp else 0.7.sp,
                                         ),
                                         color = DeadOfWinterPalette.CrisisHeaderCrimson,
                                     )

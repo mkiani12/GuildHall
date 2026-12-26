@@ -91,7 +91,7 @@ fun PowerGridChoiceChip(
         color = if (selected) PowerGridTokens.Copper else PowerGridTokens.uiSurfaceAlt.copy(alpha = 0.75f),
         border = BorderStroke(
             width = if (selected) 1.6.dp else 1.dp,
-            color = if (selected) PowerGridTokens.BrassBright else PowerGridTokens.uiBorder,
+            color = if (selected) PowerGridTokens.accentGold else PowerGridTokens.uiBorder,
         ),
         modifier = modifier
             .heightIn(min = 48.dp)

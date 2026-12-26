@@ -1,5 +1,6 @@
 package com.example.games.deadofwinter.ui.components
 
+import com.example.core.ui.localizedLetterSpacing
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -171,7 +172,7 @@ fun DowFoodPhaseHubCard(
                         text = strings.t("END-OF-ROUND FOOD PHASE", "مرحله غذای پایان دور"),
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Black,
-                            letterSpacing = 0.4.sp,
+                            letterSpacing = if (strings.isPersian) 0.sp else 0.4.sp,
                         ),
                         color = DeadOfWinterPalette.WeatheredInk,
                     )
@@ -409,7 +410,7 @@ private fun FoodLedgerMetricTile(
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 9.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.5.sp,
+                    letterSpacing = localizedLetterSpacing(0.5.sp),
                 ),
                 color = DeadOfWinterPalette.WeatheredInkMuted,
                 maxLines = 1,
@@ -502,7 +503,7 @@ fun DowStarvationPenaltyOverlay(
                             text = strings.t("STARVATION PENALTY", "جریمه قحطی و گرسنگی"),
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontWeight = FontWeight.Black,
-                                letterSpacing = 1.sp,
+                                letterSpacing = if (strings.isPersian) 0.sp else 1.sp,
                             ),
                             color = IvoryCardSurface,
                             textAlign = TextAlign.Center,
@@ -514,7 +515,7 @@ fun DowStarvationPenaltyOverlay(
                             ),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp,
+                                letterSpacing = if (strings.isPersian) 0.sp else 0.8.sp,
                             ),
                             color = BurnishedGoldBright,
                         )

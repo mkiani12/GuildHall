@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.widthIn
+import com.example.core.ui.AsyncDrawableImage
 import com.example.core.ui.GuildEdgeToEdgeDialog
 import com.example.core.audio.rememberBoardHaptics
 import com.example.core.theme.BurnishedGold
@@ -667,10 +668,11 @@ fun MarsProjectCardInspectDialog(
                         .clip(RoundedCornerShape(8.dp))
                         .border(1.2.dp, MarsPalette.Sepia_FF3E352B, RoundedCornerShape(8.dp)),
                 ) {
-                    Image(
-                        painter = painterResource(id = cardArtworkRes(card)),
+                    AsyncDrawableImage(
+                        resId = cardArtworkRes(card),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
+                        placeholderColor = MarsPalette.Sepia_FF3E352B,
                         modifier = Modifier.fillMaxSize(),
                     )
                     if (card.tags.isNotEmpty()) {

@@ -1,6 +1,7 @@
 package com.example.games.wingspan.ui.components
 
 import com.example.core.theme.WingspanArtPalette
+import com.example.core.ui.localizedLetterSpacing
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -447,7 +448,7 @@ fun WingspanPrimaryButton(
             color = if (enabled) WingspanArtPalette.C_FFFFF8E8 else WingspanArtPalette.C_FFEDE6D8,
             fontWeight = FontWeight.ExtraBold,
             fontSize = 14.sp,
-            letterSpacing = 0.3.sp,
+            letterSpacing = localizedLetterSpacing(0.3.sp),
             textAlign = TextAlign.Center,
         )
     }
@@ -478,7 +479,7 @@ fun WingspanSecondaryButton(
             color = if (enabled) WingspanTokens.uiTextPrimary else WingspanTokens.uiTextMuted,
             fontWeight = FontWeight.ExtraBold,
             fontSize = 14.sp,
-            letterSpacing = 0.3.sp,
+            letterSpacing = localizedLetterSpacing(0.3.sp),
             textAlign = TextAlign.Center,
         )
     }

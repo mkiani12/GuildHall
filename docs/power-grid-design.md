@@ -1046,14 +1046,14 @@ AWAITING_START --PassAuctionTurn--> AWAITING_START/next starter or phase end (il
 
 | Players | Active regions (default base; adjacent) | Max owned plants | Cities to end | Step-2 threshold | Starting cash | First round mandatory plant auction | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 2 | 4 of 6 | 4 | 17 | 7 cities | 50 Elektro | Yes, each player buys one | Two regions closed; resources/Build reverse order; robots may fill to 2–6 seats. |
-| 3 | 5 of 6 | 3 | 17 | 7 | 50 | Yes | One region closed. |
-| 4 | 6 of 6 | 3 | 17 | 7 | 50 | Yes | Full map; default bots/robots optional. |
-| 5 | 6 of 6 | 3 | 17 | 7 | 50 | Yes | Full map. |
-| 6 | 6 of 6 | 3 | 17 | 7 | 50 | Yes | Full map; full turn loop supports 6 actors. |
+| 2 | 3 of 6 | 4 | 17 | 7 cities | 50 Elektro | Yes, each player buys one | Three contiguous regions active (official Power Grid rulebook); robots may fill to 2–6 seats. |
+| 3 | 3 of 6 | 3 | 17 | 7 | 50 | Yes | Three contiguous regions active (official Power Grid rulebook). |
+| 4 | 4 of 6 | 3 | 17 | 7 | 50 | Yes | Four contiguous regions active (official Power Grid rulebook). |
+| 5 | 5 of 6 | 3 | 17 | 7 | 50 | Yes | Five contiguous regions active (official Power Grid rulebook). |
+| 6 | 5 of 6 | 3 | 17 | 7 | 50 | Yes | Five contiguous regions active (official Power Grid rulebook); full turn loop supports 6 actors. |
 
-- The active-region count/adjacency, max plants, end thresholds, starting cash, and table rows are all manifest/base-rule data (`BaseRulesManifest`), validated per player count; default values above are the base rules. Expansion maps override via `ACTIVE_REGIONS`/rule params; engines must handle `regionCount` from manifest (e.g., Northern Europe).
-- **2-player adjustments:** both players may own up to 4 plants before discarding; use 4 adjacent active regions; 17-city end still applies; all other auction/resource/build/bureaucracy/tie-break rules are identical. Refill table columns use player count 2.
+- The active-region count/adjacency, max plants, end thresholds, starting cash, and table rows are all manifest/base-rule data (`BaseRulesManifest`), validated per player count; default values above follow the official Power Grid setup table (`3 / 3 / 4 / 5 / 5` contiguous regions for 2–6 players on 42-city boards; compact 20-city templates expand contiguously as needed so `END_GAME_CITIES` remains reachable). Expansion maps override via `ACTIVE_REGIONS`/rule params; engines must handle `regionCount` from manifest (e.g., Northern Europe).
+- **2-player adjustments:** both players may own up to 4 plants before discarding; use 3 adjacent active regions; 17-city end still applies; all other auction/resource/build/bureaucracy/tie-break rules are identical. Refill table columns use player count 2.
 - **Robots and bots:** seats count toward `playerCount` (regions/refill columns) and participate in every phase/order/tie-break; human and Smart Bot seats use identical rules. Robots cannot receive disconnect grace. A game with only robots/humans can be simulated deterministically; at least 2 total seats are required and ≤6 total seats.
 - **First-round behavior:** no cities exist initially; Auction phase must end with every player owning one plant (round 1 `PASS_AUCTION_TURN` forbidden; last eligible takes min); after first auction order is re-sorted by highest plant number (base exception); Resources and Build run reverse of that order; first city may be placed in any active region (no starting city pre-placement) at slot cost 10, no connection cost.
 - **Refill tables:** base refill quantities by `(step, playerCount)` are stored in `base_rules.json`; every new map/module must declare or inherit them; tests assert table completeness for players 2–6 and steps 1–3. No table values are hardcoded in phase logic.
@@ -1413,7 +1413,7 @@ Run in this order before concluding implementation:
 # 1. Architectural / compliance gate — zero failures
 ./gradlew :app:testDebugUnitTest --tests "com.example.ContributingGuideComplianceTest"
 
-# 2. Full unit + Robolectric suite (existing 11 games + Power Grid)
+# 2. Full unit + Robolectric suite (all 12 games including Power Grid)
 ./gradlew :app:testDebugUnitTest
 
 # 3. Debug APK compilation

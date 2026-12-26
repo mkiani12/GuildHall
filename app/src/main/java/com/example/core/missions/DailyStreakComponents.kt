@@ -378,7 +378,7 @@ fun DailyStreakDetailsDialog(
                             text = strings.streakWeekTrackLabel,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 0.9.sp,
+                                letterSpacing = if (strings.isPersian) 0.sp else 0.9.sp,
                             ),
                             color = MaterialTheme.colorScheme.primary,
                         )

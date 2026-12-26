@@ -1,6 +1,7 @@
 package com.example.games.mars.engine
 
 import com.example.games.mars.data.MarsCardCatalog
+import com.example.games.mars.data.MarsCorpCatalog
 import com.example.games.mars.model.CardResourceType
 import com.example.games.mars.model.MarsAward
 import com.example.games.mars.model.MarsHexSpace
@@ -236,9 +237,9 @@ object MarsTelemetryLogFormatter {
             for ((cid, countAfter) in afterActor.cardResources) {
                 val diff = countAfter - (beforeActor.cardResources[cid] ?: 0)
                 if (diff > 0) {
-                    val spec = MarsCardCatalog.get(cid)
-                    val resText = formatCardResourceType(spec?.cardResourceType ?: CardResourceType.NONE, diff, isPersian)
-                    val cardTag = spec?.name(isPersian)?.let { " ($it)" }.orEmpty()
+                    val (resType, holderName) = cardResourceHolderInfo(cid, isPersian)
+                    val resText = formatCardResourceType(resType, diff, isPersian)
+                    val cardTag = holderName?.let { " ($it)" }.orEmpty()
                     parts += "+$resText$cardTag"
                 }
             }
@@ -263,8 +264,10 @@ object MarsTelemetryLogFormatter {
             for ((cid, countAfter) in afterOther.cardResources) {
                 val diff = countAfter - (beforeOther.cardResources[cid] ?: 0)
                 if (diff > 0) {
-                    val spec = MarsCardCatalog.get(cid)
-                    otherParts += "+${formatCardResourceType(spec?.cardResourceType ?: CardResourceType.NONE, diff, isPersian)}"
+                    val (resType, holderName) = cardResourceHolderInfo(cid, isPersian)
+                    val resText = formatCardResourceType(resType, diff, isPersian)
+                    val cardTag = holderName?.let { " ($it)" }.orEmpty()
+                    otherParts += "+$resText$cardTag"
                 }
             }
             if (otherParts.isNotEmpty()) {
@@ -300,6 +303,23 @@ object MarsTelemetryLogFormatter {
             if (heatGain != 0) items += "${signed(heatGain)} ${formatResourceName(MarsResourceType.HEAT, isPersian)}"
             "${after.name}: ${items.joinToString(" · ")}"
         }
+    }
+
+    private fun cardResourceHolderInfo(
+        holderId: String,
+        isPersian: Boolean,
+    ): Pair<CardResourceType, String?> {
+        MarsCardCatalog.get(holderId)?.let { spec ->
+            return spec.cardResourceType to spec.name(isPersian)
+        }
+        val corp = MarsCorpCatalog.byId[holderId]
+        val corpResType = when (holderId) {
+            MarsCorpCatalog.ARKLIGHT -> CardResourceType.ANIMAL
+            MarsCorpCatalog.RECYCLON -> CardResourceType.MICROBE
+            else -> CardResourceType.NONE
+        }
+        val corpName = corp?.let { if (isPersian) it.nameFa else it.nameEn }
+        return corpResType to corpName
     }
 }
 

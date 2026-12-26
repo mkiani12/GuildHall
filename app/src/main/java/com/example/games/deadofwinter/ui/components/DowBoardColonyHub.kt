@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.audio.rememberBoardHaptics
+import com.example.core.ui.AsyncDrawableImage
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
@@ -155,10 +156,11 @@ fun DowStandaloneColonyBoard(
                     .fillMaxWidth()
                     .height(104.dp),
             ) {
-                Image(
-                    painter = painterResource(R.drawable.img_dow_colony_board),
+                AsyncDrawableImage(
+                    resId = R.drawable.img_dow_colony_board,
                     contentDescription = strings.colony,
                     contentScale = ContentScale.Crop,
+                    placeholderColor = DeadOfWinterPalette.FrostTableNight,
                     modifier = Modifier.fillMaxSize(),
                 )
                 Box(
@@ -270,7 +272,7 @@ fun DowStandaloneColonyBoard(
                             text = strings.colony.uppercase(),
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Black,
-                                letterSpacing = 1.sp,
+                                letterSpacing = if (strings.isPersian) 0.sp else 1.sp,
                             ),
                             color = DeadOfWinterPalette.SnowdriftPaper,
                         )
@@ -588,7 +590,7 @@ fun DowStandaloneColonyBoard(
                             text = strings.t("FORTIFIED ENTRANCES (01–06)", "ورودی‌های مستحکم (۰۱ تا ۰۶)"),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Black,
-                                letterSpacing = 0.7.sp,
+                                letterSpacing = if (strings.isPersian) 0.sp else 0.7.sp,
                                 fontSize = 10.sp,
                             ),
                             color = DeadOfWinterPalette.GlacierIce,

@@ -466,7 +466,7 @@ private fun VictoryProclamationHeader(
                 text = CatanStrings.victoryGuildHeader(isPersian),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.4.sp,
+                letterSpacing = if (isPersian) 0.sp else 1.4.sp,
                 color = CatanPalette.WaxSealCrimson,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

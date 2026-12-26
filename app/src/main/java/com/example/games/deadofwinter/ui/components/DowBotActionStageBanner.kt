@@ -1,5 +1,7 @@
 package com.example.games.deadofwinter.ui.components
 
+import com.example.core.ui.mirrorForRtl
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -221,7 +223,7 @@ fun DowBotActionStageBanner(
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontSize = 8.5.sp,
                                             fontWeight = FontWeight.Black,
-                                            letterSpacing = 0.4.sp,
+                                            letterSpacing = if (strings.isPersian) 0.sp else 0.4.sp,
                                         ),
                                         color = accent,
                                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
@@ -256,7 +258,7 @@ fun DowBotActionStageBanner(
                                 imageVector = Icons.Default.SkipNext,
                                 contentDescription = strings.t("Skip animation", "رد کردن انیمیشن"),
                                 tint = goldAccent,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(20.dp).mirrorForRtl(),
                             )
                         }
                     }

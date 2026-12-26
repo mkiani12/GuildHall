@@ -457,7 +457,7 @@ fun DowBoardObjectivesAndTableSheet(
                                                 text = "${strings.t("MAIN OBJECTIVE", "هدف اصلی").uppercase()} · ${strings.ratio(mainEval.progress, mainEval.target)}",
                                                 style = MaterialTheme.typography.labelSmall.copy(
                                                     fontWeight = FontWeight.Black,
-                                                    letterSpacing = 0.8.sp,
+                                                    letterSpacing = if (strings.isPersian) 0.sp else 0.8.sp,
                                                 ),
                                                 color = BurnishedGoldBright,
                                             )

@@ -658,15 +658,19 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
                 _uiState.update { it.copy(isBotThinking = true) }
                 delay(450L)
                 val turnState = _uiState.value.matchState ?: break
-                val action = PowerGridSmartBotEngine.chooseAction(turnState) ?: break
-                var result = PowerGridEngine.applyAction(turnState, action)
-                if (!result.ok) {
-                    val fallback = safeFallbackBotAction(turnState, actor)
+                if (turnState.phase == PowerGridPhase.GAME_OVER) break
+                val liveActorId = PowerGridBotAi.currentActorId(turnState) ?: break
+                val liveActor = turnState.playerById(liveActorId) ?: break
+                if (!liveActor.isBot) break
+                val primaryAction = PowerGridSmartBotEngine.chooseAction(turnState)
+                var result = primaryAction?.let { PowerGridEngine.applyAction(turnState, it) }
+                if (result == null || !result.ok) {
+                    val fallback = safeFallbackBotAction(turnState, liveActor)
                     if (fallback != null) {
                         result = PowerGridEngine.applyAction(turnState, fallback)
                     }
-                    if (!result.ok) {
-                        postError(result.error ?: "Bot action rejected.")
+                    if (result == null || !result.ok) {
+                        postError(result?.error ?: "Bot action rejected.")
                         break
                     }
                 }
@@ -690,18 +694,10 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
         }
     }
 
-    private fun safeFallbackBotAction(state: PowerGridMatchState, actor: com.example.games.powergrid.model.PowerGridPlayer): PowerGridAction? {
-        if (state.pendingDiscardPlayerId == actor.id) {
-            return actor.plants.firstOrNull()?.let { PowerGridAction.DiscardPlant(actor.id, it.plantId) }
-        }
-        return when (state.phase) {
-            PowerGridPhase.AUCTION -> if (state.auction != null) PowerGridAction.PassBid(actor.id) else PowerGridAction.PassAuction(actor.id)
-            PowerGridPhase.BUY_RESOURCES -> PowerGridAction.SkipBuy(actor.id)
-            PowerGridPhase.BUILD_NETWORK -> PowerGridAction.EndBuildTurn(actor.id)
-            PowerGridPhase.BUREAUCRACY -> PowerGridAction.ResolveBureaucracy(actor.id)
-            PowerGridPhase.GAME_OVER -> null
-        }
-    }
+    internal fun safeFallbackBotAction(
+        state: PowerGridMatchState,
+        actor: com.example.games.powergrid.model.PowerGridPlayer,
+    ): PowerGridAction? = computeSafeFallbackBotAction(state, actor)
 
     fun clearFeedback() {
         _uiState.update { it.copy(lastError = null, lastMessage = null) }
@@ -1768,5 +1764,40 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
 
     companion object {
         private const val MAX_BOT_BURST_ACTIONS = 40
+
+        internal fun computeSafeFallbackBotAction(
+            state: PowerGridMatchState,
+            actor: com.example.games.powergrid.model.PowerGridPlayer,
+        ): PowerGridAction? {
+            if (state.pendingDiscardPlayerId == actor.id) {
+                return actor.plants.firstOrNull()?.let { PowerGridAction.DiscardPlant(actor.id, it.plantId) }
+            }
+            return when (state.phase) {
+                PowerGridPhase.AUCTION -> if (state.auction != null) {
+                    PowerGridAction.PassBid(actor.id)
+                } else if (state.round == 1 && actor.plants.isEmpty()) {
+                    val cheapest = state.marketCurrent
+                        .mapNotNull { com.example.games.powergrid.data.PowerGridPlantCatalog.plantById(it) }
+                        .filter { !it.isStep3Card }
+                        .minByOrNull { it.number }
+                    if (cheapest != null) {
+                        val minBid = PowerGridEngine.minBidFor(state, cheapest)
+                        if (actor.money >= minBid) {
+                            PowerGridAction.StartAuction(actor.id, cheapest.id)
+                        } else {
+                            PowerGridAction.PassAuction(actor.id)
+                        }
+                    } else {
+                        PowerGridAction.PassAuction(actor.id)
+                    }
+                } else {
+                    PowerGridAction.PassAuction(actor.id)
+                }
+                PowerGridPhase.BUY_RESOURCES -> PowerGridAction.SkipBuy(actor.id)
+                PowerGridPhase.BUILD_NETWORK -> PowerGridAction.EndBuildTurn(actor.id)
+                PowerGridPhase.BUREAUCRACY -> PowerGridAction.ResolveBureaucracy(actor.id)
+                PowerGridPhase.GAME_OVER -> null
+            }
+        }
     }
 }

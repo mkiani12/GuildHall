@@ -118,6 +118,7 @@ fun PowerGridResourceToken(
 ) {
     val base = PowerGridTokens.resourceColor(resource)
     val light = PowerGridTokens.resourceLight(resource)
+    val selectedRing = PowerGridTokens.accentGold
     Box(
         modifier = modifier
             .size(size)
@@ -138,7 +139,7 @@ fun PowerGridResourceToken(
                 alpha = if (dimmed) 0.45f else 1f,
             )
             drawCircle(
-                color = if (selected) PowerGridTokens.BrassBright else PowerGridTokens.WarmIvory.copy(alpha = 0.65f),
+                color = if (selected) selectedRing else PowerGridTokens.WarmIvory.copy(alpha = 0.65f),
                 radius = radius,
                 center = center,
                 style = Stroke(width = if (selected) radius * 0.16f else radius * 0.08f),
@@ -443,7 +444,7 @@ fun PowerGridEnergyBar(
     value: String,
     progress: Float,
     modifier: Modifier = Modifier,
-    accent: Color = PowerGridTokens.CopperBright,
+    accent: Color = PowerGridTokens.accentGold,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(

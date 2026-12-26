@@ -208,7 +208,7 @@ fun DowActionFocusPulse(
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = 0.6.sp,
+                        letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                     ),
                     color = labelAccent,
                     maxLines = 1,

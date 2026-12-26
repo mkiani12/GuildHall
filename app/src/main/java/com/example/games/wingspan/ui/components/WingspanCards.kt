@@ -581,7 +581,11 @@ fun WingspanBirdDetailDialog(
                             letterSpacing = if (strings.isPersian) 0.sp else 1.sp,
                         )
                         Text(
-                            text = strings.powerEffect(card.power).replaceFirstChar { it.uppercase() } + ".",
+                            text = if (strings.isPersian) {
+                                strings.powerEffect(card.power) + "."
+                            } else {
+                                strings.powerEffect(card.power).replaceFirstChar { it.uppercase() } + "."
+                            },
                             color = WingspanTokens.cardInk(),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -784,7 +788,7 @@ fun WingspanBonusCardTile(
                 color = WingspanTokens.GoldBright.copy(alpha = 0.85f),
                 fontSize = 7.5.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.6.sp,
+                letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
             )
             Text(
                 text = strings.bonusName(bonus),

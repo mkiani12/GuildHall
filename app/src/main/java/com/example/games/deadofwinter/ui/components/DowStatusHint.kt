@@ -174,7 +174,7 @@ fun DowStatusHint(
                                     text = strings.t(titleEn, titleFa),
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = 0.3.sp,
+                                        letterSpacing = if (strings.isPersian) 0.sp else 0.3.sp,
                                     ),
                                     color = DeadOfWinterPalette.CrossroadsHeaderAmber,
                                     modifier = Modifier.weight(1f),

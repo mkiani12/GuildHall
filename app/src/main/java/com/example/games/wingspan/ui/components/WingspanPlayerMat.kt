@@ -281,7 +281,7 @@ private fun WingspanMatTitleRow(strings: WingspanStrings) {
             color = WingspanTokens.cardInkMuted(),
             fontSize = 8.5.sp,
             fontWeight = FontWeight.Black,
-            letterSpacing = 1.3.sp,
+            letterSpacing = if (strings.isPersian) 0.sp else 1.3.sp,
             maxLines = 1,
         )
         Box(

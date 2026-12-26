@@ -199,7 +199,7 @@ fun DowColonyLocationSearchCard(
                         text = strings.t("LOCATION SEARCH & NOISE DIE", "جستجوی مکان و تاس سر و صدا"),
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontWeight = FontWeight.Black,
-                            letterSpacing = 0.4.sp,
+                            letterSpacing = if (strings.isPersian) 0.sp else 0.4.sp,
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -417,7 +417,7 @@ fun DowNoiseDieOutcomeBanner(
                             text = strings.t("NOISE DIE OUTCOME · AWAITING SEARCH", "نتیجه تاس سر و صدا · در انتظار جستجو"),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 0.4.sp,
+                                letterSpacing = if (strings.isPersian) 0.sp else 0.4.sp,
                             ),
                             color = DeadOfWinterPalette.WeatheredInk,
                         )
@@ -480,7 +480,7 @@ fun DowNoiseDieOutcomeBanner(
                                 ),
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.4.sp,
+                                    letterSpacing = if (strings.isPersian) 0.sp else 0.4.sp,
                                 ),
                                 color = DeadOfWinterPalette.WeatheredInk,
                             )
@@ -665,7 +665,7 @@ private fun DowNoiseStatusHintPopover(
                             text = strings.t("Noise tokens", "ژتون‌های سر و صدا"),
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 0.4.sp,
+                                letterSpacing = if (strings.isPersian) 0.sp else 0.4.sp,
                             ),
                             color = DeadOfWinterPalette.CrossroadsHeaderAmber,
                             modifier = Modifier.weight(1f),

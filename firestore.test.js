@@ -5040,10 +5040,23 @@ test("39. Pass-12 Hardening: SEC-02 finishedPlayerCount bound, SEC-03 unrerolled
       updatedAt: nowPast(300),
     })
   );
-  await assertSucceeds(
+  // SEC-03: Even with rerollCount=1, a replaced slot CANNOT arrive pre-completed (progress > 0)
+  await assertFails(
     bobWallet.update({
       rerollCount: 1,
       missions: tamperedSlots,
+      updatedAt: nowPast(275),
+    })
+  );
+  const legitimateRerollSlots = validWallet.missions.map((m, idx) =>
+    idx === 1
+      ? { ...m, templateId: "ct_win_1_match", target: 1, coinReward: 160, progress: 0, claimed: false }
+      : m
+  );
+  await assertSucceeds(
+    bobWallet.update({
+      rerollCount: 1,
+      missions: legitimateRerollSlots,
       updatedAt: nowPast(250),
     })
   );
@@ -5098,6 +5111,146 @@ test("39. Pass-12 Hardening: SEC-02 finishedPlayerCount bound, SEC-03 unrerolled
       emptySince: null,
       roster: [hostSeatWithPrep],
       updatedAt: nowPast(150),
+    })
+  );
+});
+
+test("40. Pass-13 Hardening: SEC-02 mid-match roster pre-inflation blocked, SEC-03 slot bounds/UTC anchor, SEC-04 seat bounds/leave order", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+
+  // 1. SEC-02: Host CANNOT pre-inflate roster from 2 to 6 during IN_PROGRESS before finishing
+  const rCode = "PREINF";
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("onlineRooms").doc(rCode).set(
+      makeRoomPayload({
+        gameId: "risk_world",
+        roomCode: rCode,
+        memberUids: [ALICE_UID, BOB_UID],
+        activeMemberUids: [ALICE_UID, BOB_UID],
+        roster: [
+          { uid: ALICE_UID, name: "Alice", colorIndex: 0, avatarId: 0, isBot: false, ready: true },
+          { uid: BOB_UID, name: "Bob", colorIndex: 1, avatarId: 1, isBot: false, ready: true },
+        ],
+        status: "IN_PROGRESS",
+        phase: "REINFORCE",
+        revision: 3,
+      })
+    );
+  });
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(rCode).update({
+      revision: 4,
+      roster: [
+        { uid: ALICE_UID, name: "Alice", colorIndex: 0, avatarId: 0, isBot: false, ready: true },
+        { uid: BOB_UID, name: "Bob", colorIndex: 1, avatarId: 1, isBot: false, ready: true },
+        { uid: "bot_1", name: "Bot 1", colorIndex: 2, avatarId: 2, isBot: true, ready: true },
+        { uid: "bot_2", name: "Bot 2", colorIndex: 3, avatarId: 3, isBot: true, ready: true },
+        { uid: "bot_3", name: "Bot 3", colorIndex: 4, avatarId: 4, isBot: true, ready: true },
+        { uid: "bot_4", name: "Bot 4", colorIndex: 5, avatarId: 5, isBot: true, ready: true },
+      ],
+      updatedAt: nowPast(400),
+    })
+  );
+
+  // 2. SEC-03: Reject oversized coinReward, unknown mission slot key, and stale off-day same-day update
+  const carolWallet = carolDb.collection("users").doc(CAROL_UID).collection("dailyMissions").doc("current");
+  await assertFails(
+    carolWallet.set(
+      makeInitialMissionsPayload(CAROL_UID, {
+        missions: [
+          {
+            templateId: "gh_play_any_game",
+            gameId: "all_games",
+            objectiveType: "PLAY_MATCH",
+            target: 1,
+            coinReward: 999,
+            progress: 0,
+            claimed: false,
+          },
+        ],
+      })
+    )
+  );
+  await assertFails(
+    carolWallet.set(
+      makeInitialMissionsPayload(CAROL_UID, {
+        missions: [
+          {
+            templateId: "gh_play_any_game",
+            gameId: "all_games",
+            objectiveType: "PLAY_MATCH",
+            target: 1,
+            coinReward: 75,
+            progress: 0,
+            claimed: false,
+            injected: true,
+          },
+        ],
+      })
+    )
+  );
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("users").doc(CAROL_UID).collection("dailyMissions").doc("current").set(
+      makeInitialMissionsPayload(CAROL_UID, { dayKey: utcDayKey(-1) })
+    );
+  });
+  await assertFails(
+    carolWallet.update({
+      rerollCount: 1,
+      updatedAt: nowPast(300),
+    })
+  );
+
+  // 3. SEC-04: Reject invalid seat bounds (name > 40, avatarId > 29, unknown key) and leaving-guest reorder
+  const ordRoom = "ORDLVE";
+  const seatA = { uid: ALICE_UID, name: "Alice", colorIndex: 0, avatarId: 0, isBot: false, ready: true };
+  const seatB = { uid: BOB_UID, name: "Bob", colorIndex: 1, avatarId: 1, isBot: false, ready: true };
+  const seatC = { uid: CAROL_UID, name: "Carol", colorIndex: 2, avatarId: 2, isBot: false, ready: true };
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("onlineRooms").doc(ordRoom).set(
+      makeRoomPayload({
+        gameId: "catan_classic",
+        roomCode: ordRoom,
+        memberUids: [ALICE_UID, BOB_UID, CAROL_UID],
+        activeMemberUids: [ALICE_UID, BOB_UID, CAROL_UID],
+        roster: [seatA, seatB, seatC],
+        status: "LOBBY",
+      })
+    );
+  });
+  // Leaving guest Carol CANNOT reorder Alice & Bob while leaving
+  await assertFails(
+    carolDb.collection("onlineRooms").doc(ordRoom).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [seatB, seatA],
+      updatedAt: nowPast(220),
+    })
+  );
+  // Updating own seat with avatarId=99 or name > 40 fails
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(ordRoom).update({
+      roster: [seatA, { ...seatB, avatarId: 99 }, seatC],
+      updatedAt: nowPast(210),
+    })
+  );
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(ordRoom).update({
+      roster: [seatA, { ...seatB, name: "X".repeat(45) }, seatC],
+      updatedAt: nowPast(205),
+    })
+  );
+  // Exact order leave succeeds
+  await assertSucceeds(
+    carolDb.collection("onlineRooms").doc(ordRoom).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [seatA, seatB],
+      updatedAt: nowPast(200),
     })
   );
 });

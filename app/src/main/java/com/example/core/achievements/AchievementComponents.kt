@@ -342,7 +342,7 @@ fun EndGameAchievementPopupDialog(
                             },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 0.6.sp,
+                                letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                             ),
                             color = IvoryCardSurface,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),

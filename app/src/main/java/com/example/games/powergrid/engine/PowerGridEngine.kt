@@ -210,7 +210,13 @@ object PowerGridEngine {
         queue.addLast(startRegion)
         fun selectedCities(): Int = selected.sumOf { citiesPerRegion[it] ?: 0 }
         fun needsMore(): Boolean = selected.size < targetCount || selectedCities() < minCitiesNeeded
-        while (queue.isNotEmpty() && needsMore()) {
+        while (needsMore()) {
+            if (queue.isEmpty()) {
+                val nextSeed = graph.spec.regions.firstOrNull { it.index !in selected }?.index ?: break
+                selected += nextSeed
+                queue.addLast(nextSeed)
+                if (!needsMore()) break
+            }
             val cur = queue.removeFirst()
             for (nbr in regionAdj[cur].orEmpty().sorted()) {
                 if (!needsMore()) break
@@ -218,11 +224,6 @@ object PowerGridEngine {
                     queue.addLast(nbr)
                 }
             }
-        }
-        // If map has disconnected island networks, fill remaining count deterministically.
-        for (region in graph.spec.regions) {
-            if (!needsMore()) break
-            selected += region.index
         }
         return selected
     }
@@ -434,6 +435,9 @@ object PowerGridEngine {
     }
 
     private fun discardPlant(state: PowerGridMatchState, action: PowerGridAction.DiscardPlant): PowerGridActionResult {
+        if (state.phase != PowerGridPhase.AUCTION) {
+            return fail(state, "Plant discard is only allowed during the Auction phase.")
+        }
         val pendingId = state.pendingDiscardPlayerId
             ?: return fail(state, "No plant discard is currently required.")
         if (action.playerId != pendingId) {
@@ -445,6 +449,10 @@ object PowerGridEngine {
             ?: return fail(state, "You do not own plant ${action.plantId}.")
         val targetPlant = PowerGridPlantCatalog.plantById(targetOwned.plantId)
         val remaining = player.plants.filterNot { it.plantId == action.plantId }.toMutableList()
+        val maxAllowed = PowerGridRules.maxPlantsForPlayerCount(state.players.size)
+        if (remaining.size > maxAllowed) {
+            return fail(state, "Must still discard down to $maxAllowed power plants.")
+        }
         // Official Power Grid rule: fuel on the discarded plant may be redistributed to other
         // owned plants with matching fuel type and spare storage capacity.
         val leftoverFuel = targetOwned.stored.toMutableMap()

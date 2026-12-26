@@ -218,7 +218,7 @@ fun DowTabletopBoardAtlas(
                                 ),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.7.sp,
+                                    letterSpacing = if (strings.isPersian) 0.sp else 0.7.sp,
                                     fontSize = 10.sp,
                                 ),
                                 color = DeadOfWinterPalette.GlacierIce,

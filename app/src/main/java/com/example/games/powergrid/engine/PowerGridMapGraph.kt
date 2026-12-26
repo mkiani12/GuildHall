@@ -39,11 +39,17 @@ data class PowerGridMapGraph(
         ownedCityIds: Set<String>,
         targetCityId: String,
         costDelta: Int = 0,
+        activeRegionIndices: Set<Int> = emptySet(),
     ): PathResult? {
         val target = cityById[targetCityId] ?: return null
+        if (activeRegionIndices.isNotEmpty() && target.regionIndex !in activeRegionIndices) return null
         if (ownedCityIds.isEmpty()) return PathResult(listOf(targetCityId), 0)
         if (targetCityId in ownedCityIds) return null
-        val sources = ownedCityIds.filter { cityById[it]?.networkId == target.networkId }
+        val sources = ownedCityIds.filter { id ->
+            val city = cityById[id] ?: return@filter false
+            city.networkId == target.networkId &&
+                (activeRegionIndices.isEmpty() || city.regionIndex in activeRegionIndices)
+        }
         if (sources.isEmpty()) return null
 
         val distances = mutableMapOf<String, Int>()
@@ -59,6 +65,10 @@ data class PowerGridMapGraph(
             if (cityId == targetCityId) break
             for (edge in neighbors(cityId)) {
                 val next = if (edge.a == cityId) edge.b else edge.a
+                if (activeRegionIndices.isNotEmpty()) {
+                    val nextRegion = cityById[next]?.regionIndex ?: continue
+                    if (nextRegion !in activeRegionIndices) continue
+                }
                 val candidate = distance + edgeCost(edge, costDelta)
                 if (candidate < (distances[next] ?: Int.MAX_VALUE)) {
                     distances[next] = candidate

@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -586,7 +588,7 @@ fun PowerGridBureaucracyPanel(
     player: PowerGridPlayer,
     strings: PowerGridStrings,
     onCollect: () -> Unit,
-    onProduce: ((List<String>, Map<String, Map<PowerGridResource, Int>>) -> Unit)? = null,
+    onProduce: ((List<String>, Map<String, Map<PowerGridResource, Int>>, Int?) -> Unit)? = null,
     modifier: Modifier = Modifier,
     animationsEnabled: Boolean = true,
 ) {
@@ -630,12 +632,28 @@ fun PowerGridBureaucracyPanel(
             }
         }
     }
-    val plan = remember(player, selectedIds, customFuelMix) {
+    val maxPlan = remember(player, selectedIds, customFuelMix) {
         PowerGridNetwork.validateCustomPowerPlan(
             player = player,
             activatedPlantIds = runnablePlants.map { it.first.plantId }.filter { it in selectedIds },
             fuelBurnByPlant = customFuelMix,
         ).first ?: defaultPlan
+    }
+    var poweredOverride by remember(state.actionCounter, player.id, maxPlan.poweredCities) {
+        mutableStateOf<Int?>(null)
+    }
+    val effectivePoweredOverride = poweredOverride?.coerceIn(0, maxPlan.poweredCities)
+    val plan = remember(player, selectedIds, customFuelMix, effectivePoweredOverride, maxPlan) {
+        if (effectivePoweredOverride == null) {
+            maxPlan
+        } else {
+            PowerGridNetwork.validateCustomPowerPlan(
+                player = player,
+                activatedPlantIds = runnablePlants.map { it.first.plantId }.filter { it in selectedIds },
+                fuelBurnByPlant = customFuelMix,
+                poweredCitiesOverride = effectivePoweredOverride,
+            ).first ?: maxPlan
+        }
     }
     val payoutPulse = remember { Animatable(1f) }
     LaunchedEffect(state.actionCounter, animationsEnabled) {
@@ -644,7 +662,7 @@ fun PowerGridBureaucracyPanel(
             payoutPulse.animateTo(1f, tween(durationMillis = 600))
         }
     }
-    PowerGridPanelSurface(modifier = modifier, accent = PowerGridTokens.BrassBright) {
+    PowerGridPanelSurface(modifier = modifier, accent = PowerGridTokens.accentGold) {
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             PowerGridSectionLabel(
                 text = strings.bureaucracyTitle,
@@ -793,6 +811,66 @@ fun PowerGridBureaucracyPanel(
                     }
                 }
             }
+            if (maxPlan.poweredCities > 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = strings.t(
+                            "Cities to supply (0–${maxPlan.poweredCities})",
+                            "شهرهای تأمین‌شده (۰ تا ${strings.digits(maxPlan.poweredCities)})",
+                        ),
+                        color = PowerGridTokens.uiTextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val currentCount = plan.poweredCities
+                        OutlinedButton(
+                            onClick = {
+                                haptics.cardTap()
+                                poweredOverride = (currentCount - 1).coerceAtLeast(0)
+                            },
+                            enabled = currentCount > 0,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .widthIn(min = 48.dp)
+                                .testTag("powergrid_powered_cities_dec_btn"),
+                        ) {
+                            Text("−", fontWeight = FontWeight.Black, fontSize = 16.sp)
+                        }
+                        Text(
+                            text = strings.digits(currentCount),
+                            color = PowerGridTokens.accentGold,
+                            fontFamily = PowerGridTokens.monoFont(),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.testTag("powergrid_powered_cities_value"),
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                haptics.cardTap()
+                                val next = (currentCount + 1).coerceAtMost(maxPlan.poweredCities)
+                                poweredOverride = if (next == maxPlan.poweredCities) null else next
+                            },
+                            enabled = currentCount < maxPlan.poweredCities,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .widthIn(min = 48.dp)
+                                .testTag("powergrid_powered_cities_inc_btn"),
+                        ) {
+                            Text("+", fontWeight = FontWeight.Black, fontSize = 16.sp)
+                        }
+                    }
+                }
+            }
             if (plan.resourcesToBurn.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(strings.fuelBurnedLabel, color = PowerGridTokens.uiTextFaint, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -805,7 +883,7 @@ fun PowerGridBureaucracyPanel(
                 onClick = {
                     haptics.milestoneConfirm()
                     if (onProduce != null) {
-                        onProduce(plan.activatedPlantIds, customFuelMix)
+                        onProduce(plan.activatedPlantIds, customFuelMix, effectivePoweredOverride)
                     } else {
                         onCollect()
                     }

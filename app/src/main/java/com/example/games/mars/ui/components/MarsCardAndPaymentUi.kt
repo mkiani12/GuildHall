@@ -36,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.OnLacquerRed
+import com.example.core.ui.AsyncDrawableImage
 import com.example.core.ui.BeveledLacquerCtaButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -201,10 +202,11 @@ fun MarsProjectCardTile(
                         .clip(RoundedCornerShape(5.dp))
                         .border(1.dp, MarsPalette.Sepia_FF423A30, RoundedCornerShape(5.dp)),
                 ) {
-                    Image(
-                        painter = painterResource(id = cardArtworkRes(card)),
+                    AsyncDrawableImage(
+                        resId = cardArtworkRes(card),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
+                        placeholderColor = MarsPalette.Sepia_FF423A30,
                         modifier = Modifier.fillMaxSize(),
                     )
                     val reqText = formatRequirementLabel(card.requirement, isPersian)
@@ -441,10 +443,11 @@ fun MarsWideSelectableCard(
                     verticalAlignment = Alignment.Top,
                 ) {
                     // Authentic Framed Card Artwork Window
-                    Image(
-                        painter = painterResource(id = cardArtworkRes(card)),
+                    AsyncDrawableImage(
+                        resId = cardArtworkRes(card),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
+                        placeholderColor = MarsPalette.Sepia_FF423A30,
                         modifier = Modifier
                             .width(72.dp)
                             .height(54.dp)
@@ -809,10 +812,11 @@ fun MarsPaymentAllocatorDialog(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             // Framed Card Illustration Artwork Banner
-                            Image(
-                                painter = painterResource(id = cardArtworkRes(card)),
+                            AsyncDrawableImage(
+                                resId = cardArtworkRes(card),
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
+                                placeholderColor = MarsPalette.Sepia_FF423A30,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(84.dp)

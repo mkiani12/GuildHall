@@ -278,6 +278,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
     private var onlineWatchdogJob: Job? = null
     private var latestOnlineRoom: OnlineRoomSummary? = null
     private val onlineMemberLastSeenMs = mutableMapOf<String, Long>()
+    private var lastOnlineReclaimRequestMs = 0L
     private val processedOnlineActionIds = mutableSetOf<String>()
     private val recordedCompletedSessionIds = mutableSetOf<String>()
     private val isStartingOnlineMatch = AtomicBoolean(false)
@@ -751,6 +752,9 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                 privacyCurtainForPlayerId = null,
                 actionStories = filteredStories,
                 searchReveal = emptyList(),
+                crisisIntelReveal = emptyList(),
+                activeExposureRoll = null,
+                pendingExposureRolls = emptyList(),
             )
         }
         maybeScheduleBotTurn()
@@ -2978,8 +2982,33 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             ensureOnlineWatchdog(room.roomCode)
         } else {
             startOnlineHeartbeat(room)
+            val localSeat = decoded.playerById(uid)
+            val needsReclaim = !decoded.isOver() && localSeat != null && (
+                (localSeat.isBot && localSeat.originalHumanSeat && localSeat.replacedByBotReason != "HOST_KICKED") ||
+                    localSeat.disconnectedAtEpochMs != null
+                )
+            if (needsReclaim) {
+                reclaimLocalOnlineSeat(room)
+            }
         }
         if (decoded.isOver()) maybeEmitCompletion(decoded)
+    }
+
+    fun reclaimLocalOnlineSeat(roomOverride: OnlineRoomSummary? = null) {
+        val room = roomOverride ?: latestOnlineRoom ?: return
+        val uid = currentOnlineUser()?.uid ?: return
+        if (room.hostUid == uid) return
+        val repo = getFirestoreRepo() ?: return
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastOnlineReclaimRequestMs < 3_000L) return
+        lastOnlineReclaimRequestMs = nowMs
+        viewModelScope.launch {
+            repo.submitRawRoomAction(
+                room = room,
+                actionType = DowActionTypes.RECLAIM_SEAT,
+                payloadMap = mapOf("ts" to nowMs),
+            )
+        }
     }
 
     private fun startHostOnlineActionProcessor(roomCode: String) {
@@ -3015,10 +3044,15 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             )
             if (action.actionType == DowActionTypes.RECLAIM_SEAT) {
                 val current = _uiState.value.gameState
-                if (current != null && senderSeat.originalHumanSeat && senderSeat.replacedByBotReason != "HOST_KICKED") {
+                onlineMemberLastSeenMs[envelope.senderUid] = System.currentTimeMillis()
+                if (current != null && senderSeat.replacedByBotReason != "HOST_KICKED" &&
+                    (senderSeat.originalHumanSeat || senderSeat.disconnectedAtEpochMs != null)
+                ) {
                     val restored = DowEngine.reclaimSeatFromBot(current, envelope.senderUid)
-                    _uiState.update { it.copy(gameState = restored) }
-                    publishDowOnlineState(room.roomCode, restored)
+                    if (restored != current) {
+                        _uiState.update { it.copy(gameState = restored) }
+                        publishDowOnlineState(room.roomCode, restored)
+                    }
                 }
                 getFirestoreRepo()?.markActionProcessed(room.roomCode, envelope.actionId)
                 return@forEach
@@ -3029,6 +3063,14 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
             }
             if (action.actionType == DowActionTypes.HEARTBEAT) {
                 onlineMemberLastSeenMs[envelope.senderUid] = System.currentTimeMillis()
+                val current = _uiState.value.gameState
+                if (current != null && senderSeat.disconnectedAtEpochMs != null) {
+                    val reconnected = DowEngine.markPlayerReconnected(current, envelope.senderUid)
+                    if (reconnected != current) {
+                        _uiState.update { it.copy(gameState = reconnected) }
+                        publishDowOnlineState(room.roomCode, reconnected)
+                    }
+                }
                 getFirestoreRepo()?.markActionProcessed(room.roomCode, envelope.actionId)
                 return@forEach
             }
@@ -3295,8 +3337,18 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
                     if (onlineWatchdogJob?.isActive != true) {
                         ensureOnlineWatchdog(room.roomCode)
                     }
-                } else if (onlineHeartbeatJob?.isActive != true) {
-                    startOnlineHeartbeat(room)
+                } else {
+                    if (onlineHeartbeatJob?.isActive != true) {
+                        startOnlineHeartbeat(room)
+                    }
+                    val localSeat = activeMatch.playerById(uid)
+                    val needsReclaim = localSeat != null && (
+                        (localSeat.isBot && localSeat.originalHumanSeat && localSeat.replacedByBotReason != "HOST_KICKED") ||
+                            localSeat.disconnectedAtEpochMs != null
+                        )
+                    if (needsReclaim) {
+                        reclaimLocalOnlineSeat(room)
+                    }
                 }
             }
         }

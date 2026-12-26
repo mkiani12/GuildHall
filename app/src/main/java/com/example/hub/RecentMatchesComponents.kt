@@ -521,7 +521,7 @@ fun RecentMatchesDialog(
                         colors = ButtonDefaults.buttonColors(containerColor = LacquerRed),
                         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.height(44.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Text(strings.closeLabel, color = IvoryCardSurface)
                     }

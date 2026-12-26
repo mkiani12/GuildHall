@@ -304,10 +304,12 @@ jobs:
           echo "KEYSTORE_PATH=${WORKSPACE_DIR}/my-upload-key.jks" >> "$GITHUB_ENV"
 
       - name: Run unit test gate
+        timeout-minutes: 15
         run: >-
           gradle :app:testDebugUnitTest
-          -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8 -Djava.awt.headless=true"
+          -Dorg.gradle.jvmargs="-Xmx2g -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8 -Djava.awt.headless=true"
           -Dorg.gradle.workers.max=2
+          --console=plain
           --stacktrace
 
       - name: Materialize Firebase config for release build
@@ -447,6 +449,15 @@ jobs:
           name: android-lint-report
           path: app/build/reports/lint-results-release.html
           if-no-files-found: ignore
+
+      - name: Upload R8 mapping file
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-r8-mapping-${{ steps.meta.outputs.tag }}
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: ignore
+          retention-days: 90
 
       - name: Stage release binaries and SHA-256 checksums
         shell: bash

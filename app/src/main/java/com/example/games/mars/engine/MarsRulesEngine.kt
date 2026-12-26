@@ -2986,6 +2986,9 @@ object MarsRulesEngine {
             }
             MarsPromptKind.CHOOSE_CARD_FOR_RESOURCE -> {
                 val chosenSpec = MarsCardCatalog.get(chosenCardId)
+                val chosenCorp = if (chosenSpec == null) MarsCorpCatalog.byId[chosenCardId] else null
+                val targetNameEn = chosenSpec?.nameEn ?: chosenCorp?.nameEn ?: chosenCardId
+                val targetNameFa = chosenSpec?.nameFa ?: chosenCorp?.nameFa ?: chosenCardId
                 val resolvedResType = cardResourceTypeOf(chosenCardId)
                 working = updatePlayer(working, prompt.playerId) { p ->
                     p.copy(cardResources = p.cardResources + (chosenCardId to ((p.cardResources[chosenCardId] ?: 0) + prompt.targetAmount)))
@@ -3010,13 +3013,13 @@ object MarsRulesEngine {
                         actorColorHex = actor?.colorHex ?: 0xFF2B82C9L,
                         cardId = prompt.sourceCardId.ifBlank { null },
                         secondaryCardId = chosenCardId,
-                        deltasSummary = "+$resTextEn → ${chosenSpec?.nameEn ?: chosenCardId}",
+                        deltasSummary = "+$resTextEn → $targetNameEn",
                         titleEn = "${actor?.name ?: "Player"} added +$resTextEn",
                         titleFa = "${actor?.name ?: "بازیکن"} +$resTextFa اضافه کرد",
-                        detailEn = "Target: ${chosenSpec?.nameEn ?: chosenCardId}",
-                        detailFa = "کارت هدف: ${chosenSpec?.nameFa ?: chosenCardId}",
+                        detailEn = "Target: $targetNameEn",
+                        detailFa = "کارت هدف: $targetNameFa",
                     ),
-                    plainLine = "${actor?.name ?: "Player"} added +$resTextEn to ${chosenSpec?.nameEn ?: chosenCardId}.",
+                    plainLine = "${actor?.name ?: "Player"} added +$resTextEn to $targetNameEn.",
                 )
             }
             MarsPromptKind.SELECT_CARD_TO_DISCARD_FOR_DRAW -> {

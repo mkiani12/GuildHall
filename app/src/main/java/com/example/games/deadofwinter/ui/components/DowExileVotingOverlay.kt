@@ -195,7 +195,7 @@ fun DowExileVotingOverlay(
                                     },
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = 0.7.sp,
+                                        letterSpacing = if (strings.isPersian) 0.sp else 0.7.sp,
                                     ),
                                     color = BurnishedGoldBright,
                                     maxLines = 1,
@@ -654,7 +654,7 @@ private fun MoraleTargetedAccusationBody(
         ),
         style = MaterialTheme.typography.labelSmall.copy(
             fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 0.6.sp,
+            letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
         ),
         color = DeadOfWinterPalette.WeatheredInkMuted,
     )

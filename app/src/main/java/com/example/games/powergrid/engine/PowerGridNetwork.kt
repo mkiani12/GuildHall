@@ -70,7 +70,7 @@ object PowerGridNetwork {
         val ownedGroups = graph.networkGroupsOwned(player.cities)
         val targetGroup = city.networkId
         if (targetGroup in ownedGroups) {
-            val path = graph.shortestPath(player.cities, cityId, delta)
+            val path = graph.shortestPath(player.cities, cityId, delta, state.activeRegionIndices)
                 ?: return PowerGridBuildOption(cityId, city.name, false, reason = "No route from your grid")
             return PowerGridBuildOption(
                 cityId = cityId,

@@ -119,6 +119,7 @@ class NearbyEndpointAuthRegistry(
         challenge: String? = null,
         tokenProof: String? = null,
         gameId: String = "",
+        channelBinding: String = "",
     ): HelloAuthResult {
         val cleanEndpoint = endpointId.trim()
         val cleanPid = claimedPlayerId.trim().take(64)
@@ -157,6 +158,7 @@ class NearbyEndpointAuthRegistry(
                             challenge = challenge,
                             gameId = gameId,
                             playerId = cleanPid,
+                            channelBinding = channelBinding,
                         ),
                     )
                 if (!validDirectToken && !validChallengeProof) {
@@ -294,9 +296,11 @@ class NearbyEndpointAuthRegistry(
             val wasStaleReplacedEndpoint = removedPid != null && playerIdToEndpoint[removedPid] != endpointId
             if (removedPid != null && !wasStaleReplacedEndpoint) {
                 playerIdToEndpoint.remove(removedPid, endpointId)
+                // Keep the issued token on disconnect so an attacker cannot hijack the seat
+                // while the player briefly drops; authentic reconnect proves ownership via
+                // channel-bound HELLO_CHALLENGE and immediately rotates the token.
+                // Explicit host kick revokes the token via revokePlayerToken().
             }
-            // Deliberately keep issuedTokensByPlayerId[removedPid] intact for the session so only
-            // the authentic returning player holding the host-issued token can reclaim this seat.
             return DisconnectResult(
                 playerId = removedPid,
                 wasStaleReplacedEndpoint = wasStaleReplacedEndpoint,
@@ -372,9 +376,15 @@ class NearbyEndpointAuthRegistry(
             challenge: String,
             gameId: String,
             playerId: String,
+            channelBinding: String = "",
         ): String {
             val digest = MessageDigest.getInstance("SHA-256")
-            val input = "guildhall-nearby-proof-v1|$sessionToken|$challenge|$gameId|$playerId"
+            val cleanBinding = channelBinding.trim()
+            val input = if (cleanBinding.isNotEmpty()) {
+                "guildhall-nearby-proof-v2|$sessionToken|$challenge|$gameId|$playerId|$cleanBinding"
+            } else {
+                "guildhall-nearby-proof-v1|$sessionToken|$challenge|$gameId|$playerId"
+            }
             val hash = digest.digest(input.toByteArray(StandardCharsets.UTF_8))
             val chars = CharArray(hash.size * 2)
             for (i in hash.indices) {

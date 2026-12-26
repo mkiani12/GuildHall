@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.ui.AsyncDrawableImage
 import com.example.games.mars.data.MarsCardSpec
 import com.example.games.mars.ui.MarsStringBundle
 import com.example.games.mars.ui.theme.MarsTokens
@@ -580,10 +581,11 @@ fun MarsParchmentDeckCardFace(
                             .clip(RoundedCornerShape(7.dp))
                             .border(1.2.dp, MarsTokens.TrackCopperDark.copy(alpha = 0.75f), RoundedCornerShape(7.dp)),
                     ) {
-                        Image(
-                            painter = painterResource(id = cardArtworkRes(card)),
+                        AsyncDrawableImage(
+                            resId = cardArtworkRes(card),
                             contentDescription = card.name(isPersian),
                             contentScale = ContentScale.Crop,
+                            placeholderColor = MarsTokens.TrackCopperDark,
                             modifier = Modifier.fillMaxSize(),
                         )
                         val reqText = formatRequirementLabel(card.requirement, isPersian)

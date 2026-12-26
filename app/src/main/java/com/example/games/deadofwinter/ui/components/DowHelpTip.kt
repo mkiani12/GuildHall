@@ -192,7 +192,7 @@ fun DowHelpTip(
                                 text = strings.t(titleEn, titleFa),
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 0.4.sp,
+                                    letterSpacing = if (strings.isPersian) 0.sp else 0.4.sp,
                                 ),
                                 color = DeadOfWinterPalette.CrossroadsHeaderAmber,
                                 modifier = Modifier.weight(1f),

@@ -143,7 +143,7 @@ fun DowPanicOverlay(
                                 text = strings.t("COLONY PANIC DECK", "دسته کارت‌های وحشت کلنی"),
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.8.sp,
+                                    letterSpacing = if (strings.isPersian) 0.sp else 0.8.sp,
                                 ),
                                 color = DeadOfWinterPalette.SnowdriftPaper,
                             )
@@ -310,7 +310,7 @@ fun DowPanicOverlay(
                                             },
                                             style = MaterialTheme.typography.titleMedium.copy(
                                                 fontWeight = FontWeight.Black,
-                                                letterSpacing = 0.5.sp,
+                                                letterSpacing = if (strings.isPersian) 0.sp else 0.5.sp,
                                             ),
                                             color = DeadOfWinterPalette.SnowdriftPaper,
                                             textAlign = TextAlign.Center,
@@ -390,7 +390,7 @@ fun DowPanicOverlay(
                                                     text = severityTag,
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontWeight = FontWeight.Black,
-                                                        letterSpacing = 0.5.sp,
+                                                        letterSpacing = if (strings.isPersian) 0.sp else 0.5.sp,
                                                     ),
                                                     color = DeadOfWinterPalette.SnowdriftPaper,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),

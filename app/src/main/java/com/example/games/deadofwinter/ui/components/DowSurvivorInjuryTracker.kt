@@ -416,7 +416,7 @@ fun DowWoundFrostbiteTracker(
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Black,
-                            letterSpacing = 0.3.sp,
+                            letterSpacing = if (strings.isPersian) 0.sp else 0.3.sp,
                         ),
                         color = statusColor,
                         maxLines = 1,

@@ -453,7 +453,7 @@ fun FriendsHubTabContent(
                                 Text(
                                     text = strings.yourGuildCodeLabel,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        letterSpacing = 0.8.sp,
+                                        letterSpacing = if (strings.isPersian) 0.sp else 0.8.sp,
                                         fontWeight = FontWeight.Bold,
                                     ),
                                     color = MaterialTheme.colorScheme.primary,

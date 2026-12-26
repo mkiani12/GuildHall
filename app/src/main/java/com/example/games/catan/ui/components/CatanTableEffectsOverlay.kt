@@ -1,5 +1,6 @@
 package com.example.games.catan.ui.components
 
+import com.example.core.ui.localizedLetterSpacing
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -530,7 +531,7 @@ private fun CatanDramaticEventBannerCard(banner: CatanDramaticBannerEvent) {
                     color = if (isKnight) CatanPalette.KnightLanceGold else CatanPalette.WarmIvory,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Black,
-                    letterSpacing = 0.8.sp,
+                    letterSpacing = localizedLetterSpacing(0.8.sp),
                 )
                 Text(
                     text = banner.subtitle,

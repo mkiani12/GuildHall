@@ -222,7 +222,7 @@ fun DowCrisisBoardOverlay(
                                         },
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.ExtraBold,
-                                            letterSpacing = 0.8.sp,
+                                            letterSpacing = if (strings.isPersian) 0.sp else 0.8.sp,
                                         ),
                                         color = BurnishedGoldBright,
                                         maxLines = 2,
@@ -369,7 +369,7 @@ fun DowCrisisBoardOverlay(
                                         text = strings.t("PREVENT WITH SYMBOLS", "نمادهای مورد نیاز پیشگیری"),
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.ExtraBold,
-                                            letterSpacing = 0.6.sp,
+                                            letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                                         ),
                                         color = DeadOfWinterPalette.CrisisHeaderCrimson,
                                     )
@@ -498,7 +498,7 @@ fun DowCrisisBoardOverlay(
                                         text = strings.t("CONTRIBUTE RESOURCES FACE-DOWN", "اهدای مخفیانه منابع به بحران"),
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.ExtraBold,
-                                            letterSpacing = 0.6.sp,
+                                            letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                                         ),
                                         color = DeadOfWinterPalette.WeatheredInk,
                                     )
@@ -703,7 +703,7 @@ private fun CrisisPenaltyLedgerCard(
                         text = strings.t("PENALTY FOR FAILURE", "جریمه شکست بحران"),
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = FontWeight.Black,
-                            letterSpacing = 0.6.sp,
+                            letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                         ),
                         color = DeadOfWinterPalette.CrisisHeaderCrimson,
                     )

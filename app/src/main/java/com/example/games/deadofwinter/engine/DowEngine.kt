@@ -1355,20 +1355,22 @@ object DowEngine {
         val requiresLocalSurvivor = item.playEffect == DowPlayEffect.ADD_BARRICADE ||
             item.playEffect == DowPlayEffect.KILL_ZOMBIE ||
             item.playEffect == DowPlayEffect.DRAW_ITEM
-        if (requestedLocationId != null && requiresLocalSurvivor) {
-            val isRaxxonDraw = item.playEffect == DowPlayEffect.DRAW_ITEM &&
-                item.deck == DowBoard.RAXXON &&
-                requestedLocationId == DowBoard.RAXXON &&
-                DowBoard.RAXXON in state.locations
-            if (requestedLocationId !in livingLocations && !isRaxxonDraw) {
+        val isRaxxonDraw = item.playEffect == DowPlayEffect.DRAW_ITEM &&
+            item.deck.equals(DowBoard.RAXXON, ignoreCase = true) &&
+            DowBoard.RAXXON in state.locations
+        if (requestedLocationId != null && requiresLocalSurvivor && !isRaxxonDraw) {
+            if (requestedLocationId !in livingLocations) {
                 return reject(state, "You must have a living survivor at that location.")
             }
         }
-        val resolvedLocationId = requestedLocationId?.takeIf {
-            it in livingLocations || (item.playEffect == DowPlayEffect.DRAW_ITEM && item.deck == DowBoard.RAXXON && it == DowBoard.RAXXON)
-        } ?: player.survivorById(action.survivorId)?.takeIf { !it.isDead }?.locationId
-            ?: player.livingSurvivors().firstOrNull()?.locationId
-            ?: DowBoard.COLONY_ID
+        val resolvedLocationId = if (isRaxxonDraw) {
+            DowBoard.RAXXON
+        } else {
+            requestedLocationId?.takeIf { it in livingLocations }
+                ?: player.survivorById(action.survivorId)?.takeIf { !it.isDead }?.locationId
+                ?: player.livingSurvivors().firstOrNull()?.locationId
+                ?: DowBoard.COLONY_ID
+        }
         val sanitizedAction = if (requiresLocalSurvivor) action.copy(locationId = resolvedLocationId) else action
 
         player = player.copy(

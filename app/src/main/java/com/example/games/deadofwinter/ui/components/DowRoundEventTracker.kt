@@ -1,5 +1,7 @@
 package com.example.games.deadofwinter.ui.components
 
+import com.example.core.ui.mirrorForRtl
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -157,7 +159,7 @@ fun DowColonyRoundEventTracker(
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 0.8.sp,
+                                letterSpacing = if (strings.isPersian) 0.sp else 0.8.sp,
                             ),
                             color = BurnishedGoldBright,
                         )
@@ -177,7 +179,7 @@ fun DowColonyRoundEventTracker(
                         text = strings.t("ROUND FLOW & EVENT TRACKER", "ردیاب جریان دور و رویدادها"),
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.6.sp,
+                            letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                         ),
                         color = BurnishedGold,
                         maxLines = 1,
@@ -282,7 +284,7 @@ fun DowColonyRoundEventTracker(
                             text = strings.t("TURN FLOW ORDER", "ترتیب جریان نوبت‌ها"),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 0.6.sp,
+                                letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -395,7 +397,7 @@ fun DowColonyRoundEventTracker(
                                             imageVector = Icons.Default.SkipNext,
                                             contentDescription = null,
                                             tint = BurnishedGoldBright,
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(18.dp).mirrorForRtl(),
                                         )
                                         Spacer(Modifier.width(6.dp))
                                         Text(
@@ -476,7 +478,7 @@ fun DowColonyRoundEventTracker(
                                 ),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 0.6.sp,
+                                    letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                                 ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

@@ -1,5 +1,7 @@
 package com.example.games.deadofwinter.ui.components
 
+import com.example.core.ui.mirrorForRtl
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -652,7 +654,7 @@ fun DowCommandDeckPanel(
                                     .testTag("dow_end_turn_btn"),
                                 contentPaddingHorizontal = 12.dp,
                             ) {
-                                Icon(Icons.Default.SkipNext, contentDescription = null, tint = IvoryCardSurface, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.SkipNext, contentDescription = null, tint = IvoryCardSurface, modifier = Modifier.size(18.dp).mirrorForRtl())
                                 Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = strings.endTurn,
@@ -851,7 +853,7 @@ fun DowCommandDeckPanel(
                                     onClick = onAttackZombie,
                                     enabled = canAttack,
                                     colors = ButtonDefaults.buttonColors(containerColor = DeadOfWinterPalette.BiohazardCrimson),
-                                    modifier = Modifier.heightIn(min = 42.dp).testTag("dow_action_attack_btn"),
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("dow_action_attack_btn"),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 ) {
                                     Icon(Icons.Default.Gavel, null, modifier = Modifier.size(15.dp))
@@ -862,7 +864,7 @@ fun DowCommandDeckPanel(
                                     onClick = { onSearch(0) },
                                     enabled = canSearch,
                                     colors = ButtonDefaults.buttonColors(containerColor = DeadOfWinterPalette.GlacierIceDeep),
-                                    modifier = Modifier.heightIn(min = 42.dp).testTag("dow_action_search_btn"),
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("dow_action_search_btn"),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 ) {
                                     Icon(Icons.Default.Search, null, modifier = Modifier.size(15.dp))
@@ -872,7 +874,7 @@ fun DowCommandDeckPanel(
                                 OutlinedButton(
                                     onClick = onBarricade,
                                     enabled = hasDie,
-                                    modifier = Modifier.heightIn(min = 42.dp).testTag("dow_action_barricade_btn"),
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("dow_action_barricade_btn"),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 ) {
                                     Icon(Icons.Default.Build, null, modifier = Modifier.size(15.dp))
@@ -883,7 +885,7 @@ fun DowCommandDeckPanel(
                                     OutlinedButton(
                                         onClick = onCleanWaste,
                                         enabled = hasDie,
-                                        modifier = Modifier.heightIn(min = 42.dp).testTag("dow_action_clean_waste_btn"),
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("dow_action_clean_waste_btn"),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                     ) {
                                         Icon(Icons.Default.CleaningServices, null, modifier = Modifier.size(15.dp))
@@ -895,7 +897,7 @@ fun DowCommandDeckPanel(
                                     OutlinedButton(
                                         onClick = { onUseAbility(selectedSurvivor.instanceId) },
                                         enabled = selectedDef.abilityCost == 0 || selectedDef.id == "fernanda_suarez" || hasDie,
-                                        modifier = Modifier.heightIn(min = 42.dp).testTag("dow_action_ability_btn"),
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("dow_action_ability_btn"),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                     ) {
                                         Icon(Icons.Default.Star, null, modifier = Modifier.size(15.dp))
@@ -906,7 +908,7 @@ fun DowCommandDeckPanel(
                                 if (state.colony.food > 0 && selectedDieVal != null && selectedDieVal < 6) {
                                     OutlinedButton(
                                         onClick = { onSpendFood(1, selectedDieIndex) },
-                                        modifier = Modifier.heightIn(min = 42.dp).testTag("dow_action_spend_food_btn"),
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("dow_action_spend_food_btn"),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                     ) {
                                         Icon(Icons.Default.Restaurant, null, tint = DeadOfWinterPalette.SymbolFood, modifier = Modifier.size(15.dp))
@@ -918,7 +920,7 @@ fun DowCommandDeckPanel(
                                     OutlinedButton(
                                         onClick = onBuildImprovement,
                                         enabled = selectedDieVal != null && selectedDieVal >= 3,
-                                        modifier = Modifier.heightIn(min = 42.dp).testTag("dow_action_build_imp_btn"),
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("dow_action_build_imp_btn"),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                     ) {
                                         Icon(Icons.Default.Build, null, modifier = Modifier.size(15.dp))
@@ -931,7 +933,7 @@ fun DowCommandDeckPanel(
                                     OutlinedButton(
                                         onClick = onContainRaxxon,
                                         enabled = selectedDieVal != null && selectedDieVal in raxxon.containmentCode,
-                                        modifier = Modifier.heightIn(min = 42.dp).testTag("dow_action_contain_raxxon_btn"),
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("dow_action_contain_raxxon_btn"),
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                     ) {
                                         Icon(Icons.Default.Lock, null, tint = DeadOfWinterPalette.DespairViolet, modifier = Modifier.size(15.dp))

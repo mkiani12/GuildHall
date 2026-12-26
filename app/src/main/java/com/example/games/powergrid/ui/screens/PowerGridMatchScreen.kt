@@ -684,7 +684,7 @@ fun PowerGridMatchScreen(
                             val discardPlayer = state.pendingDiscardPlayerId?.let { state.playerById(it) }
                             if (discardPlayer != null && canControl && discardPlayer.id == activeId) {
                                 PowerGridPanelSurface(
-                                    accent = PowerGridTokens.CopperBright,
+                                    accent = PowerGridTokens.accentGold,
                                     modifier = Modifier.testTag("powergrid_discard_plant_panel"),
                                 ) {
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -839,12 +839,13 @@ fun PowerGridMatchScreen(
                                     player = activePlayer,
                                     strings = strings,
                                     onCollect = { viewModel.performAction(PowerGridAction.ResolveBureaucracy(activePlayer.id)) },
-                                    onProduce = { plantIds, fuelMix ->
+                                    onProduce = { plantIds, fuelMix, poweredCitiesOverride ->
                                         viewModel.performAction(
                                             PowerGridAction.ProduceElectricity(
                                                 playerId = activePlayer.id,
                                                 activatedPlantIds = plantIds,
                                                 fuelBurnByPlant = fuelMix,
+                                                poweredCitiesOverride = poweredCitiesOverride,
                                             ),
                                         )
                                     },
@@ -855,7 +856,7 @@ fun PowerGridMatchScreen(
                             }
                         }
                         PowerGridPhase.GAME_OVER -> {
-                            PowerGridPanelSurface(accent = PowerGridTokens.BrassBright) {
+                            PowerGridPanelSurface(accent = PowerGridTokens.accentGold) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     PowerGridSectionLabel(strings.finalStandingsTitle)
                                     Text(

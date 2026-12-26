@@ -283,7 +283,7 @@ fun DowColonyActivityLogCard(
                                 text = strings.t("COLONY ACTIVITY LOG", "دفتر رویدادهای کلنی"),
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = FontWeight.Black,
-                                    letterSpacing = 0.6.sp,
+                                    letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                                 ),
                                 color = DeadOfWinterPalette.WeatheredInk,
                             )

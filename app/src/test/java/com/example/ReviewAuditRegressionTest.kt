@@ -3,8 +3,11 @@ package com.example
 import com.example.core.multiplayer.firebase.redactFirestorePathPii
 import com.example.core.multiplayer.firebase.sanitizeFirestoreMessagePii
 import com.example.core.multiplayer.model.LobbySeat
+import com.example.core.multiplayer.nearby.NearbyConnectionsManager
 import com.example.core.multiplayer.nearby.NearbyEndpointAuthRegistry
+import com.example.core.multiplayer.nearby.NearbyRole
 import com.example.core.multiplayer.nearby.NearbySeatReconciler
+import com.example.core.multiplayer.nearby.NearbyWirePacket
 import com.example.core.preparation.GamePreparationCodec
 import com.example.core.preparation.GamePreparationEngine
 import com.example.games.chinatown.engine.ChinatownEngine
@@ -14,6 +17,7 @@ import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.engine.DowCrossroadsEngine
 import com.example.games.deadofwinter.engine.DowCrossroadsTriggerContext
 import com.example.games.deadofwinter.engine.DowEngine
+import com.example.games.deadofwinter.data.DowItems
 import com.example.games.deadofwinter.engine.DowStateCodec
 import com.example.games.deadofwinter.model.DowAction
 import com.example.games.deadofwinter.model.DowActionTypes
@@ -21,6 +25,8 @@ import com.example.games.deadofwinter.model.DowDieInstance
 import com.example.games.deadofwinter.model.DowGameSettings
 import com.example.games.deadofwinter.model.DowLocationState
 import com.example.games.deadofwinter.model.DowNoiseDieRoll
+import com.example.games.deadofwinter.model.DowPhase
+import com.example.games.deadofwinter.model.DowPlayEffect
 import com.example.games.deadofwinter.model.DowSurvivorState
 import com.example.games.deadofwinter.model.DowTriggerType
 import com.example.games.haftkhabis.engine.HaftKhabisAction
@@ -44,6 +50,17 @@ import com.example.games.catan.model.CatanResource
 import com.example.games.catan.model.CatanStateCodec
 import com.example.games.deadofwinter.model.DowActiveCrossroads
 import com.example.games.monopoly.model.MonopolyCardDeck
+import com.example.games.mars.data.MarsCorpCatalog
+import com.example.games.mars.engine.MarsRulesEngine
+import com.example.games.mars.engine.MarsTelemetryLogFormatter
+import com.example.games.mars.model.MarsActionKind
+import com.example.games.mars.model.MarsPendingPrompt
+import com.example.games.mars.model.MarsPhase
+import com.example.games.mars.model.MarsPlayMode
+import com.example.games.mars.model.MarsPlayerAction
+import com.example.games.mars.model.MarsPlayerState
+import com.example.games.mars.model.MarsPromptKind
+import com.example.games.mars.model.MarsSeatConfig
 import com.example.games.powergrid.data.PowerGridMapCatalog
 import com.example.games.powergrid.data.PowerGridPlantCatalog
 import com.example.games.powergrid.engine.PowerGridEngine
@@ -59,6 +76,7 @@ import com.example.games.powergrid.model.PowerGridResource
 import com.example.games.powergrid.model.PowerGridRules
 import com.example.games.powergrid.model.PowerGridSeatConfig
 import com.example.games.powergrid.model.PowerGridStateCodec
+import com.example.games.powergrid.viewmodel.PowerGridSessionViewModel
 import com.example.games.risk.engine.RiskEngine
 import com.example.games.risk.model.RiskAction
 import com.example.games.risk.model.RiskActionTypes
@@ -1199,9 +1217,28 @@ class ReviewAuditRegressionTest {
         )
         assertFalse("GAME-11: Forged remote locationId must be rejected on PLAY_ITEM", forgedPlay.accepted)
 
-        // GAME-15 & GAME-17: State redaction masks lastNoiseDieRoll keptItemId by actorPlayerId and strips dead survivor gear
-        val redactedForP2 = DowStateCodec.stateFromJson(DowStateCodec.stateToRedactedJson(dowState, viewerPlayerId = "p2"))!!
+        // GAME-15 & GAME-17: Assert on RAW redacted JSON (not post-parse stateFromJson) so dead-gear stripping is non-vacuous
+        val deadGearToken = "dead_gear_secret_rifle"
+        val dowStateWithDeadGear = dowState.copy(
+            players = dowState.players.map { p ->
+                if (p.id == "p1") {
+                    p.copy(
+                        survivors = p.survivors.map { s ->
+                            if (s.isDead) s.copy(equippedItemIds = listOf(deadGearToken)) else s
+                        },
+                    )
+                } else {
+                    p
+                }
+            },
+        )
+        val rawRedactedForP2 = DowStateCodec.stateToRedactedJson(dowStateWithDeadGear, viewerPlayerId = "p2")
+        assertFalse("GAME-17: Raw redacted JSON must strip dead survivor equippedItemIds", rawRedactedForP2.contains(deadGearToken))
+        val redactedForP2 = DowStateCodec.stateFromJson(rawRedactedForP2)!!
         assertEquals("GAME-15: Non-actor must not see keptItemId on noise roll", "HIDDEN", redactedForP2.lastNoiseDieRoll?.keptItemId)
+        val rawRedactedForActor = DowStateCodec.stateToRedactedJson(dowStateWithDeadGear, viewerPlayerId = "p1")
+        val redactedForActor = DowStateCodec.stateFromJson(rawRedactedForActor)!!
+        assertEquals("GAME-15: Acting player retains keptItemId on own noise roll", "molotov", redactedForActor.lastNoiseDieRoll?.keptItemId)
         val deadSurvForP2 = redactedForP2.players.first { it.id == "p1" }.survivors.first { it.isDead }
         assertTrue("GAME-17: Dead survivor equippedItemIds must be stripped in redacted JSON", deadSurvForP2.equippedItemIds.isEmpty())
 
@@ -1259,5 +1296,381 @@ class ReviewAuditRegressionTest {
             "SEC-09: Malformed prep state JSON must return null instead of raw JSON",
             GamePreparationCodec.sanitizeStateJsonForNearby("{not_valid_json"),
         )
+    }
+
+    @Test
+    fun pass13DeadOfWinterReconnectAndRaxxonRegressions() {
+        val base = DowEngine.createNewMatch(
+            seats = listOf(
+                LobbySeat("p1", "Aria", 0, host = true),
+                LobbySeat("p2", "Bram", 1),
+            ),
+            mode = GameMode.ONLINE,
+            settings = DowGameSettings(
+                randomSeed = 31L,
+                modules = listOf(com.example.games.deadofwinter.model.DowModule.RAXXON.name),
+            ),
+            sessionId = "dow_pass13_reg",
+        )
+
+        // GAME-07: Disconnect -> bot takeover -> reclaim restores human seat; HOST_KICKED stays blocked
+        val disconnected = DowEngine.markPlayerDisconnected(base, "p2", nowEpochMs = 10_000L)
+        assertEquals(10_000L, disconnected.playerById("p2")!!.disconnectedAtEpochMs)
+        val heartbeatCleared = DowEngine.markPlayerReconnected(disconnected, "p2")
+        assertNull("GAME-07: Heartbeat reconnect clears disconnectedAtEpochMs", heartbeatCleared.playerById("p2")!!.disconnectedAtEpochMs)
+
+        val botTaken = DowEngine.replacePlayerWithBot(disconnected, "p2", "DISCONNECT_TIMEOUT")
+        assertTrue(botTaken.playerById("p2")!!.isBot)
+        assertTrue(botTaken.playerById("p2")!!.originalHumanSeat)
+        val reclaimed = DowEngine.reclaimSeatFromBot(botTaken, "p2")
+        val p2Restored = reclaimed.playerById("p2")!!
+        assertFalse("GAME-07: Reclaimed seat must return to human control", p2Restored.isBot)
+        assertNull(p2Restored.replacedByBotReason)
+        assertNull(p2Restored.disconnectedAtEpochMs)
+
+        val hostKicked = DowEngine.replacePlayerWithBot(base, "p2", "HOST_KICKED")
+        val blockedReclaim = DowEngine.reclaimSeatFromBot(hostKicked, "p2")
+        assertTrue("GAME-07: HOST_KICKED seat must remain bot-controlled", blockedReclaim.playerById("p2")!!.isBot)
+
+        // GAME-08: Positive Raxxon item played from Colony draws from DowBoard.RAXXON deck
+        val p1 = base.playerById("p1")!!
+        val colonySurv = p1.livingSurvivors().first().copy(locationId = DowBoard.COLONY_ID)
+        val raxxonItemId = DowItems.catalog.first {
+            it.deck.equals(DowBoard.RAXXON, ignoreCase = true) && it.playEffect == DowPlayEffect.DRAW_ITEM
+        }.id
+        val drawnItemId = DowItems.catalog.first { it.id != raxxonItemId }.id
+        val raxxonState = base.copy(
+            phase = DowPhase.PLAYER_TURNS.name,
+            activeCrossroads = null,
+            activePlayerIndex = 0,
+            players = base.players.map { pl ->
+                if (pl.id == "p1") {
+                    pl.copy(
+                        hand = listOf(raxxonItemId),
+                        survivors = listOf(colonySurv) + pl.survivors.drop(1),
+                    )
+                } else {
+                    pl
+                }
+            },
+            locations = base.locations + (
+                DowBoard.RAXXON to DowLocationState(
+                    id = DowBoard.RAXXON,
+                    itemDeck = listOf(drawnItemId),
+                )
+            ),
+        )
+        val raxxonPlay = DowEngine.applyAction(
+            raxxonState,
+            DowAction(
+                senderId = "p1",
+                actionType = DowActionTypes.PLAY_ITEM,
+                survivorId = colonySurv.instanceId,
+                itemId = raxxonItemId,
+                locationId = DowBoard.COLONY_ID,
+            ),
+            Random(42L),
+        )
+        assertTrue("GAME-08: Positive Raxxon item played at Colony must succeed: ${raxxonPlay.errorMessage}", raxxonPlay.accepted)
+        assertEquals(
+            "GAME-08: Raxxon deck must shrink by 1 card when drawing from RAXXON",
+            0,
+            raxxonPlay.state.locations.getValue(DowBoard.RAXXON).itemDeck.size,
+        )
+        assertTrue(
+            "GAME-08: Drawn card from Raxxon deck must enter player hand",
+            raxxonPlay.state.playerById("p1")!!.hand.contains(drawnItemId),
+        )
+    }
+
+    @Test
+    fun pass13PowerGridPathfindingOverrideRedactionAndFallbackRegressions() {
+        val seats3 = listOf(
+            PowerGridSeatConfig(id = "p0", name = "A", isBot = false, colorHex = 0xFFE08A3CL),
+            PowerGridSeatConfig(id = "p1", name = "B", isBot = false, colorHex = 0xFF3C9AA3L),
+            PowerGridSeatConfig(id = "p2", name = "C", isBot = true, colorHex = 0xFFD94F45L),
+        )
+        val match3 = PowerGridEngine.createMatch(
+            matchId = "pg_pass13_reg",
+            seed = 77L,
+            map = PowerGridMap.GERMANY,
+            seats = seats3,
+        )
+
+        // GAME-02: shortestPath strictly filters inactive regions (never traverses or targets inactive cities)
+        val germanyGraph = PowerGridMapGraph.forMap(PowerGridMap.GERMANY)
+        val activeRegions = match3.activeRegionIndices
+        val activeCities = germanyGraph.cities.filter { it.regionIndex in activeRegions }
+        val inactiveCity = germanyGraph.cities.first { it.regionIndex !in activeRegions }
+        val srcActive = activeCities.first()
+        val dstActive = activeCities.last()
+        assertNull(
+            "GAME-02: shortestPath must reject targets in inactive regions",
+            germanyGraph.shortestPath(setOf(srcActive.id), inactiveCity.id, activeRegionIndices = activeRegions),
+        )
+        val activePath = germanyGraph.shortestPath(setOf(srcActive.id), dstActive.id, activeRegionIndices = activeRegions)
+        assertNotNull("GAME-02: Active regions must remain mutually reachable", activePath)
+        assertTrue(
+            "GAME-02: Every intermediate city on path must belong to activeRegionIndices",
+            activePath!!.cityIds.all { cid -> germanyGraph.cityById[cid]!!.regionIndex in activeRegions },
+        )
+
+        // GAME-03: poweredCitiesOverride caps payout to requested cities and rejects out-of-range overrides
+        val activeCityIds = activeCities.take(3).map { it.id }.toSet()
+        val bureauState = match3.copy(
+            phase = PowerGridPhase.BUREAUCRACY,
+            turnOrder = listOf("p0", "p1", "p2"),
+            phasePlayerIndex = 0,
+            players = match3.players.map { pl ->
+                if (pl.id == "p0") {
+                    pl.copy(
+                        money = 50,
+                        cities = activeCityIds,
+                        plants = listOf(
+                            PowerGridOwnedPlant(
+                                plantId = "P08", // Coal plant powering 2 cities (burn 3 coal)
+                                stored = mapOf(PowerGridResource.COAL to 3),
+                            ),
+                        ),
+                    )
+                } else {
+                    pl
+                }
+            },
+        )
+        val invalidOverride = PowerGridEngine.applyAction(
+            bureauState,
+            PowerGridAction.ProduceElectricity(
+                playerId = "p0",
+                activatedPlantIds = listOf("P08"),
+                poweredCitiesOverride = 5,
+            ),
+        )
+        assertFalse("GAME-03: poweredCitiesOverride above max powerable must be rejected", invalidOverride.ok)
+        val validOverride = PowerGridEngine.applyAction(
+            bureauState,
+            PowerGridAction.ProduceElectricity(
+                playerId = "p0",
+                activatedPlantIds = listOf("P08"),
+                poweredCitiesOverride = 1,
+            ),
+        )
+        assertTrue("GAME-03: Valid poweredCitiesOverride=1 must succeed: ${validOverride.error}", validOverride.ok)
+        val expectedPayout1 = PowerGridRules.payoutForCities(1)
+        assertEquals(1, validOverride.state.playerById("p0")!!.lastPoweredCities)
+        assertEquals(expectedPayout1, validOverride.state.playerById("p0")!!.lastIncome)
+        assertEquals(50 + expectedPayout1, validOverride.state.playerById("p0")!!.money)
+
+        // GAME-04: GAME_OVER redaction still hides plantDeck/pendingStep3; unknown map returns null
+        val gameOverState = match3.copy(phase = PowerGridPhase.GAME_OVER, pendingStep3 = true)
+        val redactedOver = PowerGridStateCodec.redactState(gameOverState, viewerPlayerId = "p1")
+        assertTrue("GAME-04: GAME_OVER redacted state must keep isRedacted=true", PowerGridStateCodec.isRedactedState(redactedOver))
+        assertFalse("GAME-04: GAME_OVER redacted state must clear pendingStep3", redactedOver.pendingStep3)
+        assertTrue("GAME-04: GAME_OVER redacted plantDeck must mask real IDs", redactedOver.plantDeck.all { it.startsWith("hidden_") })
+        val unknownMapJson = PowerGridStateCodec.encodeState(match3).replace("\"GERMANY\"", "\"UNKNOWN_MAP_XYZ\"")
+        assertNull("GAME-04: Unknown map name must fail closed to null instead of defaulting to GERMANY", PowerGridStateCodec.decodeState(unknownMapJson))
+
+        // GAME-05: Full auction win at max plants triggers pendingDiscardPlayerId, rejects wrong phase, caps Australia paths at 20
+        val auctionFullState = match3.copy(
+            phase = PowerGridPhase.AUCTION,
+            round = 2,
+            turnOrder = listOf("p0", "p1", "p2"),
+            phasePlayerIndex = 0,
+            marketCurrent = listOf("P10", "P11", "P12", "P13"),
+            players = match3.players.map { pl ->
+                if (pl.id == "p0") {
+                    pl.copy(
+                        money = 80,
+                        plants = listOf(
+                            PowerGridOwnedPlant("P04", mapOf(PowerGridResource.COAL to 2)),
+                            PowerGridOwnedPlant("P08", emptyMap()),
+                            PowerGridOwnedPlant("P03", emptyMap()),
+                        ),
+                    )
+                } else {
+                    pl
+                }
+            },
+        )
+        val started = PowerGridEngine.applyAction(auctionFullState, PowerGridAction.StartAuction("p0", "P10"))
+        assertTrue(started.ok)
+        val pass1 = PowerGridEngine.applyAction(started.state, PowerGridAction.PassBid("p1"))
+        assertTrue(pass1.ok)
+        val pass2 = PowerGridEngine.applyAction(pass1.state, PowerGridAction.PassBid("p2"))
+        assertTrue(pass2.ok)
+        assertEquals("GAME-05: Winning a 4th plant must set pendingDiscardPlayerId", "p0", pass2.state.pendingDiscardPlayerId)
+        val wrongPhaseDiscard = PowerGridEngine.applyAction(
+            pass2.state.copy(phase = PowerGridPhase.BUILD_NETWORK),
+            PowerGridAction.DiscardPlant("p0", "P04"),
+        )
+        assertFalse("GAME-05: DiscardPlant outside AUCTION phase must be rejected", wrongPhaseDiscard.ok)
+        val okDiscard = PowerGridEngine.applyAction(pass2.state, PowerGridAction.DiscardPlant("p0", "P04"))
+        assertTrue("GAME-05: DiscardPlant in AUCTION must succeed: ${okDiscard.error}", okDiscard.ok)
+        assertEquals(2, okDiscard.state.playerById("p0")!!.totalStored(PowerGridResource.COAL))
+
+        val ausGraph = PowerGridMapGraph.forMap(PowerGridMap.AUSTRALIA)
+        val ausNet0 = ausGraph.cities.filter { it.networkId == ausGraph.cities.first().networkId }
+        val cappedPath = ausGraph.shortestPath(setOf(ausNet0.first().id), ausNet0.last().id)
+        assertNotNull(cappedPath)
+        assertTrue("GAME-05: Australia shortestPath connection cost must be capped at 20", cappedPath!!.cost <= 20)
+
+        // GAME-06: Round-1 bot fallback returns legal StartAuction instead of illegal PassAuction
+        val round1Bot = match3.playerById("p2")!!.copy(plants = emptyList(), money = 50)
+        val round1State = match3.copy(
+            phase = PowerGridPhase.AUCTION,
+            round = 1,
+            auction = null,
+            turnOrder = listOf("p2", "p0", "p1"),
+            phasePlayerIndex = 0,
+            players = match3.players.map { if (it.id == "p2") round1Bot else it },
+        )
+        val fallback = PowerGridSessionViewModel.computeSafeFallbackBotAction(round1State, round1Bot)
+        assertTrue("GAME-06: Round-1 no-plant fallback must be StartAuction", fallback is PowerGridAction.StartAuction)
+        val appliedFallback = PowerGridEngine.applyAction(round1State, fallback!!)
+        assertTrue("GAME-06: Round-1 fallback StartAuction must be accepted by engine: ${appliedFallback.error}", appliedFallback.ok)
+    }
+
+    @Test
+    fun pass13NearbyChannelBindingGameIdAndMarsCorpLogRegressions() {
+        // SEC-01: Disconnect keeps seat protected against hijack; channel-bound v2 proof blocks
+        // cross-channel relay and rotates the session token on reconnect.
+        val registry = NearbyEndpointAuthRegistry()
+        registry.reset(hostPlayerId = "host_0")
+        val lobbyAccepted = registry.authenticateHello("ep_1", "p1", presentedToken = null)
+        assertTrue(lobbyAccepted is NearbyEndpointAuthRegistry.HelloAuthResult.Accepted)
+        val token1 = (lobbyAccepted as NearbyEndpointAuthRegistry.HelloAuthResult.Accepted).sessionToken
+
+        // Disconnect preserves seat token so an unauthenticated attacker cannot hijack p1
+        registry.onEndpointDisconnected("ep_1")
+        val hijackAttempt = registry.authenticateHello("ep_attacker", "p1", presentedToken = null)
+        assertTrue("SEC-01: Unauthenticated endpoint must not hijack disconnected seat", hijackAttempt is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected)
+
+        // Lock match seats and test channel-bound v2 proof anti-relay + token rotation on reconnect
+        registry.lockMatchSeats(allowedHumanPlayerIds = setOf("p1"), botPlayerIds = emptySet())
+        val challenge = "nonce_abc_123"
+        val legitProof = NearbyEndpointAuthRegistry.computeTokenProof(
+            sessionToken = token1,
+            challenge = challenge,
+            gameId = "powergrid",
+            playerId = "p1",
+            channelBinding = "ukey2_channel_A",
+        )
+        val relayedAttempt = registry.authenticateHello(
+            endpointId = "ep_mitm",
+            claimedPlayerId = "p1",
+            presentedToken = null,
+            challenge = challenge,
+            tokenProof = legitProof,
+            gameId = "powergrid",
+            channelBinding = "ukey2_channel_B",
+        )
+        assertTrue("SEC-01: Proof computed for channel A must be rejected on channel B", relayedAttempt is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected)
+        val validAttempt = registry.authenticateHello(
+            endpointId = "ep_3",
+            claimedPlayerId = "p1",
+            presentedToken = null,
+            challenge = challenge,
+            tokenProof = legitProof,
+            gameId = "powergrid",
+            channelBinding = "ukey2_channel_A",
+        )
+        assertTrue("SEC-01: Matching UKEY2 channel-bound proof must succeed", validAttempt is NearbyEndpointAuthRegistry.HelloAuthResult.Accepted)
+        val rotatedToken = (validAttempt as NearbyEndpointAuthRegistry.HelloAuthResult.Accepted).sessionToken
+        assertNotEquals("SEC-01: Successful reconnect must rotate session token", token1, rotatedToken)
+
+        // SEC-05: filterAuthenticatedIncomingPacket rejects blank and mismatched gameId when activeGameId is set
+        val blankGamePacket = NearbyWirePacket(type = "PLAYER_ACTION", gameId = "", senderPlayerId = "spoof", actionJson = "{}")
+        assertNull(
+            "SEC-05: Blank gameId packet must be dropped when activeGameId is set",
+            NearbyConnectionsManager.filterAuthenticatedIncomingPacket(
+                role = NearbyRole.HOST,
+                hostEndpointId = null,
+                endpointId = "ep_3",
+                authenticatedPlayerId = "p1",
+                packet = blankGamePacket,
+                activeGameId = "powergrid",
+            ),
+        )
+        val wrongGamePacket = blankGamePacket.copy(gameId = "catan")
+        assertNull(
+            "SEC-05: Cross-game packet must be dropped when activeGameId is set",
+            NearbyConnectionsManager.filterAuthenticatedIncomingPacket(
+                role = NearbyRole.HOST,
+                hostEndpointId = null,
+                endpointId = "ep_3",
+                authenticatedPlayerId = "p1",
+                packet = wrongGamePacket,
+                activeGameId = "powergrid",
+            ),
+        )
+        val validGamePacket = blankGamePacket.copy(gameId = "powergrid")
+        val filtered = NearbyConnectionsManager.filterAuthenticatedIncomingPacket(
+            role = NearbyRole.HOST,
+            hostEndpointId = null,
+            endpointId = "ep_3",
+            authenticatedPlayerId = "p1",
+            packet = validGamePacket,
+            activeGameId = "powergrid",
+        )
+        assertNotNull(filtered)
+        assertEquals("p1", filtered!!.senderPlayerId)
+
+        // GAME-13: Mars CHOOSE_CARD_FOR_RESOURCE & telemetry delta formatter resolve Arklight/Recyclon corp names & resource types
+        val marsBase = MarsRulesEngine.createMatch(
+            matchId = "mars_corp_log",
+            mode = MarsPlayMode.PASS_AND_PLAY,
+            seats = listOf(
+                MarsSeatConfig(id = "p1", name = "Aria", isBot = false),
+                MarsSeatConfig(id = "p2", name = "Bram", isBot = true),
+            ),
+            seed = 17L,
+        )
+        val arklightState = marsBase.copy(
+            phase = MarsPhase.MARS_ACTION,
+            activePlayerIndex = 0,
+            players = listOf(
+                marsBase.players[0].copy(
+                    corporationId = MarsCorpCatalog.ARKLIGHT,
+                    cardResources = emptyMap(),
+                ),
+                marsBase.players[1],
+            ),
+            pendingPrompt = MarsPendingPrompt(
+                kind = MarsPromptKind.CHOOSE_CARD_FOR_RESOURCE,
+                playerId = "p1",
+                sourceCardId = "c091_large_convoy",
+                targetAmount = 2,
+                candidateCardIds = listOf(MarsCorpCatalog.ARKLIGHT),
+                titleEn = "Choose animal target",
+                titleFa = "هدف حیوان را انتخاب کنید",
+            ),
+        )
+        val afterArklight = MarsRulesEngine.applyAction(
+            arklightState,
+            MarsPlayerAction(kind = MarsActionKind.RESOLVE_CARD_PROMPT, playerId = "p1", cardId = MarsCorpCatalog.ARKLIGHT),
+        ).getOrThrow()
+        val lastLog = afterArklight.structuredLog.last()
+        assertTrue("GAME-13: Arklight log must include 'Arklight', got: ${lastLog.detailEn}", lastLog.detailEn.contains("Arklight"))
+        assertFalse("GAME-13: Arklight log must not leak raw corp ID", lastLog.detailEn.contains(MarsCorpCatalog.ARKLIGHT))
+        assertTrue("GAME-13: Arklight log must use Animal resource type, got: ${lastLog.titleEn}", lastLog.titleEn.contains("Animal"))
+        assertFalse("GAME-13: Arklight log must not fall back to Token", lastLog.titleEn.contains("Token"))
+
+        val deltaEn = MarsTelemetryLogFormatter.summarizeStateDiff(arklightState, afterArklight, "p1", isPersian = false)
+        assertTrue("GAME-13: Telemetry delta must format Arklight Animal gain, got: $deltaEn", deltaEn.contains("Animal") && deltaEn.contains("Arklight"))
+
+        val recyclonBefore = marsBase.copy(
+            players = listOf(
+                marsBase.players[0].copy(corporationId = MarsCorpCatalog.RECYCLON, cardResources = emptyMap()),
+                marsBase.players[1],
+            ),
+        )
+        val recyclonAfter = recyclonBefore.copy(
+            players = listOf(
+                recyclonBefore.players[0].copy(cardResources = mapOf(MarsCorpCatalog.RECYCLON to 1)),
+                recyclonBefore.players[1],
+            ),
+        )
+        val recyclonDeltaEn = MarsTelemetryLogFormatter.summarizeStateDiff(recyclonBefore, recyclonAfter, "p1", isPersian = false)
+        assertTrue("GAME-13: Telemetry delta must format Recyclon Microbe gain, got: $recyclonDeltaEn", recyclonDeltaEn.contains("Microbe") && recyclonDeltaEn.contains("Recyclon"))
     }
 }

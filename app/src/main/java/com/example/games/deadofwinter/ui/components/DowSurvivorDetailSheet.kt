@@ -273,7 +273,7 @@ fun DowSurvivorDetailSheet(
                                 text = strings.ability.uppercase(),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 0.6.sp,
+                                    letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                                 ),
                                 color = DeadOfWinterPalette.WeatheredInkMuted,
                             )

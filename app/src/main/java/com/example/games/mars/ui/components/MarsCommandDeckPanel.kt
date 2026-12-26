@@ -1,5 +1,7 @@
 package com.example.games.mars.ui.components
 
+import com.example.core.ui.mirrorForRtl
+
 import com.example.core.theme.MarsPalette
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -1727,7 +1729,7 @@ private fun MarsTurnControlFooter(
                 .weight(1.05f)
                 .testTag("mars_pass_gen_btn"),
         ) {
-            Icon(Icons.Default.SkipNext, contentDescription = null, tint = OnLacquerRed, modifier = Modifier.size(16.dp))
+            Icon(Icons.Default.SkipNext, contentDescription = null, tint = OnLacquerRed, modifier = Modifier.size(16.dp).mirrorForRtl())
             Text(strings.passGenLabel, fontSize = 12.sp, color = OnLacquerRed, fontWeight = FontWeight.ExtraBold, maxLines = 1)
         }
     }

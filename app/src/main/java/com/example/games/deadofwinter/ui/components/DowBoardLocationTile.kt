@@ -33,12 +33,12 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.audio.rememberBoardHaptics
+import com.example.core.ui.AsyncDrawableImage
 import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
@@ -129,10 +129,11 @@ fun DowBoardLocationTile(
                     .fillMaxWidth()
                     .height(82.dp),
             ) {
-                Image(
-                    painter = painterResource(dowLocationArtworkRes(def.id)),
+                AsyncDrawableImage(
+                    resId = dowLocationArtworkRes(def.id),
                     contentDescription = title,
                     contentScale = ContentScale.Crop,
+                    placeholderColor = DeadOfWinterPalette.FrostTableNight,
                     modifier = Modifier.fillMaxSize(),
                 )
                 Box(

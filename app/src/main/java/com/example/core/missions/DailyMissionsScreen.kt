@@ -291,7 +291,7 @@ fun DailyMissionsTabScreen(
                             text = strings.missionsTodaySectionTitle,
                             style = MaterialTheme.typography.labelLarge.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 1.sp,
+                                letterSpacing = if (strings.isPersian) 0.sp else 1.sp,
                             ),
                             color = MaterialTheme.colorScheme.primary,
                         )

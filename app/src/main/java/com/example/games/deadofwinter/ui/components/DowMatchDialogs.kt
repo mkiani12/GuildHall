@@ -1494,7 +1494,7 @@ fun DowBiteSpreadNotice(
                         "BITE SPREADING · $locationName",
                         "گسترش گازگرفتگی · $locationName",
                     ),
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, letterSpacing = 0.5.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, letterSpacing = if (strings.isPersian) 0.sp else 0.5.sp),
                     color = DeadOfWinterPalette.BiohazardCrimson,
                     maxLines = 1,
                 )

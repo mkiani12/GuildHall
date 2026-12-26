@@ -25,11 +25,11 @@
 -keep class com.example.core.preparation.PreparationColorOption { *; }
 -keep class com.example.core.voice.VoiceSignalPacket { *; }
 -keep class com.example.core.update.GitHubReleaseApiDto { *; }
--keep class com.example.core.update.GitHubReleaseAssetDto { *; }
--keep class com.example.core.cards.CardDeckCosmetic { *; }
--keep class com.example.core.cards.CardSuit { *; }
--keep class com.example.core.cards.CardRank { *; }
--keep class com.example.core.cards.PlayingCard { *; }
+-keep class com.example.core.update.GitHubReleaseAssetApiDto { *; }
+-keep class com.example.core.cards.GuildDeckSkin { *; }
+-keep class com.example.core.cards.GuildSuit { *; }
+-keep class com.example.core.cards.GuildRank { *; }
+-keep class com.example.core.cards.GuildPlayingCard { *; }
 
 # Moshi codegen adapters & factory interfaces (third-party Moshi AAR supplies its own consumer rules)
 -keep class * extends com.squareup.moshi.JsonAdapter { *; }

@@ -1,5 +1,7 @@
 package com.example.games.deadofwinter.ui.components
 
+import com.example.core.ui.mirrorForRtl
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -162,7 +164,7 @@ fun DowColonyPhaseSequenceOverlay(
                                     ),
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = 0.8.sp,
+                                        letterSpacing = if (strings.isPersian) 0.sp else 0.8.sp,
                                     ),
                                     color = BurnishedGoldBright,
                                 )
@@ -283,7 +285,7 @@ fun DowColonyPhaseSequenceOverlay(
                                 imageVector = Icons.Default.SkipNext,
                                 contentDescription = null,
                                 tint = DeadOfWinterPalette.GlacierIce,
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(18.dp).mirrorForRtl(),
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(

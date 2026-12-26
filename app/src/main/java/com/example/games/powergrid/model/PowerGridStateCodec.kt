@@ -29,14 +29,14 @@ object PowerGridStateCodec {
         if (json.isBlank()) return null
         return runCatching {
             val wire = stateAdapter.fromJson(json) ?: return null
-            DecodedState(state = wire.toDomain(), revision = wire.revision)
+            val domain = wire.toDomainOrNull() ?: return null
+            DecodedState(state = domain, revision = wire.revision)
         }.getOrNull()
     }
 
     fun decodeState(json: String): PowerGridMatchState? = decodeEnvelope(json)?.state
 
     fun redactState(state: PowerGridMatchState, viewerPlayerId: String?): PowerGridMatchState {
-        if (state.phase == PowerGridPhase.GAME_OVER) return state.copy(seed = 0L, isRedacted = false)
         return state.copy(
             seed = 0L,
             pendingStep3 = false,
@@ -219,12 +219,12 @@ object PowerGridStateCodec {
         pendingDiscardPlayerId = pendingDiscardPlayerId,
     )
 
-    private fun PowerGridStateWire.toDomain(): PowerGridMatchState {
+    private fun PowerGridStateWire.toDomainOrNull(): PowerGridMatchState? {
         val normalizedMap = map.trim()
         val parsedMap = PowerGridMap.entries.firstOrNull {
             it.name.equals(normalizedMap, ignoreCase = true) ||
                 it.id.equals(normalizedMap, ignoreCase = true)
-        } ?: PowerGridMap.GERMANY
+        } ?: return null
         val parsedPhase = runCatching { PowerGridPhase.valueOf(phase) }.getOrNull() ?: PowerGridPhase.AUCTION
         return PowerGridMatchState(
             matchId = matchId,

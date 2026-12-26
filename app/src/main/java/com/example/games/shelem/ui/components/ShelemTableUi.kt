@@ -1522,7 +1522,7 @@ private fun ShelemTugThresholdBadge(
                     fontSize = 10.5.sp,
                     lineHeight = 12.sp,
                     fontWeight = FontWeight.Black,
-                    letterSpacing = 0.2.sp,
+                    letterSpacing = if (strings.isPersian) 0.sp else 0.2.sp,
                 ),
                 color = if (reached) IvoryCardSurface else marker.color,
                 maxLines = 1,

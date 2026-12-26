@@ -478,15 +478,19 @@ fun PowerGridGermanyBoardCanvas(
                     drawRect(paper, Offset.Zero, Size(SHEET_W, SHEET_H))
                 }
 
+                val activeRegions = state.activeRegionIndices
                 // Base connection busbars
                 graph.edges.forEach { edge ->
                     val a = graph.cityById[edge.a] ?: return@forEach
                     val b = graph.cityById[edge.b] ?: return@forEach
+                    val edgeActive = activeRegions.isEmpty() || (a.regionIndex in activeRegions && b.regionIndex in activeRegions)
                     val pa = cityLogical(a)
                     val pb = cityLogical(b)
-                    drawLine(copperDeep.copy(alpha = 0.22f), pa, pb, strokeWidth = 6.4f, cap = StrokeCap.Round)
-                    drawLine(copper, pa, pb, strokeWidth = 3.4f, cap = StrokeCap.Round)
-                    drawLine(copperGlow.copy(alpha = 0.6f), pa, pb, strokeWidth = 1.1f, cap = StrokeCap.Round)
+                    drawLine(copperDeep.copy(alpha = if (edgeActive) 0.22f else 0.06f), pa, pb, strokeWidth = 6.4f, cap = StrokeCap.Round)
+                    drawLine(copper.copy(alpha = if (edgeActive) 1f else 0.22f), pa, pb, strokeWidth = 3.4f, cap = StrokeCap.Round)
+                    if (edgeActive) {
+                        drawLine(copperGlow.copy(alpha = 0.6f), pa, pb, strokeWidth = 1.1f, cap = StrokeCap.Round)
+                    }
                 }
 
                 // Printed cost plaques
@@ -500,12 +504,14 @@ fun PowerGridGermanyBoardCanvas(
                 graph.edges.forEach { edge ->
                     val a = graph.cityById[edge.a] ?: return@forEach
                     val b = graph.cityById[edge.b] ?: return@forEach
+                    val edgeActive = activeRegions.isEmpty() || (a.regionIndex in activeRegions && b.regionIndex in activeRegions)
                     val pa = cityLogical(a)
                     val pb = cityLogical(b)
                     val mid = Offset((pa.x + pb.x) / 2f, (pa.y + pb.y) / 2f)
                     val radius = 10.5f
-                    drawCircle(porcelain, radius = radius, center = mid)
-                    drawCircle(brass.copy(alpha = 0.95f), radius = radius, center = mid, style = Stroke(width = 1.7f))
+                    drawCircle(porcelain.copy(alpha = if (edgeActive) 1f else 0.35f), radius = radius, center = mid)
+                    drawCircle(brass.copy(alpha = if (edgeActive) 0.95f else 0.28f), radius = radius, center = mid, style = Stroke(width = 1.7f))
+                    costPaint.alpha = if (edgeActive) 255 else 90
                     native.drawText(strings.digits(edge.baseCost), mid.x, mid.y + 4.2f, costPaint)
                 }
 
@@ -518,20 +524,22 @@ fun PowerGridGermanyBoardCanvas(
                     textAlign = Paint.Align.CENTER
                 }
                 regionLayouts.forEachIndexed { index, region ->
+                    val regionActive = activeRegions.isEmpty() || index in activeRegions
                     val rect = region.rect
                     drawRoundRect(
-                        color = porcelain.copy(alpha = 0.97f),
+                        color = porcelain.copy(alpha = if (regionActive) 0.97f else 0.42f),
                         topLeft = Offset(rect.left, rect.top),
                         size = Size(rect.right - rect.left, rect.bottom - rect.top),
                         cornerRadius = CornerRadius(8f, 8f),
                     )
                     drawRoundRect(
-                        color = PowerGridTokens.regionWash(index).copy(alpha = 0.95f),
+                        color = PowerGridTokens.regionWash(index).copy(alpha = if (regionActive) 0.95f else 0.30f),
                         topLeft = Offset(rect.left, rect.top),
                         size = Size(rect.right - rect.left, rect.bottom - rect.top),
                         cornerRadius = CornerRadius(8f, 8f),
                         style = Stroke(width = 1.8f),
                     )
+                    regionPaint.alpha = if (regionActive) 255 else 105
                     native.drawText(region.label, (rect.left + rect.right) / 2f, rect.bottom - 8.2f, regionPaint)
                 }
 

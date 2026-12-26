@@ -54,7 +54,7 @@ internal fun DowSurvivorStatusSection(
             text = strings.t("LIVE STATUS", "وضعیت زنده"),
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.6.sp,
+                letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
             ),
             color = DeadOfWinterPalette.WeatheredInkMuted,
         )
@@ -164,7 +164,7 @@ internal fun DowSurvivorEquippedSection(
             text = strings.equipped.uppercase(),
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.6.sp,
+                letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
             ),
             color = DeadOfWinterPalette.WeatheredInkMuted,
         )

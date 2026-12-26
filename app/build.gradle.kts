@@ -73,12 +73,47 @@ android {
     unitTests {
       isIncludeAndroidResources = true
       all { testTask ->
-        testTask.maxHeapSize = "2048m"
+        testTask.maxHeapSize = "1536m"
+        testTask.maxParallelForks = 1
         testTask.jvmArgs("-XX:MaxMetaspaceSize=512m", "-Djava.awt.headless=true")
         val cachedRoboSdkDir = file("${System.getProperty("user.home")}/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7")
         if (cachedRoboSdkDir.isDirectory) {
           testTask.systemProperty("robolectric.offline", "true")
           testTask.systemProperty("robolectric.dependency.dir", cachedRoboSdkDir.absolutePath)
+        }
+        testTask.testLogging {
+          events("failed", "skipped")
+          showExceptions = true
+          showStackTraces = true
+        }
+        if (System.getenv("CI") != null) {
+          testTask.addTestListener(
+            object : org.gradle.api.tasks.testing.TestListener {
+              override fun beforeSuite(suite: org.gradle.api.tasks.testing.TestDescriptor) {}
+              override fun beforeTest(testDescriptor: org.gradle.api.tasks.testing.TestDescriptor) {}
+              override fun afterTest(
+                testDescriptor: org.gradle.api.tasks.testing.TestDescriptor,
+                result: org.gradle.api.tasks.testing.TestResult,
+              ) {}
+              override fun afterSuite(
+                desc: org.gradle.api.tasks.testing.TestDescriptor,
+                result: org.gradle.api.tasks.testing.TestResult,
+              ) {
+                if (desc.className != null) {
+                  val secs = (result.endTime - result.startTime) / 1000.0
+                  println(
+                    String.format(
+                      "SUITE %-55s %3d tests (%3d fail) in %5.2fs",
+                      desc.className?.substringAfterLast('.'),
+                      result.testCount,
+                      result.failedTestCount,
+                      secs,
+                    ),
+                  )
+                }
+              }
+            },
+          )
         }
       }
     }

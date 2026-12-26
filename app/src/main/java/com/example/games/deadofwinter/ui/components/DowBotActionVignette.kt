@@ -351,6 +351,7 @@ internal fun PulseScene(
     progress: Float,
     visual: DowBotActionVisual,
 ) {
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Box(Modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) {
             repeat(2) { index ->
@@ -372,7 +373,7 @@ internal fun PulseScene(
                 .size(28.dp)
                 .graphicsLayer {
                     val pulse = 1f + 0.08f * sin(progress * 3f * PI.toFloat())
-                    scaleX = pulse
+                    scaleX = if (isRtl && visual.icon == Icons.Default.SkipNext) -pulse else pulse
                     scaleY = pulse
                     rotationZ = if (notice.actionType == DowActionTypes.RESOLVE_CROSSROADS ||
                         notice.actionType == DowActionTypes.HEARTBEAT

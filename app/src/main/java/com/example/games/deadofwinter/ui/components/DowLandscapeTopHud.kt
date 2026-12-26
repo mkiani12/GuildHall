@@ -343,10 +343,11 @@ fun DowLandscapeTopHud(
                             met -> BurnishedGoldBright
                             else -> p.CrisisHeaderCrimson
                         }
+                        val sealedCardCount = state.crisisContributions.sumOf { it.itemIds.size }
                         val crisisValue = if (hidden) {
                             strings.t(
-                                "Sealed (${strings.digit(state.crisisContributions.size)})",
-                                "مهر (${strings.digit(state.crisisContributions.size)})",
+                                "Sealed (${strings.digit(sealedCardCount)})",
+                                "مهر (${strings.digit(sealedCardCount)})",
                             )
                         } else {
                             strings.ratio(snapshot.crisisScore, snapshot.crisisNeeded)

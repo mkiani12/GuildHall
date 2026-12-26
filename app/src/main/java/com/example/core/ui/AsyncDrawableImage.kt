@@ -95,6 +95,17 @@ internal object AsyncDrawableBitmapCache {
         return max(1, inSampleSize)
     }
 
+    private val isRobolectricRuntime: Boolean by lazy {
+        android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val decodeDispatcher = Dispatchers.IO.limitedParallelism(2)
+
+    fun shouldSkipAsyncDecodeInTests(): Boolean = isRobolectricRuntime
+
+    fun ioDispatcher() = decodeDispatcher
+
     // Only bundled WebP drawables that genuinely require an alpha channel stay ARGB_8888.
     private val alphaWebpDrawables: Set<Int> = setOf(
         com.example.R.drawable.img_dow_die_face_bite,
@@ -106,6 +117,7 @@ internal object AsyncDrawableBitmapCache {
         reqWidthPx: Int,
         reqHeightPx: Int,
     ): ImageBitmap? {
+        if (isRobolectricRuntime) return null
         return runCatching {
             val boundsOpts = BitmapFactory.Options().apply {
                 inJustDecodeBounds = true
@@ -141,7 +153,7 @@ internal object AsyncDrawableBitmapCache {
 /**
  * Off-main-thread, resolution-aware drawable [Image] for large `drawable-nodpi` illustrations,
  * banners, and icons. Commits Frame 0 immediately with [placeholderColor], decodes subsampled
- * bitmaps on [Dispatchers.IO], and serves subsequent renders instantaneously from an LRU cache.
+ * bitmaps on a bounded IO dispatcher, and serves subsequent renders instantaneously from an LRU cache.
  */
 @Composable
 fun AsyncDrawableImage(
@@ -197,8 +209,8 @@ fun AsyncDrawableImage(
         }
 
         LaunchedEffect(cacheKey) {
-            if (bitmap == null) {
-                val decoded = withContext(Dispatchers.IO) {
+            if (bitmap == null && !AsyncDrawableBitmapCache.shouldSkipAsyncDecodeInTests()) {
+                val decoded = withContext(AsyncDrawableBitmapCache.ioDispatcher()) {
                     AsyncDrawableBitmapCache.get(cacheKey)
                         ?: AsyncDrawableBitmapCache.decodeSubsampled(
                             resources = context.resources,
@@ -252,8 +264,8 @@ fun rememberAsyncDrawableBitmap(
         mutableStateOf(AsyncDrawableBitmapCache.get(cacheKey))
     }
     LaunchedEffect(cacheKey) {
-        if (bitmap == null) {
-            val decoded = withContext(Dispatchers.IO) {
+        if (bitmap == null && !AsyncDrawableBitmapCache.shouldSkipAsyncDecodeInTests()) {
+            val decoded = withContext(AsyncDrawableBitmapCache.ioDispatcher()) {
                 AsyncDrawableBitmapCache.get(cacheKey)
                     ?: AsyncDrawableBitmapCache.decodeSubsampled(
                         resources = context.resources,

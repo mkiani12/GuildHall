@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.ui.AsyncDrawableImage
 import com.example.core.theme.ShelemPalette
 
 private fun formatCardPersianDigits(value: Int): String =
@@ -356,10 +357,11 @@ private fun BoxScope.StandardShelemCardContent(
                     shape = artShape,
                 ),
         ) {
-            Image(
-                painter = painterResource(id = courtPortraitRes),
+            AsyncDrawableImage(
+                resId = courtPortraitRes,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                placeholderColor = deckSkin.faceBottom,
                 modifier = Modifier.fillMaxSize(),
             )
             // Subtle bottom vignette for crisp crest/score legibility
@@ -615,10 +617,11 @@ private fun BoxScope.SpecialShelemCardContent(
             ),
     ) {
         if (artRes != null) {
-            Image(
-                painter = painterResource(id = artRes),
+            AsyncDrawableImage(
+                resId = artRes,
                 contentDescription = titleLabel,
                 contentScale = ContentScale.Crop,
+                placeholderColor = ShelemPalette.EmeraldFeltShadow,
                 modifier = Modifier.fillMaxSize(),
             )
         }

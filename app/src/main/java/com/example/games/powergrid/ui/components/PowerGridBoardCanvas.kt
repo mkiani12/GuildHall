@@ -156,10 +156,12 @@ fun PowerGridBoardCanvas(
         }
 
         val regionRadius = min(w, h) * 0.15f
+        val activeRegions = state.activeRegionIndices
         graph.spec.regions.forEach { region ->
+            val isRegionActive = activeRegions.isEmpty() || region.index in activeRegions
             val center = cityOffset(region.x, region.y, w, h)
             val wash = PowerGridTokens.regionWash(region.index)
-            drawCircle(wash.copy(alpha = 0.86f), radius = regionRadius, center = center)
+            drawCircle(wash.copy(alpha = if (isRegionActive) 0.86f else 0.24f), radius = regionRadius, center = center)
             val regionClip = Path().apply {
                 addOval(Rect(center.x - regionRadius, center.y - regionRadius, center.x + regionRadius, center.y + regionRadius))
             }
@@ -168,7 +170,7 @@ fun PowerGridBoardCanvas(
                 var hatch = -regionRadius * 1.8f
                 while (hatch < regionRadius * 1.8f) {
                     drawLine(
-                        color = textPrimary.copy(alpha = 0.055f),
+                        color = textPrimary.copy(alpha = if (isRegionActive) 0.055f else 0.02f),
                         start = Offset(center.x - regionRadius + hatch, center.y - regionRadius),
                         end = Offset(center.x - regionRadius + hatch + regionRadius * 2f, center.y + regionRadius),
                         strokeWidth = 1.dp.toPx(),
@@ -176,10 +178,10 @@ fun PowerGridBoardCanvas(
                     hatch += hatchGap
                 }
             }
-            drawCircle(boardEdge.copy(alpha = 0.42f), radius = regionRadius, center = center, style = Stroke(width = 1.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))))
+            drawCircle(boardEdge.copy(alpha = if (isRegionActive) 0.42f else 0.16f), radius = regionRadius, center = center, style = Stroke(width = 1.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))))
             val labelPaint = Paint().apply {
                 isAntiAlias = true
-                color = textMuted.copy(alpha = 0.72f).toArgb()
+                color = textMuted.copy(alpha = if (isRegionActive) 0.72f else 0.30f).toArgb()
                 textSize = 8.sp.toPx()
                 typeface = typefaces.bodyBold
                 textAlign = Paint.Align.CENTER
@@ -197,10 +199,11 @@ fun PowerGridBoardCanvas(
         graph.edges.forEach { edge ->
             val a = graph.cityById[edge.a] ?: return@forEach
             val b = graph.cityById[edge.b] ?: return@forEach
+            val edgeActive = activeRegions.isEmpty() || (a.regionIndex in activeRegions && b.regionIndex in activeRegions)
             val pa = cityOffset(a.x, a.y, w, h)
             val pb = cityOffset(b.x, b.y, w, h)
-            drawLine(boardEdge.copy(alpha = 0.32f), pa, pb, strokeWidth = 5.dp.toPx(), cap = StrokeCap.Round)
-            drawLine(boardEdge, pa, pb, strokeWidth = 2.1.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(boardEdge.copy(alpha = if (edgeActive) 0.32f else 0.08f), pa, pb, strokeWidth = 5.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(boardEdge.copy(alpha = if (edgeActive) 1f else 0.22f), pa, pb, strokeWidth = 2.1.dp.toPx(), cap = StrokeCap.Round)
         }
 
         // Player-owned network edges + animated current flow
@@ -348,6 +351,7 @@ fun PowerGridBoardCanvas(
         val radius = min(w, h) * 0.031f
         graph.cities.forEach { city ->
             val center = cityOffset(city.x, city.y, w, h)
+            val cityActive = activeRegions.isEmpty() || city.regionIndex in activeRegions
             val houseCount = state.cityHouseCount(city.id)
             val owners = state.players.filter { city.id in it.cities }
             val isSelected = city.id == selectedCityId
@@ -361,9 +365,10 @@ fun PowerGridBoardCanvas(
             if (isViewerCity) {
                 drawCircle(PowerGridTokens.playerColor(viewer!!.colorHex).copy(alpha = 0.35f), radius = radius * 1.65f, center = center)
             }
-            drawCircle(cityFill, radius = radius, center = center)
+            drawCircle(cityFill.copy(alpha = if (cityActive) 1f else 0.35f), radius = radius, center = center)
             drawCircle(
                 color = when {
+                    !cityActive -> cityStroke.copy(alpha = 0.28f)
                     isSelected -> accent
                     inPreview -> boardEdgeActive
                     isViewerCity -> PowerGridTokens.playerColor(viewer!!.colorHex)
@@ -374,7 +379,7 @@ fun PowerGridBoardCanvas(
                 center = center,
                 style = Stroke(
                     width = if (isSelected || inPreview) 3.dp.toPx() else 1.8.dp.toPx(),
-                    pathEffect = if (city.external && state.step < graph.spec.rules.externalCitiesFromStep) {
+                    pathEffect = if (!cityActive || (city.external && state.step < graph.spec.rules.externalCitiesFromStep)) {
                         PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
                     } else {
                         null

@@ -353,7 +353,7 @@ fun GuildLobbyBottomBar(
                     text = ctaLabel,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.4.sp,
+                        letterSpacing = localizedLetterSpacing(0.4.sp),
                     ),
                     color = IvoryCardSurface,
                     maxLines = 1,
@@ -690,7 +690,7 @@ fun GuildMenuSectionHeader(
             text = title,
             style = MaterialTheme.typography.labelMedium.copy(
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 0.6.sp,
+                letterSpacing = localizedLetterSpacing(0.6.sp),
             ),
             color = BurnishedGold,
         )

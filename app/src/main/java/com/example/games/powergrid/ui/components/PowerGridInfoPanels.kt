@@ -184,11 +184,27 @@ fun PowerGridOperatingNotePanel(
                 fontSize = 9.5.sp,
                 lineHeight = 13.sp,
             )
+            val mapSpec = com.example.games.powergrid.data.PowerGridMapCatalog.specFor(state.map)
+            if (state.activeRegionIndices.isNotEmpty() && state.activeRegionIndices.size < mapSpec.regions.size) {
+                val activeNames = mapSpec.regions
+                    .filter { it.index in state.activeRegionIndices }
+                    .joinToString(" · ") { if (strings.isPersian) it.nameFa else it.nameEn }
+                Text(
+                    text = strings.t(
+                        "Active regions (${state.activeRegionIndices.size}/${mapSpec.regions.size}): $activeNames",
+                        "مناطق فعال (${strings.digits(state.activeRegionIndices.size)}/${strings.digits(mapSpec.regions.size)}): $activeNames",
+                    ),
+                    color = PowerGridTokens.accentGold,
+                    fontSize = 9.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
             if (state.modules.isNotEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(9.dp),
                     color = PowerGridTokens.Copper.copy(alpha = 0.12f),
-                    border = BorderStroke(0.8.dp, PowerGridTokens.CopperBright.copy(alpha = 0.42f)),
+                    border = BorderStroke(0.9.dp, PowerGridTokens.uiBorder),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(

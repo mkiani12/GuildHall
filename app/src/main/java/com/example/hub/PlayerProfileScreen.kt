@@ -749,7 +749,7 @@ private fun OwnAuthenticatedProfileContent(
                                         text = if (copiedCode) strings.codeCopiedNotice else friendCode,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontWeight = FontWeight.ExtraBold,
-                                            letterSpacing = 1.sp,
+                                            letterSpacing = if (copiedCode && strings.isPersian) 0.sp else 1.sp,
                                         ),
                                         color = IvoryCardSurface,
                                     )

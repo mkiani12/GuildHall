@@ -132,7 +132,7 @@ fun TradeDeskPanel(
             return
         }
 
-        // Done Trading status strip (only shown in Full-Screen since PhaseActionBar already pins Done Trading in Split View)
+        // Done Trading status strip (only shown in Full-Screen since the Split View dock already pins Done Trading)
         if (showDoneTradingHeader) {
             Surface(
                 shape = RoundedCornerShape(12.dp),

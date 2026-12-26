@@ -373,7 +373,7 @@ fun EndGameVictoryOverlay(
                                             text = "${strings.year6Complete} · ${strings.victoryChampionRibbon}",
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontWeight = FontWeight.ExtraBold,
-                                                letterSpacing = 0.5.sp,
+                                                letterSpacing = if (strings.isPersian) 0.sp else 0.5.sp,
                                             ),
                                             color = BurnishedGoldBright,
                                             maxLines = 1,
@@ -545,7 +545,7 @@ fun EndGameVictoryOverlay(
                                     Text(
                                         text = strings.victoryFinalScoreLabel,
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            letterSpacing = 1.sp,
+                                            letterSpacing = if (strings.isPersian) 0.sp else 1.sp,
                                             fontWeight = FontWeight.Bold,
                                         ),
                                         color = BurnishedGoldBright,
@@ -597,7 +597,7 @@ fun EndGameVictoryOverlay(
                                 text = strings.victoryWinnerStatsHeader,
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 0.6.sp,
+                                    letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                                 ),
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -737,7 +737,7 @@ fun EndGameVictoryOverlay(
                                     text = strings.victoryTableHighlights,
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.5.sp,
+                                        letterSpacing = if (strings.isPersian) 0.sp else 0.5.sp,
                                     ),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -773,7 +773,7 @@ fun EndGameVictoryOverlay(
                                 text = strings.victoryStandingsHeader,
                                 style = MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 0.6.sp,
+                                    letterSpacing = if (strings.isPersian) 0.sp else 0.6.sp,
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )

@@ -520,9 +520,15 @@ class NearbyConnectionsManager(context: Context) {
     private val endpointAuth = NearbyEndpointAuthRegistry()
     // Host-side one-time 128-bit connection challenges keyed by endpointId (SEC-01)
     private val pendingHostChallenges = java.util.concurrent.ConcurrentHashMap<String, String>()
+    // Per-link UKEY2/ECDH channel binding token captured in onConnectionInitiated to block MITM relay (SEC-01)
+    private val endpointChannelBindings = java.util.concurrent.ConcurrentHashMap<String, String>()
     // Guest-side pending cached token awaiting host HELLO_CHALLENGE so raw tokens are never sent in plaintext
     @Volatile
     private var pendingGuestChallengeToken: String? = null
+    // Buffers a HELLO_CHALLENGE that arrives before onConnectionResult initializes pendingGuestChallengeToken
+    @Volatile
+    private var pendingIncomingChallenge: Pair<String, String>? = null
+    private var guestChallengeRetryJob: Job? = null
     // Guest-side cache of host-issued session tokens keyed by "$gameId|$hostPlayerId|$sessionNonce"
     private val guestSessionTokensByHost = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -585,35 +591,42 @@ class NearbyConnectionsManager(context: Context) {
                 val rawPacket = packetAdapter.fromJson(json) ?: return
                 val packet = sanitizeIncomingPacket(rawPacket)
 
+                if (packet.type == "HELLO_CHALLENGE_REQ") {
+                    if (
+                        _state.value.role == NearbyRole.HOST &&
+                        endpointId in _state.value.connectedEndpoints &&
+                        packet.gameId == activeGameId
+                    ) {
+                        val challenge = pendingHostChallenges.computeIfAbsent(endpointId) {
+                            NearbyEndpointAuthRegistry.generateSecureSessionToken()
+                        }
+                        sendPacket(
+                            endpointId,
+                            NearbyWirePacket(
+                                type = "HELLO_CHALLENGE",
+                                gameId = activeGameId,
+                                authChallenge = challenge,
+                            ),
+                        )
+                    }
+                    return
+                }
+
                 if (packet.type == "HELLO_CHALLENGE") {
                     if (
                         _state.value.role == NearbyRole.GUEST &&
-                        endpointId == _state.value.hostEndpointId &&
                         packet.gameId == activeGameId
                     ) {
                         val challenge = packet.authChallenge?.takeIf { it.isNotBlank() }
+                        val hostEp = _state.value.hostEndpointId
                         val cachedToken = pendingGuestChallengeToken
-                        if (challenge != null && cachedToken != null) {
-                            pendingGuestChallengeToken = null
-                            val proof = NearbyEndpointAuthRegistry.computeTokenProof(
-                                sessionToken = cachedToken,
-                                challenge = challenge,
-                                gameId = activeGameId,
-                                playerId = localPlayerId,
-                            )
-                            sendPacket(
-                                endpointId,
-                                NearbyWirePacket(
-                                    type = "HELLO",
-                                    gameId = activeGameId,
-                                    senderName = localPlayerName,
-                                    senderPlayerId = localPlayerId,
-                                    senderAvatarId = localAvatarId,
-                                    senderOnlineUid = null,
-                                    sessionToken = null,
-                                    tokenProof = proof,
-                                ),
-                            )
+                        if (challenge != null) {
+                            if (hostEp != null && endpointId == hostEp && cachedToken != null) {
+                                sendGuestChallengeHello(endpointId, cachedToken, challenge)
+                            } else if (hostEp == null || endpointId == hostEp) {
+                                // Challenge arrived ahead of onConnectionResult; buffer until token is resolved.
+                                pendingIncomingChallenge = endpointId to challenge
+                            }
                         }
                     }
                     return
@@ -656,6 +669,7 @@ class NearbyConnectionsManager(context: Context) {
                         }
                         val pid = packet.senderPlayerId?.takeIf { it.isNotBlank() }?.take(64) ?: endpointId
                         val hostChallenge = pendingHostChallenges.remove(endpointId)
+                        val channelBinding = endpointChannelBindings[endpointId].orEmpty()
                         when (
                             val auth = endpointAuth.authenticateHello(
                                 endpointId = endpointId,
@@ -664,6 +678,7 @@ class NearbyConnectionsManager(context: Context) {
                                 challenge = hostChallenge,
                                 tokenProof = packet.tokenProof,
                                 gameId = activeGameId,
+                                channelBinding = channelBinding,
                             )
                         ) {
                             is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected -> {
@@ -805,6 +820,7 @@ class NearbyConnectionsManager(context: Context) {
 
     fun disconnectEndpoint(endpointId: String) {
         pendingHostChallenges.remove(endpointId)
+        endpointChannelBindings.remove(endpointId)
         val removedPid = endpointAuth.removeEndpoint(endpointId)
         _state.value = _state.value.copy(
             connectedEndpoints = _state.value.connectedEndpoints - endpointId,
@@ -942,6 +958,7 @@ class NearbyConnectionsManager(context: Context) {
         override fun onConnectionInitiated(endpointId: String, info: ConnectionInfo) {
             val friendlyName = NearbyTableBeacon.extractDisplayName(info.endpointName)
             pendingEndpointNames[endpointId] = friendlyName
+            endpointChannelBindings[endpointId] = encodeChannelBinding(info)
             val currentCount = _state.value.connectedEndpoints.size
             val maxGuests = (GameCatalog.gameById(activeGameId)?.maxPlayers ?: 5) - 1
             // While a match is live, allow bounded provisional reconnect slots so returning players
@@ -949,6 +966,7 @@ class NearbyConnectionsManager(context: Context) {
             // permitting unbounded provisional connection floods.
             val effectiveMax = if (hostInMatch) (maxGuests * 2 + 2).coerceAtLeast(4) else maxGuests
             if (_state.value.role == NearbyRole.HOST && currentCount >= effectiveMax) {
+                endpointChannelBindings.remove(endpointId)
                 client.rejectConnection(endpointId)
                 return
             }
@@ -1013,8 +1031,17 @@ class NearbyConnectionsManager(context: Context) {
                         }
                         if (cachedToken != null) {
                             pendingGuestChallengeToken = cachedToken
+                            val buffered = pendingIncomingChallenge
+                            if (buffered != null && buffered.first == endpointId) {
+                                pendingIncomingChallenge = null
+                                sendGuestChallengeHello(endpointId, cachedToken, buffered.second)
+                            } else {
+                                scheduleGuestChallengeRequestRetries(endpointId)
+                            }
                         } else {
                             pendingGuestChallengeToken = null
+                            pendingIncomingChallenge = null
+                            guestChallengeRetryJob?.cancel()
                             sendPacket(
                                 endpointId,
                                 NearbyWirePacket(
@@ -1065,6 +1092,13 @@ class NearbyConnectionsManager(context: Context) {
             val name = _state.value.connectedEndpoints[endpointId] ?: "Player"
             val updated = _state.value.connectedEndpoints - endpointId
             val lostHost = _state.value.hostEndpointId == endpointId
+            pendingHostChallenges.remove(endpointId)
+            endpointChannelBindings.remove(endpointId)
+            if (lostHost) {
+                pendingGuestChallengeToken = null
+                pendingIncomingChallenge = null
+                guestChallengeRetryJob?.cancel()
+            }
             val disconnectInfo = endpointAuth.onEndpointDisconnected(endpointId)
             val removedPid = disconnectInfo.playerId
             val wasStaleReplacedEndpoint = disconnectInfo.wasStaleReplacedEndpoint
@@ -1208,7 +1242,67 @@ class NearbyConnectionsManager(context: Context) {
      * eliminate periodic radio channel-hopping ping spikes. Advertising auto-resumes the
      * instant any guest disconnects so 1-tap reconnect stays seamless.
      */
-    fun updateHostMatchStatus(inMatch: Boolean) {
+    private fun encodeChannelBinding(info: ConnectionInfo): String {
+        val raw = runCatching { info.rawAuthenticationToken }.getOrNull()
+        if (raw != null && raw.isNotEmpty()) {
+            val hex = "0123456789abcdef".toCharArray()
+            val chars = CharArray(raw.size * 2)
+            for (i in raw.indices) {
+                val v = raw[i].toInt() and 0xFF
+                chars[i * 2] = hex[v ushr 4]
+                chars[i * 2 + 1] = hex[v and 0x0F]
+            }
+            return String(chars)
+        }
+        return runCatching { info.authenticationDigits }.getOrNull().orEmpty().trim()
+    }
+
+    private fun sendGuestChallengeHello(endpointId: String, cachedToken: String, challenge: String) {
+        pendingGuestChallengeToken = null
+        pendingIncomingChallenge = null
+        guestChallengeRetryJob?.cancel()
+        val channelBinding = endpointChannelBindings[endpointId].orEmpty()
+        val proof = NearbyEndpointAuthRegistry.computeTokenProof(
+            sessionToken = cachedToken,
+            challenge = challenge,
+            gameId = activeGameId,
+            playerId = localPlayerId,
+            channelBinding = channelBinding,
+        )
+        sendPacket(
+            endpointId,
+            NearbyWirePacket(
+                type = "HELLO",
+                gameId = activeGameId,
+                senderName = localPlayerName,
+                senderPlayerId = localPlayerId,
+                senderAvatarId = localAvatarId,
+                senderOnlineUid = null,
+                sessionToken = null,
+                tokenProof = proof,
+            ),
+        )
+    }
+
+    private fun scheduleGuestChallengeRequestRetries(endpointId: String) {
+        guestChallengeRetryJob?.cancel()
+        guestChallengeRetryJob = ioScope.launch {
+            repeat(2) {
+                delay(650L)
+                if (pendingGuestChallengeToken == null) return@launch
+                if (_state.value.role != NearbyRole.GUEST || _state.value.hostEndpointId != endpointId) return@launch
+                sendPacket(
+                    endpointId,
+                    NearbyWirePacket(
+                        type = "HELLO_CHALLENGE_REQ",
+                        gameId = activeGameId,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun updateHostMatchStatus(inMatch: Boolean, resumeLobbyAdvertising: Boolean = false) {
         if (_state.value.role != NearbyRole.HOST) return
         hostInMatch = inMatch
         if (inMatch) {
@@ -1223,11 +1317,14 @@ class NearbyConnectionsManager(context: Context) {
         } else {
             expectedMatchGuestCount = 0
             endpointAuth.clearMatchSeatLock()
-            hostSessionNonce = NearbyEndpointAuthRegistry.generateSecureSessionToken().take(12)
             radioLifecycleJob?.cancel()
             runCatching { client.stopAdvertising() }
-            val token = ++radioOperationToken
-            launchHostBeaconAdvertising(token = token, attempt = 0, initialDelayMs = RADIO_SETTLE_DELAY_MS)
+            _state.value = _state.value.copy(advertising = false)
+            if (resumeLobbyAdvertising) {
+                hostSessionNonce = NearbyEndpointAuthRegistry.generateSecureSessionToken().take(12)
+                val token = ++radioOperationToken
+                launchHostBeaconAdvertising(token = token, attempt = 0, initialDelayMs = RADIO_SETTLE_DELAY_MS)
+            }
         }
     }
 
@@ -1531,7 +1628,11 @@ class NearbyConnectionsManager(context: Context) {
         pendingSessionNonces.clear()
         pendingInMatchFlags.clear()
         pendingHostChallenges.clear()
+        endpointChannelBindings.clear()
         pendingGuestChallengeToken = null
+        pendingIncomingChallenge = null
+        guestChallengeRetryJob?.cancel()
+        guestChallengeRetryJob = null
         endpointAuth.reset()
         hostInMatch = false
         expectedMatchGuestCount = 0

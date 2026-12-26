@@ -204,7 +204,7 @@ fun GuildCoinWalletPill(
                     text = strings.digits(animatedCoins),
                     style = MaterialTheme.typography.titleSmall.copy(
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.4.sp,
+                        letterSpacing = if (strings.isPersian) 0.sp else 0.4.sp,
                     ),
                     color = BurnishedGoldBright,
                 )

@@ -987,7 +987,7 @@ fun WalkieTalkieFloatingOverlay(
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 8.sp,
                             fontWeight = FontWeight.Black,
-                            letterSpacing = 0.4.sp,
+                            letterSpacing = if (strings.isPersian) 0.sp else 0.4.sp,
                         ),
                         color = if (uiState.isTransmitting || isPrivate || isRingingIn) IvoryCardSurface else MahoganyInk,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
