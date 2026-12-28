@@ -207,10 +207,12 @@ fun DowFramedCardArtBanner(
             .border(1.dp, borderColor, shape)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
     ) {
-        Image(
-            painter = painterResource(id = artRes),
+        com.example.core.ui.AsyncDrawableImage(
+            resId = artRes,
             contentDescription = contentDescription,
             contentScale = contentScale,
+            placeholderColor = DeadOfWinterPalette.FrostTableNight,
+            targetHeightDp = height,
             modifier = Modifier.fillMaxSize(),
         )
         if (tintGlaze != Color.Transparent) {

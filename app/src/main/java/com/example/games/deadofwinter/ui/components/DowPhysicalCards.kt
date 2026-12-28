@@ -550,10 +550,13 @@ fun DowPhysicalCrisisCard(
                         .border(1.5.dp, BurnishedGold, RoundedCornerShape(8.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Image(
-                        painter = painterResource(R.drawable.img_dow_cardback),
+                    com.example.core.ui.AsyncDrawableImage(
+                        resId = R.drawable.img_dow_cardback,
                         contentDescription = strings.crisis,
                         contentScale = ContentScale.Crop,
+                        placeholderColor = DeadOfWinterPalette.FrostTableNight,
+                        targetWidthDp = 58.dp,
+                        targetHeightDp = 82.dp,
                         modifier = Modifier.fillMaxSize(),
                     )
                     Surface(shape = CircleShape, color = DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.85f)) {
@@ -634,10 +637,13 @@ fun DowSecretObjectiveCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Image(
-                    painter = painterResource(R.drawable.img_dow_cardback),
+                com.example.core.ui.AsyncDrawableImage(
+                    resId = R.drawable.img_dow_cardback,
                     contentDescription = strings.secretObjective,
                     contentScale = ContentScale.Crop,
+                    placeholderColor = DeadOfWinterPalette.SecretHeaderObsidian,
+                    targetWidthDp = 44.dp,
+                    targetHeightDp = 60.dp,
                     modifier = Modifier
                         .size(width = 44.dp, height = 60.dp)
                         .clip(RoundedCornerShape(6.dp))

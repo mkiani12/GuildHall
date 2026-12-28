@@ -111,10 +111,13 @@ private fun DowSurvivorIllustratedPortrait(
         .semantics { contentDescription = displayName }
 
     if (generatedRes != null) {
-        Image(
-            painter = painterResource(generatedRes),
+        com.example.core.ui.AsyncDrawableImage(
+            resId = generatedRes,
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            placeholderColor = standeeColor.copy(alpha = 0.24f),
+            targetWidthDp = size,
+            targetHeightDp = size,
             modifier = portraitModifier,
         )
         return

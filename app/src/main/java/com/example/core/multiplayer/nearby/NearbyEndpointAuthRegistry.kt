@@ -120,8 +120,8 @@ class NearbyEndpointAuthRegistry(
         tokenProof: String? = null,
         gameId: String = "",
         channelBinding: String = "",
-        allowDirectToken: Boolean = true,
-        requireChannelBinding: Boolean = false,
+        allowDirectToken: Boolean = false,
+        requireChannelBinding: Boolean = true,
     ): HelloAuthResult {
         val cleanEndpoint = endpointId.trim()
         val cleanPid = claimedPlayerId.trim().take(64)

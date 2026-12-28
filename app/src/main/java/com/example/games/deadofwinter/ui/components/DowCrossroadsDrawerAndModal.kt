@@ -433,10 +433,11 @@ fun DowCrossroadsDeckDrawer(
                                             shadowElevation = 6.dp,
                                         ) {
                                             Box(modifier = Modifier.fillMaxSize()) {
-                                                Image(
-                                                    painter = painterResource(R.drawable.img_dow_cardback),
+                                                com.example.core.ui.AsyncDrawableImage(
+                                                    resId = R.drawable.img_dow_cardback,
                                                     contentDescription = strings.crossroads,
                                                     contentScale = ContentScale.Crop,
+                                                    placeholderColor = DeadOfWinterPalette.FrostTableSlate,
                                                     modifier = Modifier.fillMaxSize(),
                                                 )
                                                 Box(

@@ -278,8 +278,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
     private var onlineWatchdogJob: Job? = null
     private var latestOnlineRoom: OnlineRoomSummary? = null
     private val onlineMemberLastSeenMs = mutableMapOf<String, Long>()
-    private var lastOnlineReclaimRequestMs = 0L
-    private var lastOnlineReclaimRoomCode: String? = null
+    private val onlineReclaimThrottle = OnlineReclaimThrottle()
     private val processedOnlineActionIds = mutableSetOf<String>()
     private val recordedCompletedSessionIds = mutableSetOf<String>()
     private val isStartingOnlineMatch = AtomicBoolean(false)
@@ -3001,17 +3000,35 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         if (room.hostUid == uid) return
         val repo = getFirestoreRepo() ?: return
         val nowMs = System.currentTimeMillis()
-        if (lastOnlineReclaimRoomCode == room.roomCode && nowMs - lastOnlineReclaimRequestMs < 3_000L) return
-        lastOnlineReclaimRoomCode = room.roomCode
-        lastOnlineReclaimRequestMs = nowMs
+        if (!onlineReclaimThrottle.tryAcquire(room.roomCode, nowMs)) return
         viewModelScope.launch {
             val result = repo.submitRawRoomAction(
                 room = room,
                 actionType = DowActionTypes.RECLAIM_SEAT,
                 payloadMap = mapOf("ts" to nowMs),
             )
-            if (result.isFailure && lastOnlineReclaimRoomCode == room.roomCode) {
-                lastOnlineReclaimRequestMs = 0L
+            if (result.isFailure) {
+                onlineReclaimThrottle.onSubmitFailure(room.roomCode)
+            }
+        }
+    }
+
+    internal class OnlineReclaimThrottle(private val cooldownMs: Long = 3_000L) {
+        private var lastRoomCode: String? = null
+        private var lastRequestMs: Long = 0L
+
+        fun tryAcquire(roomCode: String, nowMs: Long): Boolean {
+            if (lastRoomCode == roomCode && lastRequestMs > 0L && nowMs - lastRequestMs < cooldownMs) {
+                return false
+            }
+            lastRoomCode = roomCode
+            lastRequestMs = nowMs
+            return true
+        }
+
+        fun onSubmitFailure(roomCode: String) {
+            if (lastRoomCode == roomCode) {
+                lastRequestMs = 0L
             }
         }
     }

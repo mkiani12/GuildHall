@@ -307,10 +307,13 @@ fun DowCrisisBoardOverlay(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (contributedCount >= 3) {
-                                        Image(
-                                            painter = painterResource(R.drawable.img_dow_cardback),
+                                        com.example.core.ui.AsyncDrawableImage(
+                                            resId = R.drawable.img_dow_cardback,
                                             contentDescription = null,
                                             contentScale = ContentScale.Crop,
+                                            placeholderColor = DeadOfWinterPalette.FrostTableNight,
+                                            targetWidthDp = 68.dp,
+                                            targetHeightDp = 94.dp,
                                             modifier = Modifier
                                                 .size(width = 68.dp, height = 94.dp)
                                                 .offset(x = (-6).dp, y = 4.dp)
@@ -320,10 +323,13 @@ fun DowCrisisBoardOverlay(
                                         )
                                     }
                                     if (contributedCount >= 2) {
-                                        Image(
-                                            painter = painterResource(R.drawable.img_dow_cardback),
+                                        com.example.core.ui.AsyncDrawableImage(
+                                            resId = R.drawable.img_dow_cardback,
                                             contentDescription = null,
                                             contentScale = ContentScale.Crop,
+                                            placeholderColor = DeadOfWinterPalette.FrostTableNight,
+                                            targetWidthDp = 68.dp,
+                                            targetHeightDp = 94.dp,
                                             modifier = Modifier
                                                 .size(width = 68.dp, height = 94.dp)
                                                 .offset(x = 5.dp, y = 2.dp)
@@ -339,10 +345,13 @@ fun DowCrisisBoardOverlay(
                                             .border(1.8.dp, BurnishedGoldBright, RoundedCornerShape(10.dp)),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Image(
-                                            painter = painterResource(R.drawable.img_dow_cardback),
+                                        com.example.core.ui.AsyncDrawableImage(
+                                            resId = R.drawable.img_dow_cardback,
                                             contentDescription = strings.crisis,
                                             contentScale = ContentScale.Crop,
+                                            placeholderColor = DeadOfWinterPalette.FrostTableNight,
+                                            targetWidthDp = 72.dp,
+                                            targetHeightDp = 100.dp,
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                         Surface(

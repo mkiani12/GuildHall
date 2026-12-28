@@ -51,7 +51,6 @@ class DowGeneratedArtWiringTest {
             R.drawable.img_dow_token_noise,
             R.drawable.img_dow_token_bleed,
             R.drawable.img_dow_token_frostbite,
-            R.drawable.img_dow_token_despair,
             R.drawable.img_dow_die_face_bite,
             R.drawable.img_dow_die_face_frostbite,
             R.drawable.img_dow_die_face_wound,

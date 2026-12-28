@@ -1949,7 +1949,7 @@ private fun LazyListScope.chinatownDockTradeItems(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 38.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("chinatown_send_trade_offer_btn"),
                     ) {
                         Icon(Icons.Default.Handshake, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -2609,7 +2609,7 @@ private fun DockPinnedPhaseCta(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 38.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("confirm_keep_lots_button"),
                 ) {
                     Text(
@@ -2644,7 +2644,7 @@ private fun DockPinnedPhaseCta(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 38.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("draw_shops_button"),
                 ) {
                     Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -2683,7 +2683,7 @@ private fun DockPinnedPhaseCta(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 38.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("done_trading_button"),
                 ) {
                     Text(
@@ -2716,7 +2716,7 @@ private fun DockPinnedPhaseCta(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 38.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("done_building_button"),
                 ) {
                     Text(
@@ -2753,7 +2753,7 @@ private fun DockPinnedPhaseCta(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 38.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("dock_advance_after_income_button"),
                 ) {
                     Text(

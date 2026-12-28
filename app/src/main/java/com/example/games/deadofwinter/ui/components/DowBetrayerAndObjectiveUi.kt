@@ -187,10 +187,13 @@ fun DowHiddenObjectiveFlipCard(
                         .clip(RoundedCornerShape(8.dp))
                         .border(1.4.dp, BurnishedGoldBright, RoundedCornerShape(8.dp)),
                 ) {
-                    Image(
-                        painter = painterResource(R.drawable.img_dow_cardback),
+                    com.example.core.ui.AsyncDrawableImage(
+                        resId = R.drawable.img_dow_cardback,
                         contentDescription = strings.secretObjective,
                         contentScale = ContentScale.Crop,
+                        placeholderColor = DeadOfWinterPalette.FrostTableNight,
+                        targetWidthDp = 48.dp,
+                        targetHeightDp = 66.dp,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

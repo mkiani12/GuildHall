@@ -428,10 +428,12 @@ private fun HokmStatsEmptyStateCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Image(
-                painter = painterResource(R.drawable.img_hokm_icon_royal),
+            com.example.core.ui.AsyncDrawableImage(
+                resId = R.drawable.img_hokm_icon_royal,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                targetWidthDp = 58.dp,
+                targetHeightDp = 58.dp,
                 modifier = Modifier
                     .size(58.dp)
                     .clip(RoundedCornerShape(14.dp))

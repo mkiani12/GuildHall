@@ -1195,7 +1195,7 @@ fun MarsRulesCodexDialog(
                             ),
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 38.dp),
+                                .heightIn(min = 48.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
                                 Text(

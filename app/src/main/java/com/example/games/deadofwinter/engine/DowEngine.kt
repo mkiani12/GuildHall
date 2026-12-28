@@ -1355,9 +1355,7 @@ object DowEngine {
         val requiresLocalSurvivor = item.playEffect == DowPlayEffect.ADD_BARRICADE ||
             item.playEffect == DowPlayEffect.KILL_ZOMBIE ||
             item.playEffect == DowPlayEffect.DRAW_ITEM
-        val isRaxxonDraw = item.playEffect == DowPlayEffect.DRAW_ITEM &&
-            item.deck.equals(DowBoard.RAXXON, ignoreCase = true) &&
-            DowBoard.RAXXON in state.locations
+        val isRaxxonDraw = isRaxxonDrawItem(state, item)
         if (requestedLocationId != null && requiresLocalSurvivor && !isRaxxonDraw) {
             if (requestedLocationId !in livingLocations) {
                 return reject(state, "You must have a living survivor at that location.")
@@ -1368,6 +1366,7 @@ object DowEngine {
         } else {
             requestedLocationId?.takeIf { it in livingLocations }
                 ?: player.survivorById(action.survivorId)?.takeIf { !it.isDead }?.locationId
+                ?: player.survivorById(action.targetSurvivorId)?.takeIf { !it.isDead }?.locationId
                 ?: player.livingSurvivors().firstOrNull()?.locationId
                 ?: DowBoard.COLONY_ID
         }
@@ -1389,11 +1388,13 @@ object DowEngine {
         }
         val itemActorSurvivor = s.playerById(player.id)?.let { currentP ->
             currentP.survivorById(action.survivorId)?.takeIf { !it.isDead }
+                ?: currentP.survivorById(action.targetSurvivorId)?.takeIf { !it.isDead }
+                ?: requestedLocationId?.let { loc -> currentP.livingSurvivors().firstOrNull { it.locationId == loc } }
                 ?: currentP.livingSurvivors().firstOrNull { it.locationId == resolvedLocationId }
                 ?: currentP.livingSurvivors().firstOrNull()
         }
         val itemExposureRolls = mutableListOf<DowDiceRoll>()
-        if ((item.id == "raxxon_pill" || item.id.startsWith("raxxon_pill_")) && itemActorSurvivor != null) {
+        if (isRaxxonPillItem(item) && itemActorSurvivor != null) {
             s = resolveExposureInto(
                 state = s,
                 playerId = player.id,
@@ -2522,9 +2523,23 @@ object DowEngine {
             val holder = target.livingSurvivors().firstOrNull { itemId in it.equippedItemIds }
             if (!inHand && holder == null) return reject(state, "That card is not in ${target.name}'s hand or gear.")
         }
-        val resolved = giveRequestedCard(state, request, itemId, fromSurvivorId, random)
-        return DowActionOutcome(state = resolved, newLogEntries = resolved.log.takeLast(4))
+        val requestRolls = mutableListOf<DowDiceRoll>()
+        val resolved = giveRequestedCard(state, request, itemId, fromSurvivorId, random, requestRolls)
+        return DowActionOutcome(
+            state = resolved,
+            rolls = requestRolls,
+            gameEnded = resolved.isOver(),
+            newLogEntries = resolved.log.takeLast(4),
+        )
     }
+
+    private fun isRaxxonDrawItem(state: DowGameState, item: DowItemDef): Boolean =
+        item.playEffect == DowPlayEffect.DRAW_ITEM &&
+            item.deck.equals(DowBoard.RAXXON, ignoreCase = true) &&
+            DowBoard.RAXXON in state.locations
+
+    private fun isRaxxonPillItem(item: DowItemDef): Boolean =
+        item.id == "raxxon_pill" || item.id.startsWith("raxxon_pill_")
 
     /**
      * Rulebook Request: the given card is revealed and IMMEDIATELY played by the requester
@@ -2537,6 +2552,7 @@ object DowEngine {
         itemId: String,
         fromSurvivorId: String? = null,
         random: Random = Random(0),
+        rolls: MutableList<DowDiceRoll> = mutableListOf(),
     ): DowGameState {
         val target = state.playerById(request.targetPlayerId) ?: return state.copy(pendingCardRequest = null)
         val requester = state.playerById(request.requesterId) ?: return state.copy(pendingCardRequest = null)
@@ -2559,9 +2575,10 @@ object DowEngine {
         }
         var s = replacePlayer(state, updatedTarget)
         var req = s.playerById(requester.id) ?: requester
-        val actor = req.livingSurvivors().firstOrNull { it.locationId == request.locationId }
+        val actor = req.survivorById(request.requesterSurvivorId)?.takeIf { !it.isDead && it.locationId == request.locationId }
+            ?: req.livingSurvivors().firstOrNull { it.locationId == request.locationId }
+            ?: req.survivorById(request.requesterSurvivorId)?.takeIf { !it.isDead }
             ?: req.livingSurvivors().firstOrNull()
-            ?: req.survivorById(request.requesterSurvivorId)
         val actorName = actor?.let { DowContent.survivorById(it.cardId)?.name } ?: "a survivor"
         s = s.copy(pendingCardRequest = null)
         if (item == null) {
@@ -2584,6 +2601,7 @@ object DowEngine {
         // Non-equip cards resolve immediately as if played by the requester. Fuel cards cannot be
         // banked: they are played now (to waste) instead of entering the hand.
         req = s.playerById(requester.id) ?: req
+        val effectiveLocationId = if (isRaxxonDrawItem(s, item)) DowBoard.RAXXON else request.locationId
         if (item.playEffect != DowPlayEffect.NONE && item.playEffect != DowPlayEffect.FUEL_MOVE && item.playEffect != DowPlayEffect.ATTACK_BONUS) {
             s = applyItemEffect(
                 s,
@@ -2595,13 +2613,24 @@ object DowEngine {
                     itemId = itemId,
                     survivorId = actor?.instanceId ?: request.requesterSurvivorId,
                     targetSurvivorId = actor?.instanceId ?: request.requesterSurvivorId,
-                    locationId = request.locationId,
+                    locationId = effectiveLocationId,
                     entranceIndex = -1,
                 ),
                 random,
             )
         }
         s = addToWaste(s, itemId, req.isExiled)
+        if (isRaxxonPillItem(item) && actor != null) {
+            s = resolveExposureInto(
+                state = s,
+                playerId = req.id,
+                survivorId = actor.instanceId,
+                cause = DowExposureCause.SEARCH_RAXXON,
+                random = random,
+                kindOverride = null,
+                rolls = rolls,
+            )
+        }
         s = log(
             s,
             "${target.name} gives $itemName to ${requester.name} — revealed and played immediately: ${item.text.ifBlank { item.name }}",

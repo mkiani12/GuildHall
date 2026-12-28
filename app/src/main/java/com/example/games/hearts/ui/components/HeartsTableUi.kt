@@ -2107,7 +2107,7 @@ fun HeartsFloatingActionDock(
                                     },
                                     border = BorderStroke(1.dp, IvoryCardSurface.copy(alpha = 0.45f)),
                                     modifier = Modifier
-                                        .heightIn(min = 36.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("hearts_pass_clear_btn"),
                                 ) {
                                     Text(

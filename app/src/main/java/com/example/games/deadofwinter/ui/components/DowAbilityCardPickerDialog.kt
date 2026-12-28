@@ -155,7 +155,7 @@ fun DowAbilityCardPickerDialog(
                             onClick = onDismiss,
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 44.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("dow_ability_card_cancel"),
                         ) {
                             Text(strings.t("Cancel", "انصراف"))
@@ -166,7 +166,7 @@ fun DowAbilityCardPickerDialog(
                             colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = ImperialJade),
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 44.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("dow_ability_card_single_confirm"),
                         ) {
                             Text(strings.t("Use the only card", "استفاده از تنها کارت"), maxLines = 1)

@@ -1260,7 +1260,7 @@ fun GamePreparationMapDock(
                                         cornerRadius = 14.dp,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .heightIn(min = 46.dp)
+                                            .heightIn(min = 48.dp)
                                             .testTag("prep_roll_all_btn"),
                                     ) {
                                         Icon(Icons.Default.Casino, contentDescription = null, tint = IvoryCardSurface)

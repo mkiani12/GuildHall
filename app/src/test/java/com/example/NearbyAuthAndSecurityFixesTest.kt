@@ -72,8 +72,29 @@ class NearbyAuthAndSecurityFixesTest {
         assertTrue(hijackAfterDisconnect is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected)
         assertNull(registry.endpointForPlayer("p1"))
 
-        // 6. Authentic Alice reconnects on a new endpoint with her host-issued token and succeeds
-        val aliceReconnect = registry.authenticateHello("ep_alice_2", "p1", presentedToken = aliceAccepted.sessionToken)
+        // 6. Secure-by-default rejects raw direct token without channel-bound proof, while
+        //    authentic Alice reconnects cleanly using a channel-bound challenge proof.
+        val rawDirectRejected = registry.authenticateHello("ep_alice_2", "p1", presentedToken = aliceAccepted.sessionToken)
+        assertTrue(rawDirectRejected is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected)
+
+        val reconnectChallenge = "chal_alice_reconnect"
+        val reconnectChannel = "ukey2:alice_reconnect"
+        val reconnectProof = NearbyEndpointAuthRegistry.computeTokenProof(
+            sessionToken = aliceAccepted.sessionToken,
+            challenge = reconnectChallenge,
+            gameId = "chinatown_1965",
+            playerId = "p1",
+            channelBinding = reconnectChannel,
+        )
+        val aliceReconnect = registry.authenticateHello(
+            endpointId = "ep_alice_2",
+            claimedPlayerId = "p1",
+            presentedToken = null,
+            challenge = reconnectChallenge,
+            tokenProof = reconnectProof,
+            gameId = "chinatown_1965",
+            channelBinding = reconnectChannel,
+        )
         assertTrue(aliceReconnect is NearbyEndpointAuthRegistry.HelloAuthResult.Accepted)
         assertEquals("ep_alice_2", registry.endpointForPlayer("p1"))
         assertEquals("p1", registry.playerForEndpoint("ep_alice_2"))

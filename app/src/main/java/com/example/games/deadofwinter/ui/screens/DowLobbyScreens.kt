@@ -1049,7 +1049,7 @@ fun DowNearbyLobbyScreen(
                                     viewModel.addNearbyBot()
                                 },
                                 modifier = Modifier
-                                    .heightIn(min = 44.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("dow_nearby_add_bot_btn"),
                             ) {
                                 Icon(Icons.Default.SmartToy, contentDescription = null, modifier = Modifier.size(16.dp))

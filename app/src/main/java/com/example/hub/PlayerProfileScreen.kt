@@ -1549,10 +1549,13 @@ private fun HokmProfileStatsTeaserCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Image(
-                    painter = painterResource(R.drawable.img_hokm_icon_royal),
+                com.example.core.ui.AsyncDrawableImage(
+                    resId = R.drawable.img_hokm_icon_royal,
                     contentDescription = if (isFa) "آمار حُکم" else "Persian Hokm Stats",
                     contentScale = ContentScale.Crop,
+                    placeholderColor = HokmPalette.SapphireCarpetBase,
+                    targetWidthDp = 46.dp,
+                    targetHeightDp = 46.dp,
                     modifier = Modifier
                         .size(46.dp)
                         .clip(RoundedCornerShape(12.dp))

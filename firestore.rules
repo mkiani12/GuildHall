@@ -151,12 +151,18 @@ service cloud.firestore {
       return templateId in rewards ? rewards[templateId] : 0;
     }
 
-    // 1-expression canonical mission template allowlist (excludes daily_chest_bonus) so 5-slot
-    // dailyMissions writes stay well below Firestore's 1,000-expression budget while rejecting forged templates.
-    function isValidMissionTemplateId(templateId) {
-      return templateId is string && templateId.matches(
-        '^(gh_(play_any_game|play_2_any_games|win_any_game)|ct_(claim_5_lots|build_4_shops|collect_2_income|tutorial_refresh|close_2_trades|spend_50k_trades|build_7_shops|play_1_match|win_1_match|complete_1_monopoly|close_4_trades)|risk_(conquer_5_territories|win_3_battles|trade_1_card_set|claim_1_continent|conquer_12_territories|win_1_match)|mars_(play_5_projects|raise_terraform_5|claim_1_milestone|play_1_match|win_1_match)|dow_(eliminate_4_zombies|scavenge_4_supplies|contribute_3_crisis|play_1_match|win_1_match)|shelem_(win_6_tricks|play_1_match|fulfill_2_contracts|fulfill_4_contracts|win_1_match))$'
-      );
+    // 1-expression canonical mission metadata allowlist binding every registered templateId
+    // (all 35 templates, excluding daily_chest_bonus) to its exact canonical
+    // (templateId|gameId|objectiveType|target|coinReward) tuple within Firestore's 1,000-expression budget.
+    function isCanonicalMissionSlotMeta(s) {
+      return s.templateId is string &&
+        s.gameId is string &&
+        s.objectiveType is string &&
+        s.target is int &&
+        s.coinReward is int &&
+        (s.templateId + '|' + s.gameId + '|' + s.objectiveType + '|' + string(s.target) + '|' + string(s.coinReward)).matches(
+          '^(gh_play_any_game\\|all_games\\|PLAY_MATCH\\|1\\|75|gh_play_2_any_games\\|all_games\\|PLAY_MATCH\\|2\\|120|gh_win_any_game\\|all_games\\|WIN_MATCH\\|1\\|175|ct_claim_5_lots\\|chinatown_1965\\|CLAIM_PLOTS\\|5\\|60|ct_build_4_shops\\|chinatown_1965\\|BUILD_SHOPS\\|4\\|70|ct_collect_2_income\\|chinatown_1965\\|COLLECT_INCOME_ROUNDS\\|2\\|65|ct_tutorial_refresh\\|chinatown_1965\\|COMPLETE_TUTORIAL\\|1\\|50|ct_close_2_trades\\|chinatown_1965\\|CLOSE_TRADES\\|2\\|95|ct_spend_50k_trades\\|chinatown_1965\\|SPEND_TRADE_CASH\\|50000\\|100|ct_build_7_shops\\|chinatown_1965\\|BUILD_SHOPS\\|7\\|110|ct_play_1_match\\|chinatown_1965\\|PLAY_MATCH\\|1\\|115|ct_win_1_match\\|chinatown_1965\\|WIN_MATCH\\|1\\|160|ct_complete_1_monopoly\\|chinatown_1965\\|COMPLETE_MONOPOLY\\|1\\|140|ct_close_4_trades\\|chinatown_1965\\|CLOSE_TRADES\\|4\\|150|risk_conquer_5_territories\\|risk_world\\|CONQUER_TERRITORIES\\|5\\|65|risk_win_3_battles\\|risk_world\\|WIN_BATTLES\\|3\\|60|risk_trade_1_card_set\\|risk_world\\|TRADE_WAR_CARDS\\|1\\|95|risk_claim_1_continent\\|risk_world\\|CLAIM_CONTINENT\\|1\\|115|risk_conquer_12_territories\\|risk_world\\|CONQUER_TERRITORIES\\|12\\|145|risk_win_1_match\\|risk_world\\|WIN_MATCH\\|1\\|170|mars_play_5_projects\\|terraforming_mars\\|MARS_PLAY_PROJECTS\\|5\\|65|mars_raise_terraform_5\\|terraforming_mars\\|MARS_RAISE_TERRAFORM\\|5\\|70|mars_claim_1_milestone\\|terraforming_mars\\|MARS_CLAIM_MILESTONE\\|1\\|105|mars_play_1_match\\|terraforming_mars\\|PLAY_MATCH\\|1\\|115|mars_win_1_match\\|terraforming_mars\\|WIN_MATCH\\|1\\|175|dow_eliminate_4_zombies\\|dead_of_winter\\|DOW_ELIMINATE_ZOMBIES\\|4\\|65|dow_scavenge_4_supplies\\|dead_of_winter\\|DOW_SCAVENGE_SUPPLIES\\|4\\|60|dow_contribute_3_crisis\\|dead_of_winter\\|DOW_CONTRIBUTE_CRISIS\\|3\\|100|dow_play_1_match\\|dead_of_winter\\|PLAY_MATCH\\|1\\|115|dow_win_1_match\\|dead_of_winter\\|WIN_MATCH\\|1\\|175|shelem_win_6_tricks\\|shelem_classic\\|SHELEM_WIN_TRICKS\\|6\\|60|shelem_play_1_match\\|shelem_classic\\|PLAY_MATCH\\|1\\|70|shelem_fulfill_2_contracts\\|shelem_classic\\|SHELEM_FULFILL_CONTRACT\\|2\\|105|shelem_fulfill_4_contracts\\|shelem_classic\\|SHELEM_FULFILL_CONTRACT\\|4\\|155|shelem_win_1_match\\|shelem_classic\\|WIN_MATCH\\|1\\|170)$'
+        );
     }
 
     // Verifies that an atomic coin credit on dailyMissions/current matches a newly created immutable receipt
@@ -971,18 +977,12 @@ service cloud.firestore {
     }
 
     function isValidMissionSlotMap(s) {
-      let t = s.target;
       let p = s.progress;
-      let r = s.get('coinReward', 0);
       return s.keys().hasOnly([
           'templateId', 'gameId', 'objectiveType', 'target', 'progress', 'coinReward', 'claimed'
         ]) &&
-        isValidMissionTemplateId(s.templateId) &&
-        isValidMissionGameId(s.get('gameId', 'all_games')) &&
-        s.get('objectiveType', 'X').matches('^.{1,40}$') &&
-        r is int && r >= 0 && r <= 175 &&
-        t is int && t >= 1 && t <= 500 &&
-        p is int && p >= 0 && p <= t &&
+        isCanonicalMissionSlotMeta(s) &&
+        p is int && p >= 0 && p <= s.target &&
         s.claimed is bool;
     }
 

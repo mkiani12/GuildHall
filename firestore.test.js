@@ -5050,7 +5050,16 @@ test("39. Pass-12 Hardening: SEC-02 finishedPlayerCount bound, SEC-03 unrerolled
   );
   const legitimateRerollSlots = validWallet.missions.map((m, idx) =>
     idx === 1
-      ? { ...m, templateId: "ct_win_1_match", target: 1, coinReward: 160, progress: 0, claimed: false }
+      ? {
+          ...m,
+          templateId: "ct_win_1_match",
+          gameId: "chinatown_1965",
+          objectiveType: "WIN_MATCH",
+          target: 1,
+          coinReward: 160,
+          progress: 0,
+          claimed: false,
+        }
       : m
   );
   await assertSucceeds(
@@ -5369,7 +5378,8 @@ test("41. Pass-14 Hardening (SEC-01, SEC-02, SEC-04): LOBBY non-bot UID membersh
     })
   );
 
-  // 3. SEC-04: Duplicate-UID join rejection
+  // 3. SEC-03 / SEC-04: Non-vacuous duplicate-UID join rejection (Carol is NOT in memberUids yet,
+  //    but a bot seat already holds CAROL_UID so join reaches onlyAppendsOwnRosterSeat -> !rosterContainsUid)
   const validRoster = [
     { ...hostSeat, prepReqNonce: "req-1", prepReqType: "PICK_COLOR", prepReqRound: 1, prepReqColor: 2 },
     { uid: "bot_1", name: "Bot 1", colorIndex: 1, avatarId: 2, isBot: true, ready: true },
@@ -5383,17 +5393,34 @@ test("41. Pass-14 Hardening (SEC-01, SEC-02, SEC-04): LOBBY non-bot UID membersh
       updatedAt: nowPast(430),
     })
   );
+  // Host adds a bot seat carrying CAROL_UID (allowed since CAROL_UID is not in memberUids)
+  const rosterWithCarolBot = [
+    ...validRoster,
+    bobSeat,
+    { uid: CAROL_UID, name: "Carol Bot", colorIndex: 3, avatarId: 4, isBot: true, ready: true },
+  ];
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      roster: rosterWithCarolBot,
+      updatedAt: nowPast(425),
+    })
+  );
+  // Carol (not yet in memberUids) tries to join and append a second CAROL_UID seat -> rejected by !rosterContainsUid
   await assertFails(
-    bobDb.collection("onlineRooms").doc(roomCode).update({
-      memberUids: [ALICE_UID, BOB_UID, BOB_UID],
-      activeMemberUids: [ALICE_UID, BOB_UID, BOB_UID],
+    carolDb.collection("onlineRooms").doc(roomCode).update({
+      memberUids: [ALICE_UID, BOB_UID, CAROL_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID, CAROL_UID],
       emptySince: null,
-      roster: [...validRoster, bobSeat, bobSeat],
+      roster: [
+        ...rosterWithCarolBot,
+        { uid: CAROL_UID, name: "Carol", colorIndex: 4, avatarId: 5, isBot: false, ready: false },
+      ],
       updatedAt: nowPast(420),
     })
   );
 
-  // 4. SEC-02: Unregistered templateId and invalid gameId rejected on dailyMissions; registered DoW template claims atomically
+  // 4. SEC-01 / SEC-02: Canonical mission metadata binding (target reduction, gameId/objectiveType/coinReward mismatch rejected;
+  //    ct_spend_50k_trades target=50000 and registered DoW template accepted and claimed atomically)
   const carolWallet = carolDb.collection("users").doc(CAROL_UID).collection("dailyMissions").doc("current");
   await assertFails(
     carolWallet.set(
@@ -5429,6 +5456,59 @@ test("41. Pass-14 Hardening (SEC-01, SEC-02, SEC-04): LOBBY non-bot UID membersh
       })
     )
   );
+  // Target-reduction attack: mars_play_5_projects canonical target is 5, NOT 1
+  await assertFails(
+    carolWallet.set(
+      makeInitialMissionsPayload(CAROL_UID, {
+        missions: [
+          {
+            templateId: "mars_play_5_projects",
+            gameId: "terraforming_mars",
+            objectiveType: "MARS_PLAY_PROJECTS",
+            target: 1,
+            coinReward: 65,
+            progress: 1,
+            claimed: false,
+          },
+        ],
+      })
+    )
+  );
+  // Mismatched objectiveType or coinReward for dow_play_1_match rejected
+  await assertFails(
+    carolWallet.set(
+      makeInitialMissionsPayload(CAROL_UID, {
+        missions: [
+          {
+            templateId: "dow_play_1_match",
+            gameId: "dead_of_winter",
+            objectiveType: "WIN_MATCH",
+            target: 1,
+            coinReward: 115,
+            progress: 1,
+            claimed: false,
+          },
+        ],
+      })
+    )
+  );
+  await assertFails(
+    carolWallet.set(
+      makeInitialMissionsPayload(CAROL_UID, {
+        missions: [
+          {
+            templateId: "dow_play_1_match",
+            gameId: "dead_of_winter",
+            objectiveType: "PLAY_MATCH",
+            target: 1,
+            coinReward: 175,
+            progress: 1,
+            claimed: false,
+          },
+        ],
+      })
+    )
+  );
   await assertSucceeds(
     carolWallet.set(
       makeInitialMissionsPayload(CAROL_UID, {
@@ -5442,6 +5522,15 @@ test("41. Pass-14 Hardening (SEC-01, SEC-02, SEC-04): LOBBY non-bot UID membersh
             target: 1,
             coinReward: 115,
             progress: 1,
+            claimed: false,
+          },
+          {
+            templateId: "ct_spend_50k_trades",
+            gameId: "chinatown_1965",
+            objectiveType: "SPEND_TRADE_CASH",
+            target: 50000,
+            coinReward: 100,
+            progress: 25000,
             claimed: false,
           },
         ],
@@ -5482,6 +5571,15 @@ test("41. Pass-14 Hardening (SEC-01, SEC-02, SEC-04): LOBBY non-bot UID membersh
         progress: 1,
         claimed: true,
       },
+      {
+        templateId: "ct_spend_50k_trades",
+        gameId: "chinatown_1965",
+        objectiveType: "SPEND_TRADE_CASH",
+        target: 50000,
+        coinReward: 100,
+        progress: 25000,
+        claimed: false,
+      },
     ],
     updatedAt: nowPast(350),
   });
@@ -5518,6 +5616,15 @@ test("41. Pass-14 Hardening (SEC-01, SEC-02, SEC-04): LOBBY non-bot UID membersh
         coinReward: 115,
         progress: 1,
         claimed: true,
+      },
+      {
+        templateId: "ct_spend_50k_trades",
+        gameId: "chinatown_1965",
+        objectiveType: "SPEND_TRADE_CASH",
+        target: 50000,
+        coinReward: 100,
+        progress: 25000,
+        claimed: false,
       },
     ],
     updatedAt: nowPast(300),

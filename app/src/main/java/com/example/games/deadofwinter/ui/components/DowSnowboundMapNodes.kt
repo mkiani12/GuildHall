@@ -1133,10 +1133,13 @@ private fun DowMapDeckStack(
                         ),
                 ) {
                     if (isTop) {
-                        Image(
-                            painter = painterResource(R.drawable.img_dow_cardback),
+                        com.example.core.ui.AsyncDrawableImage(
+                            resId = R.drawable.img_dow_cardback,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
+                            placeholderColor = p.FrostTableSlate,
+                            targetWidthDp = cardW,
+                            targetHeightDp = cardH,
                             modifier = Modifier.fillMaxSize(),
                         )
                         Box(

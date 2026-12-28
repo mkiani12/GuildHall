@@ -480,6 +480,19 @@ fun PowerGridGermanyBoardCanvas(
                 }
 
                 val activeRegions = state.activeRegionIndices
+                // Mute inactive region territories over the painted bitmap so active playable zones stand out clearly
+                if (activeRegions.isNotEmpty()) {
+                    graph.cities.forEach { city ->
+                        if (city.regionIndex !in activeRegions) {
+                            val center = cityLogical(city)
+                            drawCircle(
+                                color = paper.copy(alpha = 0.58f),
+                                radius = NODE_RADIUS * 4.4f,
+                                center = center,
+                            )
+                        }
+                    }
+                }
                 // Base connection busbars
                 graph.edges.forEach { edge ->
                     val a = graph.cityById[edge.a] ?: return@forEach
@@ -654,8 +667,8 @@ fun PowerGridGermanyBoardCanvas(
 
                     val cityActive = activeRegions.isEmpty() || city.regionIndex in activeRegions
                     val nodeAlpha = if (cityActive) 1f else 0.34f
-                    if (isSelected || inPreview) drawCircle(copperGlow.copy(alpha = 0.34f), radius = NODE_RADIUS * 2.1f, center = center)
-                    if (isViewerCity) drawCircle(PowerGridTokens.playerColor(viewer!!.colorHex).copy(alpha = 0.26f), radius = NODE_RADIUS * 1.8f, center = center)
+                    if (isSelected || inPreview) drawCircle(copperGlow.copy(alpha = 0.34f * nodeAlpha), radius = NODE_RADIUS * 2.1f, center = center)
+                    if (isViewerCity) drawCircle(PowerGridTokens.playerColor(viewer!!.colorHex).copy(alpha = 0.26f * nodeAlpha), radius = NODE_RADIUS * 1.8f, center = center)
                     drawCircle(porcelain.copy(alpha = nodeAlpha), radius = NODE_RADIUS, center = center)
                     drawCircle(
                         color = when {
@@ -694,7 +707,7 @@ fun PowerGridGermanyBoardCanvas(
                         if (labelDistance > NODE_RADIUS + 34f) {
                             val dir = (labelCenter - center) / labelDistance
                             drawLine(
-                                color = copperDeep.copy(alpha = 0.42f),
+                                color = copperDeep.copy(alpha = 0.42f * nodeAlpha),
                                 start = center + dir * (NODE_RADIUS + 1.5f),
                                 end = labelCenter - dir * 9f,
                                 strokeWidth = 1.2f,
@@ -704,7 +717,7 @@ fun PowerGridGermanyBoardCanvas(
                         val width = labelWidth(city.name)
                         val height = 22f
                         drawRoundRect(
-                            color = porcelain.copy(alpha = 0.96f),
+                            color = porcelain.copy(alpha = 0.96f * nodeAlpha),
                             topLeft = Offset(labelCenter.x - width / 2f, labelCenter.y - height / 2f),
                             size = Size(width, height),
                             cornerRadius = CornerRadius(8f, 8f),
@@ -714,12 +727,13 @@ fun PowerGridGermanyBoardCanvas(
                                 isSelected -> copperDeep
                                 isViewerCity -> PowerGridTokens.playerColor(viewer!!.colorHex).copy(alpha = 0.85f)
                                 else -> brass.copy(alpha = 0.7f)
-                            },
+                            }.copy(alpha = nodeAlpha),
                             topLeft = Offset(labelCenter.x - width / 2f, labelCenter.y - height / 2f),
                             size = Size(width, height),
                             cornerRadius = CornerRadius(8f, 8f),
                             style = Stroke(width = if (isSelected || isViewerCity) 2.1f else 1.5f),
                         )
+                        namePaint.alpha = (255 * nodeAlpha).toInt().coerceIn(0, 255)
                         native.drawText(city.name, labelCenter.x, labelCenter.y + 5.7f, namePaint)
                     }
                 }

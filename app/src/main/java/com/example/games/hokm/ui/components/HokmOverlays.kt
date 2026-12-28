@@ -177,7 +177,7 @@ fun HokmScoreboardDialog(
                         border = BorderStroke(1.2.dp, if (standingsSelected) BurnishedGold else MaterialTheme.colorScheme.outline),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("hokm_scoreboard_tab_standings"),
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
@@ -198,7 +198,7 @@ fun HokmScoreboardDialog(
                         border = BorderStroke(1.2.dp, if (lastTrickSelected) BurnishedGold else MaterialTheme.colorScheme.outline),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("hokm_scoreboard_tab_last"),
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
@@ -219,7 +219,7 @@ fun HokmScoreboardDialog(
                         border = BorderStroke(1.2.dp, if (roundsSelected) BurnishedGold else MaterialTheme.colorScheme.outline),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 44.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("hokm_scoreboard_tab_past_rounds"),
                     ) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {

@@ -828,7 +828,7 @@ private fun RivalDetailCard(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.7f)),
                             modifier = Modifier
-                                .heightIn(min = 36.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("mars_kick_player_${player.id}"),
                         ) {
                             Icon(

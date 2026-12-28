@@ -740,7 +740,7 @@ fun DowLocationInspectorDialog(
                                                 onDismiss()
                                             },
                                             modifier = Modifier
-                                                .heightIn(min = 44.dp)
+                                                .heightIn(min = 48.dp)
                                                 .testTag("dow_handoff_${eqId}_${mate.instanceId}"),
                                         ) {
                                             Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -784,7 +784,7 @@ fun DowLocationInspectorDialog(
                                             onDismiss()
                                         },
                                         modifier = Modifier
-                                            .heightIn(min = 44.dp)
+                                            .heightIn(min = 48.dp)
                                             .testTag("dow_request_card_${target.id}"),
                                     ) {
                                         Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -834,7 +834,7 @@ fun DowLocationInspectorDialog(
                                         },
                                         border = BorderStroke(1.dp, DeadOfWinterPalette.BiohazardCrimson),
                                         modifier = Modifier
-                                            .heightIn(min = 44.dp)
+                                            .heightIn(min = 48.dp)
                                             .testTag("dow_attack_survivor_${rivalSurv.instanceId}"),
                                     ) {
                                         Icon(Icons.Default.Gavel, contentDescription = null, tint = DeadOfWinterPalette.BiohazardCrimson, modifier = Modifier.size(15.dp))

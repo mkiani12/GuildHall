@@ -1330,14 +1330,6 @@ class NearbyConnectionsManager(context: Context) {
         }
     }
 
-    /**
-     * Explicit rematch entry point: rotates the host beacon nonce and resumes lobby discovery
-     * after a GAME_OVER teardown when the host returns to the lobby for a new table.
-     */
-    fun resumeLobbyAdvertisingForRematch() {
-        updateHostMatchStatus(inMatch = false, resumeLobbyAdvertising = true)
-    }
-
     private fun buildAdvertisingOptionsForAttempt(attempt: Int): AdvertisingOptions = when (attempt) {
         0 -> AdvertisingOptions.Builder()
             .setStrategy(Strategy.P2P_STAR)

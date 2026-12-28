@@ -169,6 +169,7 @@ class ReviewAuditRegressionTest {
             challenge = challenge,
             gameId = "catan_classic",
             playerId = "p1",
+            channelBinding = "ukey2:catan_1",
         )
         val validClaim = registry.authenticateHello(
             endpointId = "ep_p1",
@@ -177,6 +178,7 @@ class ReviewAuditRegressionTest {
             challenge = challenge,
             tokenProof = validProof,
             gameId = "catan_classic",
+            channelBinding = "ukey2:catan_1",
         )
         assertTrue(validClaim is NearbyEndpointAuthRegistry.HelloAuthResult.Accepted)
         val rotatedToken = (validClaim as NearbyEndpointAuthRegistry.HelloAuthResult.Accepted).sessionToken
@@ -1675,9 +1677,15 @@ class ReviewAuditRegressionTest {
         val recyclonDeltaEn = MarsTelemetryLogFormatter.summarizeStateDiff(recyclonBefore, recyclonAfter, "p1", isPersian = false)
         assertTrue("GAME-13: Telemetry delta must format Recyclon Microbe gain, got: $recyclonDeltaEn", recyclonDeltaEn.contains("Microbe") && recyclonDeltaEn.contains("Recyclon"))
         val arklightDeltaFa = MarsTelemetryLogFormatter.summarizeStateDiff(arklightState, afterArklight, "p1", isPersian = true)
-        assertTrue("GAME-09: Persian Arklight delta must localize corporation name, got: $arklightDeltaFa", arklightDeltaFa.contains("آرک‌لایت") || arklightDeltaFa.contains("Arklight"))
+        assertTrue(
+            "GAME-05: Persian Arklight delta must strictly localize corp and animal resource, got: $arklightDeltaFa",
+            arklightDeltaFa.contains("آرک‌لایت") && arklightDeltaFa.contains("حیوان"),
+        )
         val recyclonDeltaFa = MarsTelemetryLogFormatter.summarizeStateDiff(recyclonBefore, recyclonAfter, "p1", isPersian = true)
-        assertTrue("GAME-09: Persian Recyclon delta must localize corporation name, got: $recyclonDeltaFa", recyclonDeltaFa.contains("ریسایکلون"))
+        assertTrue(
+            "GAME-05: Persian Recyclon delta must localize corp and microbe resource, got: $recyclonDeltaFa",
+            recyclonDeltaFa.contains("ریسایکلون") && recyclonDeltaFa.contains("میکروب"),
+        )
     }
 
     @Test
@@ -1753,7 +1761,7 @@ class ReviewAuditRegressionTest {
         val p0Id = pgMatch.players.first().id
         val coalPlant = PowerGridOwnedPlant(plantId = "P04", stored = mapOf(PowerGridResource.COAL to 2))
         val p0Before = pgMatch.players.first().copy(
-            cities = setOf("hamburg", "bremen"),
+            cities = setOf("germany_hamburg", "germany_bremen"),
             plants = listOf(coalPlant),
         )
         val (zeroPlan, zeroErr) = PowerGridNetwork.validateCustomPowerPlan(
@@ -1769,7 +1777,17 @@ class ReviewAuditRegressionTest {
         assertEquals("GAME-01: Coal stored must remain untouched when powering 0 cities", 2, p0After.plants.first().stored[PowerGridResource.COAL])
         assertEquals("GAME-01: Payout for 0 cities must be base 10 Elektro", PowerGridRules.payoutForCities(0), p0After.lastIncome)
 
-        // GAME-02: Active regions across 2..6 players on Germany are exact official counts and contiguous
+        // GAME-02: Active regions across 2..6 players on Germany are exact official counts AND contiguous via region graph BFS
+        val germanyGraph = PowerGridMapGraph.forMap(PowerGridMap.GERMANY)
+        val regionAdj = mutableMapOf<Int, MutableSet<Int>>()
+        germanyGraph.edges.forEach { edge ->
+            val ra = germanyGraph.cityById[edge.a]?.regionIndex ?: return@forEach
+            val rb = germanyGraph.cityById[edge.b]?.regionIndex ?: return@forEach
+            if (ra != rb) {
+                regionAdj.getOrPut(ra) { mutableSetOf() }.add(rb)
+                regionAdj.getOrPut(rb) { mutableSetOf() }.add(ra)
+            }
+        }
         val expectedCounts = mapOf(2 to 3, 3 to 3, 4 to 4, 5 to 5, 6 to 5)
         for ((pc, expected) in expectedCounts) {
             val m = PowerGridEngine.createMatch(
@@ -1786,7 +1804,44 @@ class ReviewAuditRegressionTest {
                 },
             )
             assertEquals("GAME-02: Germany $pc-player active regions must be $expected", expected, m.activeRegionIndices.size)
+            val visited = mutableSetOf<Int>()
+            val queue = ArrayDeque<Int>()
+            val startRegion = m.activeRegionIndices.first()
+            visited += startRegion
+            queue.addLast(startRegion)
+            while (queue.isNotEmpty()) {
+                val cur = queue.removeFirst()
+                for (nbr in regionAdj[cur].orEmpty()) {
+                    if (nbr in m.activeRegionIndices && visited.add(nbr)) {
+                        queue.addLast(nbr)
+                    }
+                }
+            }
+            assertEquals("GAME-02: Germany $pc-player active regions must form one contiguous component", m.activeRegionIndices, visited)
         }
+
+        // GAME-02: Round-1 passAuction enforces minBidFor(cheapest) and allows pass when player cannot afford cheapest plant
+        val starterId = pgMatch.turnOrder.first()
+        val cheapestPlant = pgMatch.marketCurrent.mapNotNull { PowerGridPlantCatalog.plantById(it) }
+            .minBy { PowerGridEngine.minBidFor(pgMatch, it) }
+        val cheapestMinBid = PowerGridEngine.minBidFor(pgMatch, cheapestPlant)
+        val exactFundsState = pgMatch.copy(
+            phase = PowerGridPhase.AUCTION,
+            round = 1,
+            phasePlayerIndex = 0,
+            players = pgMatch.players.map { if (it.id == starterId) it.copy(money = cheapestMinBid, plants = emptyList()) else it },
+        )
+        assertFalse(
+            "GAME-02: Player who can afford cheapest plant (minBid=$cheapestMinBid) cannot pass in Round 1",
+            PowerGridEngine.applyAction(exactFundsState, PowerGridAction.PassAuction(starterId)).ok,
+        )
+        val shortFundsState = exactFundsState.copy(
+            players = exactFundsState.players.map { if (it.id == starterId) it.copy(money = (cheapestMinBid - 1).coerceAtLeast(0)) else it },
+        )
+        assertTrue(
+            "GAME-02: Player below cheapest plant minBid must be allowed to pass in Round 1 instead of deadlocking",
+            PowerGridEngine.applyAction(shortFundsState, PowerGridAction.PassAuction(starterId)).ok,
+        )
 
         // GAME-04: Omitted "map" JSON field must fail closed (return null) instead of defaulting to USA
         val missingMapJson = """{"revision":1,"matchId":"m1","seed":5,"players":[],"turnOrder":[]}"""
@@ -1842,7 +1897,7 @@ class ReviewAuditRegressionTest {
         )
         assertTrue("GAME-06: Playing raxxon_pill must roll exposure die", pillOutcome.rolls.isNotEmpty())
 
-        // UI-03: Pure JVM bitmap subsampling, bucketing, and RGB_565 vs ARGB_8888 policy
+        // UI-02 / UI-03: Pure JVM bitmap subsampling, bucketing, dynamic RFC 9649 WebP alpha detection, and RGB_565 policy
         assertEquals(256, AsyncDrawableBitmapCache.bucketPx(200))
         assertEquals(128, AsyncDrawableBitmapCache.bucketPx(10))
         assertEquals(1088, AsyncDrawableBitmapCache.bucketPx(4096))
@@ -1850,12 +1905,113 @@ class ReviewAuditRegressionTest {
         assertEquals(8, AsyncDrawableBitmapCache.computeInSampleSize(2048, 2048, 256, 256))
         assertEquals(2, AsyncDrawableBitmapCache.computeInSampleSize(600, 600, 256, 256))
         assertEquals(1, AsyncDrawableBitmapCache.computeInSampleSize(200, 200, 256, 256))
-        assertTrue("UI-03: Opaque JPEG must use RGB_565", AsyncDrawableBitmapCache.shouldUseRgb565("image/jpeg", 0))
-        assertTrue("UI-03: Opaque WebP must use RGB_565", AsyncDrawableBitmapCache.shouldUseRgb565("image/webp", 0))
-        assertFalse(
-            "UI-03: Alpha WebP img_dow_die_face_bite must stay ARGB_8888",
-            AsyncDrawableBitmapCache.shouldUseRgb565("image/webp", com.example.R.drawable.img_dow_die_face_bite),
+        assertTrue("UI-02: Opaque JPEG must use RGB_565", AsyncDrawableBitmapCache.shouldUseRgb565("image/jpeg", hasAlpha = false))
+        assertTrue("UI-02: Opaque WebP must use RGB_565", AsyncDrawableBitmapCache.shouldUseRgb565("image/webp", hasAlpha = false))
+        assertFalse("UI-02: Alpha WebP must stay ARGB_8888", AsyncDrawableBitmapCache.shouldUseRgb565("image/webp", hasAlpha = true))
+        assertFalse("UI-02: PNG must stay ARGB_8888", AsyncDrawableBitmapCache.shouldUseRgb565("image/png", hasAlpha = false))
+
+        fun riffWebp(fourCc: String, extraSize: Int = 16): ByteArray {
+            val buf = ByteArray(16 + extraSize)
+            "RIFF".toByteArray().copyInto(buf, 0)
+            "WEBP".toByteArray().copyInto(buf, 8)
+            fourCc.toByteArray().copyInto(buf, 12)
+            return buf
+        }
+        assertFalse("UI-02: Lossy VP8 chunk has no alpha", AsyncDrawableBitmapCache.webpHeaderHasAlpha(riffWebp("VP8 ")))
+        val vp8xNoAlpha = riffWebp("VP8X").also { it[20] = 0x00 }
+        val vp8xAlpha = riffWebp("VP8X").also { it[20] = 0x10 }
+        assertFalse("UI-02: VP8X without alpha bit must report false", AsyncDrawableBitmapCache.webpHeaderHasAlpha(vp8xNoAlpha))
+        assertTrue("UI-02: VP8X with alpha bit (0x10) must report true", AsyncDrawableBitmapCache.webpHeaderHasAlpha(vp8xAlpha))
+        val vp8lNoAlpha = riffWebp("VP8L").also { it[20] = 0x2F; it[24] = 0x00 }
+        val vp8lAlpha = riffWebp("VP8L").also { it[20] = 0x2F; it[24] = 0x10 }
+        assertFalse("UI-02: VP8L with alpha_is_used=0 must report false", AsyncDrawableBitmapCache.webpHeaderHasAlpha(vp8lNoAlpha))
+        assertTrue("UI-02: VP8L with alpha_is_used=1 must report true", AsyncDrawableBitmapCache.webpHeaderHasAlpha(vp8lAlpha))
+        assertTrue("UI-02: Truncated header must fail safe to alpha=true", AsyncDrawableBitmapCache.webpHeaderHasAlpha(ByteArray(10)))
+
+        // SEC-02: Default authenticateHello rejects raw bearer token and blank channel binding
+        assertTrue(
+            "SEC-02: Default authenticateHello must reject raw direct token",
+            reg.authenticateHello("ep_default_raw", "p1", presentedToken = token) is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected,
         )
-        assertFalse("UI-03: PNG must stay ARGB_8888", AsyncDrawableBitmapCache.shouldUseRgb565("image/png", 0))
+        assertTrue(
+            "SEC-02: Default authenticateHello must reject blank channelBinding proof",
+            reg.authenticateHello(
+                endpointId = "ep_default_blank",
+                claimedPlayerId = "p1",
+                presentedToken = null,
+                challenge = "chal_14",
+                tokenProof = v1Proof,
+                gameId = "powergrid",
+                channelBinding = "",
+            ) is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected,
+        )
+
+        // GAME-03: Dead of Winter UI-shaped PLAY_ITEM (survivorId=null, targetSurvivorId=secondSurvivor) rolls exposure on that exact survivor
+        val secondSurvivor = dowActive.livingSurvivors().last()
+        assertNotEquals("Test requires at least two distinct living survivors", dowActive.livingSurvivors().first().instanceId, secondSurvivor.instanceId)
+        val uiShapedPillOutcome = DowEngine.applyAction(
+            withPill,
+            DowAction(
+                senderId = dowActive.id,
+                actionType = DowActionTypes.PLAY_ITEM,
+                itemId = pillItemId,
+                survivorId = null,
+                targetSurvivorId = secondSurvivor.instanceId,
+            ),
+            random = Random(101L),
+        )
+        assertTrue("GAME-03: UI-shaped raxxon_pill play must succeed: ${uiShapedPillOutcome.errorMessage}", uiShapedPillOutcome.accepted)
+        assertTrue("GAME-03: UI-shaped raxxon_pill play must roll exposure die", uiShapedPillOutcome.rolls.isNotEmpty())
+        assertEquals(
+            "GAME-03: Exposure roll must target the exact selected targetSurvivorId",
+            secondSurvivor.instanceId,
+            uiShapedPillOutcome.rolls.first().survivorId,
+        )
+
+        // GAME-04: Dead of Winter RESPOND_CARD_REQUEST giving a Raxxon pill draws from Raxxon deck AND rolls exposure
+        val giver = dowMatch.players[1]
+        val requesterSurvivor = dowActive.livingSurvivors().first()
+        val pendingReqState = dowMatch.copy(
+            phase = DowPhase.PLAYER_TURNS.name,
+            activeCrossroads = null,
+            activePlayerIndex = 0,
+            players = dowMatch.players.map { p ->
+                if (p.id == giver.id) p.copy(hand = p.hand + pillItemId) else p
+            },
+            pendingCardRequest = com.example.games.deadofwinter.model.DowPendingCardRequest(
+                requesterId = dowActive.id,
+                requesterSurvivorId = requesterSurvivor.instanceId,
+                targetPlayerId = giver.id,
+                locationId = requesterSurvivor.locationId,
+            ),
+        )
+        val raxxonDeckBefore = pendingReqState.locations[DowBoard.RAXXON]?.itemDeck?.size ?: 0
+        val reqPillOutcome = DowEngine.applyAction(
+            pendingReqState,
+            DowAction(
+                senderId = giver.id,
+                actionType = DowActionTypes.RESPOND_CARD_REQUEST,
+                itemId = pillItemId,
+            ),
+            random = Random(102L),
+        )
+        assertTrue("GAME-04: Requested raxxon_pill transfer must succeed: ${reqPillOutcome.errorMessage}", reqPillOutcome.accepted)
+        val raxxonDeckAfter = reqPillOutcome.state.locations[DowBoard.RAXXON]?.itemDeck?.size ?: 0
+        assertEquals("GAME-04: Requested raxxon_pill must draw 1 card from Raxxon deck", raxxonDeckBefore - 1, raxxonDeckAfter)
+        assertTrue("GAME-04: Requested raxxon_pill must return exposure roll in outcome", reqPillOutcome.rolls.isNotEmpty())
+        assertEquals(
+            "GAME-04: Requested raxxon_pill exposure must target requester survivor",
+            requesterSurvivor.instanceId,
+            reqPillOutcome.rolls.first().survivorId,
+        )
+
+        // GAME-06: DowSessionViewModel.OnlineReclaimThrottle cooldown, room switch, and failure retry reset
+        val throttle = com.example.games.deadofwinter.viewmodel.DowSessionViewModel.OnlineReclaimThrottle(cooldownMs = 3_000L)
+        assertTrue("GAME-06: Initial reclaim must acquire", throttle.tryAcquire("ROOM1", 10_000L))
+        assertFalse("GAME-06: Repeat within 3s cooldown must be blocked", throttle.tryAcquire("ROOM1", 12_500L))
+        assertTrue("GAME-06: Acquire after 3s cooldown must succeed", throttle.tryAcquire("ROOM1", 13_000L))
+        assertTrue("GAME-06: Switching rooms must acquire immediately", throttle.tryAcquire("ROOM2", 13_500L))
+        throttle.onSubmitFailure("ROOM2")
+        assertTrue("GAME-06: Failed submit must reset cooldown for immediate retry", throttle.tryAcquire("ROOM2", 13_600L))
     }
 }

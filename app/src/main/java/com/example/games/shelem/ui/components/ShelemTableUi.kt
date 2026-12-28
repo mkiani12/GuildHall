@@ -3802,7 +3802,7 @@ fun ShelemFloatingActionDock(
                                 contentColor = ShelemPalette.EmeraldFeltShadow,
                             ),
                             modifier = Modifier
-                                .heightIn(min = 44.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("shelem_play_raised_card_btn"),
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))

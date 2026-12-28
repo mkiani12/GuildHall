@@ -768,7 +768,7 @@ fun ShelemScoreboardDialog(
                 ),
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 42.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("shelem_scoreboard_tab_standings"),
             ) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
@@ -792,7 +792,7 @@ fun ShelemScoreboardDialog(
                 ),
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 42.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("shelem_scoreboard_tab_last"),
             ) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
@@ -816,7 +816,7 @@ fun ShelemScoreboardDialog(
                 ),
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 42.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("shelem_scoreboard_tab_rounds"),
             ) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {

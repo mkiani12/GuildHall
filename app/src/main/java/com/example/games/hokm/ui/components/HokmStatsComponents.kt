@@ -132,10 +132,12 @@ fun HokmCareerHeroCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Image(
-                            painter = painterResource(R.drawable.img_hokm_icon_royal),
+                        com.example.core.ui.AsyncDrawableImage(
+                            resId = R.drawable.img_hokm_icon_royal,
                             contentDescription = if (isFa) "حُکم" else "Hokm",
                             contentScale = ContentScale.Crop,
+                            targetWidthDp = 28.dp,
+                            targetHeightDp = 28.dp,
                             modifier = Modifier
                                 .size(28.dp)
                                 .clip(RoundedCornerShape(8.dp))

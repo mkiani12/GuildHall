@@ -106,14 +106,57 @@ internal object AsyncDrawableBitmapCache {
 
     fun ioDispatcher() = decodeDispatcher
 
-    // Only bundled WebP drawables that genuinely require an alpha channel stay ARGB_8888.
-    private val alphaWebpDrawables: Set<Int> = setOf(
-        com.example.R.drawable.img_dow_die_face_bite,
-    )
+    private val webpAlphaCache = java.util.concurrent.ConcurrentHashMap<Int, Boolean>()
 
-    internal fun shouldUseRgb565(mimeType: String?, @DrawableRes resId: Int): Boolean {
+    /**
+     * Pure RIFF/WebP header alpha inspector (RFC 9649 / WebP container spec).
+     * - `VP8 ` (lossy without extended header): never has alpha -> `false`.
+     * - `VP8X` (extended format): alpha flag is bit 4 (`0x10`) of flags byte at offset 20.
+     * - `VP8L` (lossless bitstream): signature `0x2F` at offset 20, `alpha_is_used` is bit 4 (`0x10`) of byte 24.
+     * Any unrecognized or truncated header fails safe to `true` (keeps ARGB_8888).
+     */
+    internal fun webpHeaderHasAlpha(header: ByteArray, length: Int = header.size): Boolean {
+        if (length < 16) return true
+        val isRiff = header[0] == 'R'.code.toByte() &&
+            header[1] == 'I'.code.toByte() &&
+            header[2] == 'F'.code.toByte() &&
+            header[3] == 'F'.code.toByte()
+        val isWebp = header[8] == 'W'.code.toByte() &&
+            header[9] == 'E'.code.toByte() &&
+            header[10] == 'B'.code.toByte() &&
+            header[11] == 'P'.code.toByte()
+        if (!isRiff || !isWebp) return true
+
+        val c0 = header[12].toInt().toChar()
+        val c1 = header[13].toInt().toChar()
+        val c2 = header[14].toInt().toChar()
+        val c3 = header[15].toInt().toChar()
+        return when {
+            c0 == 'V' && c1 == 'P' && c2 == '8' && c3 == ' ' -> false
+            c0 == 'V' && c1 == 'P' && c2 == '8' && c3 == 'X' ->
+                length < 21 || (header[20].toInt() and 0x10) != 0
+            c0 == 'V' && c1 == 'P' && c2 == '8' && c3 == 'L' ->
+                length < 25 || header[20].toInt() != 0x2F || (header[24].toInt() and 0x10) != 0
+            else -> true
+        }
+    }
+
+    private fun detectWebpAlpha(resources: Resources, @DrawableRes resId: Int): Boolean {
+        webpAlphaCache[resId]?.let { return it }
+        val detected = runCatching {
+            resources.openRawResource(resId).use { input ->
+                val header = ByteArray(30)
+                val read = input.read(header)
+                webpHeaderHasAlpha(header, read.coerceAtLeast(0))
+            }
+        }.getOrDefault(true)
+        webpAlphaCache[resId] = detected
+        return detected
+    }
+
+    internal fun shouldUseRgb565(mimeType: String?, hasAlpha: Boolean): Boolean {
         return mimeType == "image/jpeg" ||
-            (mimeType == "image/webp" && resId !in alphaWebpDrawables)
+            (mimeType == "image/webp" && !hasAlpha)
     }
 
     fun decodeSubsampled(
@@ -139,7 +182,9 @@ internal object AsyncDrawableBitmapCache {
                 reqWidth = reqWidthPx,
                 reqHeight = reqHeightPx,
             )
-            val isOpaqueFormat = shouldUseRgb565(boundsOpts.outMimeType, resId)
+            val mime = boundsOpts.outMimeType
+            val hasAlpha = if (mime == "image/webp") detectWebpAlpha(resources, resId) else mime != "image/jpeg"
+            val isOpaqueFormat = shouldUseRgb565(mime, hasAlpha)
             val decodeOpts = BitmapFactory.Options().apply {
                 inSampleSize = sampleSize
                 // Use RGB_565 for opaque JPEG & WebP artwork (halves decode RAM & doubles LRU cache capacity)
@@ -166,7 +211,7 @@ fun AsyncDrawableImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     alignment: Alignment = Alignment.Center,
-    placeholderColor: Color = MahoganyInk,
+    placeholderColor: Color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant,
     targetWidthDp: Dp? = null,
     targetHeightDp: Dp? = null,
 ) {
