@@ -220,7 +220,7 @@ object PowerGridStateCodec {
     )
 
     private fun PowerGridStateWire.toDomainOrNull(): PowerGridMatchState? {
-        val normalizedMap = map.trim()
+        val normalizedMap = map?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val parsedMap = PowerGridMap.entries.firstOrNull {
             it.name.equals(normalizedMap, ignoreCase = true) ||
                 it.id.equals(normalizedMap, ignoreCase = true)
@@ -359,7 +359,7 @@ data class PowerGridStateWire(
     val revision: Int = 0,
     val matchId: String = "",
     val seed: Long = 0,
-    val map: String = "USA",
+    val map: String? = null,
     val modules: List<String> = emptyList(),
     val fabledCardId: String? = null,
     val players: List<PowerGridPlayerWire> = emptyList(),

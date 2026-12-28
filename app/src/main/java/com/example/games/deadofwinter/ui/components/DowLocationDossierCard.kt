@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
 import com.example.core.theme.JetBrainsMonoFontFamily
+import com.example.core.ui.AsyncDrawableImage
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowItems
 import com.example.games.deadofwinter.model.DowGameState
@@ -177,8 +178,8 @@ fun DowLocationDossierCard(
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
-                    Image(
-                        painter = painterResource(dowLocationArtworkRes(def.id)),
+                    AsyncDrawableImage(
+                        resId = dowLocationArtworkRes(def.id),
                         contentDescription = name,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),

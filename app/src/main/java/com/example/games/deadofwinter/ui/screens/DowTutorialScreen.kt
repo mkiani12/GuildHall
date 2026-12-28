@@ -46,6 +46,7 @@ import com.example.core.theme.BurnishedGold
 import com.example.core.theme.DeadOfWinterPalette
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
+import com.example.core.ui.AsyncDrawableImage
 import com.example.core.ui.BeveledLacquerCtaButton
 import com.example.core.ui.PressableTabletopCard
 import com.example.core.ui.TabletopAtmosphereBackground
@@ -158,10 +159,11 @@ fun DowTutorialScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Image(
-                    painter = painterResource(lesson.artRes),
+                AsyncDrawableImage(
+                    resId = lesson.artRes,
                     contentDescription = if (strings.isPersian) lesson.titleFa else lesson.titleEn,
                     contentScale = ContentScale.Crop,
+                    targetHeightDp = 200.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(200.dp)

@@ -87,6 +87,7 @@ import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
+import com.example.core.ui.AsyncDrawableImage
 import com.example.games.deadofwinter.data.DowContent
 import com.example.games.deadofwinter.model.isAbilitySpent
 import com.example.games.deadofwinter.model.DowSurvivorDef
@@ -231,10 +232,12 @@ fun DowClinkingTokenTray(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Image(
-                    painter = painterResource(tokenArtRes),
+                AsyncDrawableImage(
+                    resId = tokenArtRes,
                     contentDescription = title,
                     contentScale = ContentScale.Crop,
+                    targetWidthDp = 34.dp,
+                    targetHeightDp = 34.dp,
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
@@ -438,10 +441,12 @@ private fun DowSinglePhysicalTokenDisc(
         contentAlignment = Alignment.Center,
     ) {
         if (artRes != null) {
-            Image(
-                painter = painterResource(artRes),
+            AsyncDrawableImage(
+                resId = artRes,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
+                targetWidthDp = 20.dp,
+                targetHeightDp = 20.dp,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {

@@ -83,6 +83,7 @@ import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
 import com.example.core.theme.IvoryCardSurface
+import com.example.core.ui.AsyncDrawableImage
 import com.example.core.ui.BrassOrnamentDivider
 import com.example.core.ui.GildedCornerOrnamentCanvas
 import com.example.games.deadofwinter.data.DowBoard
@@ -265,10 +266,11 @@ fun DowColonyHubScreen(
                             }
                             .testTag("dow_colony_board_card"),
                     ) {
-                        Image(
-                            painter = painterResource(R.drawable.img_dow_colony_board),
+                        AsyncDrawableImage(
+                            resId = R.drawable.img_dow_colony_board,
                             contentDescription = strings.colony,
                             contentScale = ContentScale.Crop,
+                            targetHeightDp = 148.dp,
                             modifier = Modifier.fillMaxSize(),
                         )
                         Box(
@@ -1375,10 +1377,11 @@ fun DowColonyHubScreen(
                                                 .fillMaxWidth()
                                                 .height(66.dp),
                                         ) {
-                                            Image(
-                                                painter = painterResource(dowLocationArtworkRes(locDef.id)),
+                                            AsyncDrawableImage(
+                                                resId = dowLocationArtworkRes(locDef.id),
                                                 contentDescription = locName,
                                                 contentScale = ContentScale.Crop,
+                                                targetHeightDp = 66.dp,
                                                 modifier = Modifier.fillMaxSize(),
                                             )
                                             Box(

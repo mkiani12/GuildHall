@@ -4697,20 +4697,20 @@ test("35. SEC-04 & SEC-09: Self-only non-host lobby roster updates, seat schema 
   fiveSlotMissions.missions = [
     ...fiveSlotMissions.missions,
     {
-      templateId: "bonus_slot_3",
-      gameId: "all_games",
+      templateId: "dow_play_1_match",
+      gameId: "dead_of_winter",
       objectiveType: "PLAY_MATCH",
       target: 1,
-      coinReward: 50,
+      coinReward: 115,
       progress: 1,
       claimed: true,
     },
     {
-      templateId: "bonus_slot_4",
-      gameId: "all_games",
+      templateId: "shelem_play_1_match",
+      gameId: "shelem_classic",
       objectiveType: "PLAY_MATCH",
       target: 1,
-      coinReward: 50,
+      coinReward: 70,
       progress: 1,
       claimed: true,
     },
@@ -5254,3 +5254,274 @@ test("40. Pass-13 Hardening: SEC-02 mid-match roster pre-inflation blocked, SEC-
     })
   );
 });
+
+test("41. Pass-14 Hardening (SEC-01, SEC-02, SEC-04): LOBBY non-bot UID membership, DoW/Shelem mission templates & slot reward match, prepReq* bounds, unknown seat keys, and duplicate join", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+
+  const roomCode = "P14SEC";
+  const hostSeat = { uid: ALICE_UID, name: "Alice", colorIndex: 0, avatarId: 0, isBot: false, ready: true };
+  const bobSeat = { uid: BOB_UID, name: "Bob", colorIndex: 1, avatarId: 1, isBot: false, ready: true };
+
+  // 1. SEC-01: Host creates valid LOBBY room
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(roomCode).set(
+      makeRoomPayload({
+        gameId: "catan_classic",
+        roomCode,
+        memberUids: [ALICE_UID],
+        activeMemberUids: [ALICE_UID],
+        roster: [hostSeat],
+        status: "LOBBY",
+      })
+    )
+  );
+
+  // SEC-01: Host CANNOT inject fake non-bot seat whose UID is not in memberUids
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      roster: [
+        hostSeat,
+        { uid: "fake_human_uid", name: "Ghost", colorIndex: 1, avatarId: 2, isBot: false, ready: true },
+      ],
+      updatedAt: nowPast(500),
+    })
+  );
+
+  // SEC-01: Host CANNOT mark a bot seat using an existing human member's UID
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      roster: [
+        hostSeat,
+        { uid: ALICE_UID, name: "BotSpoof", colorIndex: 1, avatarId: 2, isBot: true, ready: true },
+      ],
+      updatedAt: nowPast(490),
+    })
+  );
+
+  // Legitimate bot seat (isBot: true, non-member UID) IS allowed in LOBBY
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      roster: [
+        hostSeat,
+        { uid: "bot_1", name: "Bot 1", colorIndex: 1, avatarId: 2, isBot: true, ready: true },
+      ],
+      updatedAt: nowPast(480),
+    })
+  );
+
+  // 2. SEC-04: Reject unknown key on roster seat and out-of-range/oversized prepReq* fields
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      roster: [
+        { ...hostSeat, injectedSeatKey: "nope" },
+        { uid: "bot_1", name: "Bot 1", colorIndex: 1, avatarId: 2, isBot: true, ready: true },
+      ],
+      updatedAt: nowPast(470),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      roster: [
+        { ...hostSeat, prepReqNonce: "N".repeat(65) },
+        { uid: "bot_1", name: "Bot 1", colorIndex: 1, avatarId: 2, isBot: true, ready: true },
+      ],
+      updatedAt: nowPast(465),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      roster: [
+        { ...hostSeat, prepReqType: "T".repeat(33) },
+        { uid: "bot_1", name: "Bot 1", colorIndex: 1, avatarId: 2, isBot: true, ready: true },
+      ],
+      updatedAt: nowPast(460),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      roster: [
+        { ...hostSeat, prepReqRound: 101 },
+        { uid: "bot_1", name: "Bot 1", colorIndex: 1, avatarId: 2, isBot: true, ready: true },
+      ],
+      updatedAt: nowPast(455),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      roster: [
+        { ...hostSeat, prepReqColor: 15 },
+        { uid: "bot_1", name: "Bot 1", colorIndex: 1, avatarId: 2, isBot: true, ready: true },
+      ],
+      updatedAt: nowPast(450),
+    })
+  );
+
+  // Valid bounded prepReq* succeeds
+  await assertSucceeds(
+    aliceDb.collection("onlineRooms").doc(roomCode).update({
+      roster: [
+        { ...hostSeat, prepReqNonce: "req-1", prepReqType: "PICK_COLOR", prepReqRound: 1, prepReqColor: 2 },
+        { uid: "bot_1", name: "Bot 1", colorIndex: 1, avatarId: 2, isBot: true, ready: true },
+      ],
+      updatedAt: nowPast(440),
+    })
+  );
+
+  // 3. SEC-04: Duplicate-UID join rejection
+  const validRoster = [
+    { ...hostSeat, prepReqNonce: "req-1", prepReqType: "PICK_COLOR", prepReqRound: 1, prepReqColor: 2 },
+    { uid: "bot_1", name: "Bot 1", colorIndex: 1, avatarId: 2, isBot: true, ready: true },
+  ];
+  await assertSucceeds(
+    bobDb.collection("onlineRooms").doc(roomCode).update({
+      memberUids: [ALICE_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID],
+      emptySince: null,
+      roster: [...validRoster, bobSeat],
+      updatedAt: nowPast(430),
+    })
+  );
+  await assertFails(
+    bobDb.collection("onlineRooms").doc(roomCode).update({
+      memberUids: [ALICE_UID, BOB_UID, BOB_UID],
+      activeMemberUids: [ALICE_UID, BOB_UID, BOB_UID],
+      emptySince: null,
+      roster: [...validRoster, bobSeat, bobSeat],
+      updatedAt: nowPast(420),
+    })
+  );
+
+  // 4. SEC-02: Unregistered templateId and invalid gameId rejected on dailyMissions; registered DoW template claims atomically
+  const carolWallet = carolDb.collection("users").doc(CAROL_UID).collection("dailyMissions").doc("current");
+  await assertFails(
+    carolWallet.set(
+      makeInitialMissionsPayload(CAROL_UID, {
+        missions: [
+          {
+            templateId: "forged_custom_mission",
+            gameId: "all_games",
+            objectiveType: "PLAY_MATCH",
+            target: 1,
+            coinReward: 100,
+            progress: 1,
+            claimed: false,
+          },
+        ],
+      })
+    )
+  );
+  await assertFails(
+    carolWallet.set(
+      makeInitialMissionsPayload(CAROL_UID, {
+        missions: [
+          {
+            templateId: "dow_play_1_match",
+            gameId: "forged_game_id",
+            objectiveType: "PLAY_MATCH",
+            target: 1,
+            coinReward: 115,
+            progress: 1,
+            claimed: false,
+          },
+        ],
+      })
+    )
+  );
+  await assertSucceeds(
+    carolWallet.set(
+      makeInitialMissionsPayload(CAROL_UID, {
+        guildCoins: 0,
+        totalMissionsCompleted: 0,
+        missions: [
+          {
+            templateId: "dow_play_1_match",
+            gameId: "dead_of_winter",
+            objectiveType: "PLAY_MATCH",
+            target: 1,
+            coinReward: 115,
+            progress: 1,
+            claimed: false,
+          },
+        ],
+      })
+    )
+  );
+  // Inflated claim above authoritative dow_play_1_match reward (115) fails
+  const today = utcDayKey(0);
+  const slot0ReceiptId = `${today}_slot0`;
+  const badBatch = carolDb.batch();
+  badBatch.set(
+    carolDb.collection("users").doc(CAROL_UID).collection("missionRewards").doc(slot0ReceiptId),
+    {
+      userId: CAROL_UID,
+      dayKey: today,
+      rewardType: "MISSION_CLAIM",
+      slotIndex: 0,
+      templateId: "dow_play_1_match",
+      gameId: "dead_of_winter",
+      missionTitle: "Winter Watch",
+      coinsAwarded: 150,
+      createdAt: nowPast(350),
+    }
+  );
+  badBatch.update(carolWallet, {
+    guildCoins: 150,
+    totalMissionsCompleted: 1,
+    streakDays: 1,
+    lastCompletedDayKey: today,
+    lastRewardId: slot0ReceiptId,
+    missions: [
+      {
+        templateId: "dow_play_1_match",
+        gameId: "dead_of_winter",
+        objectiveType: "PLAY_MATCH",
+        target: 1,
+        coinReward: 115,
+        progress: 1,
+        claimed: true,
+      },
+    ],
+    updatedAt: nowPast(350),
+  });
+  await assertFails(badBatch.commit());
+
+  // Exact authoritative DoW reward (115) succeeds atomically
+  const okBatch = carolDb.batch();
+  okBatch.set(
+    carolDb.collection("users").doc(CAROL_UID).collection("missionRewards").doc(slot0ReceiptId),
+    {
+      userId: CAROL_UID,
+      dayKey: today,
+      rewardType: "MISSION_CLAIM",
+      slotIndex: 0,
+      templateId: "dow_play_1_match",
+      gameId: "dead_of_winter",
+      missionTitle: "Winter Watch",
+      coinsAwarded: 115,
+      createdAt: nowPast(300),
+    }
+  );
+  okBatch.update(carolWallet, {
+    guildCoins: 115,
+    totalMissionsCompleted: 1,
+    streakDays: 1,
+    lastCompletedDayKey: today,
+    lastRewardId: slot0ReceiptId,
+    missions: [
+      {
+        templateId: "dow_play_1_match",
+        gameId: "dead_of_winter",
+        objectiveType: "PLAY_MATCH",
+        target: 1,
+        coinReward: 115,
+        progress: 1,
+        claimed: true,
+      },
+    ],
+    updatedAt: nowPast(300),
+  });
+  await assertSucceeds(okBatch.commit());
+});
+

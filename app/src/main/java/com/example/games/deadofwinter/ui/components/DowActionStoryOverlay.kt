@@ -82,6 +82,7 @@ import com.example.core.theme.BurnishedGold
 import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.DeadOfWinterPalette
 import com.example.core.theme.ImperialJade
+import com.example.core.ui.AsyncDrawableImage
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.debug.DowDebug
 import com.example.games.deadofwinter.debug.DowDebugCategory
@@ -831,11 +832,13 @@ private fun StoryTargetToken(
                     .border(1.4.dp, BurnishedGoldBright, RoundedCornerShape(5.dp))
                     .testTag("dow_action_story_target_token"),
             ) {
-                Image(
-                    painter = painterResource(R.drawable.img_dow_card_supplies),
+                AsyncDrawableImage(
+                    resId = R.drawable.img_dow_card_supplies,
                     contentDescription = item?.let { storyLocalized(it.name, it.nameFa, strings.isPersian) }
                         ?: strings.t("Supply card", "کارت تدارکات"),
                     contentScale = ContentScale.Crop,
+                    targetWidthDp = 36.dp,
+                    targetHeightDp = 50.dp,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -866,10 +869,12 @@ private fun StoryTargetToken(
                             .clip(RoundedCornerShape(5.dp))
                             .border(1.2.dp, BurnishedGold, RoundedCornerShape(5.dp)),
                     ) {
-                        Image(
-                            painter = painterResource(R.drawable.img_dow_cardback),
+                        AsyncDrawableImage(
+                            resId = R.drawable.img_dow_cardback,
                             contentDescription = strings.t("Crisis card", "کارت بحران"),
                             contentScale = ContentScale.Crop,
+                            targetWidthDp = 34.dp,
+                            targetHeightDp = 46.dp,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -892,10 +897,12 @@ private fun StoryTargetToken(
                     .border(2.dp, BurnishedGoldBright.copy(alpha = 0.85f), CircleShape)
                     .testTag("dow_action_story_target_token"),
             ) {
-                Image(
-                    painter = painterResource(dowLocationArtworkRes(locId)),
+                AsyncDrawableImage(
+                    resId = dowLocationArtworkRes(locId),
                     contentDescription = DowBoard.nameFor(locId, strings.isPersian),
                     contentScale = ContentScale.Crop,
+                    targetWidthDp = 52.dp,
+                    targetHeightDp = 52.dp,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -973,10 +980,12 @@ private fun StoryDrawableToken(
             .border(2.dp, BurnishedGoldBright.copy(alpha = 0.85f), CircleShape)
             .testTag("dow_action_story_target_token"),
     ) {
-        Image(
-            painter = painterResource(resId),
+        AsyncDrawableImage(
+            resId = resId,
             contentDescription = label,
             contentScale = ContentScale.Crop,
+            targetWidthDp = size,
+            targetHeightDp = size,
             modifier = Modifier.fillMaxSize(),
         )
     }

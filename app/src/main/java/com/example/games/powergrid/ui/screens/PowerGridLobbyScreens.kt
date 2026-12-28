@@ -218,7 +218,7 @@ fun PowerGridSettingsSheetContent(
                 onClick = { onToggleModule(module) },
                 shape = RoundedCornerShape(14.dp),
                 color = if (selected) PowerGridTokens.Copper.copy(alpha = 0.16f) else PowerGridTokens.uiSurfaceAlt.copy(alpha = 0.65f),
-                border = BorderStroke(1.dp, if (selected) PowerGridTokens.CopperBright else PowerGridTokens.uiBorder),
+                border = BorderStroke(1.dp, if (selected) PowerGridTokens.accentGold else PowerGridTokens.uiBorder),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("powergrid_module_${module.id}"),
             ) {
                 Row(

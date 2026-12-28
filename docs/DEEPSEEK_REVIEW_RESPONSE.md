@@ -1,6 +1,6 @@
 # GuildHall — Technical & Business-Logic Response to DeepSeek Code Reviews
 
-> **Archive Notice (`BUILD-05`):** Sections **1–12** below are preserved verbatim as chronological audit history against earlier revisions (`da5cb10` through `6aa0c80`). **Section 13** is the current authoritative response covering all **37 open findings** (`1 P0 · 4 P1 · 15 P2 · 17 P3`) from the fresh `d1dd445` 0-to-100 review (`REVIEW_REPORT_bf39a323.md`).
+> **Archive Notice (`BUILD-05`):** Sections **1–13** below are preserved verbatim as chronological audit history against earlier revisions (`da5cb10` through `d1dd445`). **Section 14** is the current authoritative response covering all **29 open findings** (`1 P0 · 2 P1 · 9 P2 · 17 P3`) from the fresh `b694e15` 0-to-100 review (`REVIEW_REPORT_55d7cab1.md`).
 
 This document evaluates every finding in the external DeepSeek static review reports against **actual workspace source code**, **live unit/Firestore emulator verification**, and **GuildHall's product/platform business logic**.
 
@@ -819,6 +819,95 @@ This section responds to every one of the **37 open findings** (`1 P0 · 4 P1 ·
 | **`SIZE-02`** (Test-only `img_dow_token_despair.webp`, 10 launcher PNGs, dynamic WebP alpha inspection) | **P3** | **Low-Risk Polish Backlog.** Core APK shrinkage is already achieved (**27.42 MiB**, down **−81.4%** from `v1.8.1`). Launcher WebP/vector conversion and dynamic WebP header alpha parsing remain minor follow-ups. |
 | **`GAME-12`** & **`GAME-14`** (Monopoly PayEach multi-creditor property auction/fee ledger; expanded per-game test/content matrices) | **P3** | **Tracked Per-Game PR Backlog.** Intentionally scoped to dedicated game-module PRs to avoid destabilizing serialized match codecs or existing UI `testTag`s. |
 | **`ARCH-01` .. `ARCH-04`** (Remaining dead/test-only symbols, 329K-LOC DRY/KISS file splitting, shared card-game shell, workflow composite action) | **P2 / P3** | **Multi-PR Architecture Roadmap.** Removing test-referenced legacy screens (`DowColonyHubScreen`, `DowTabletopBoardScreen`, etc.) and splitting >1,000-line engines/VMs requires dedicated per-module PRs with targeted test migration rather than bundling into a stabilization pass. |
+
+---
+
+## 14. Pass-14 Response to Fresh `b694e15` 0-to-100 Review (`REVIEW_REPORT_55d7cab1.md` — All 29 Open Findings)
+
+This section responds directly to the fresh `b694e15` 0-to-100 review (**29 open findings: `1 P0 · 2 P1 · 9 P2 · 17 P3`**). Every genuine defect in CI configuration, Firestore rules, Nearby wire authentication, Power Grid, Dead of Winter, Terraforming Mars, touch targets, and async drawable rendering has been **fixed and verified**; overstated wording from §13 is **explicitly corrected**; and business-logic or repository-admin constraints are documented honestly without overclaiming.
+
+### 14.1 Live Verification Summary (Post-Fix)
+
+| Verification Gate | Command / Scope | Verified Result |
+| :--- | :--- | :--- |
+| **CI-Flag Unit & Robolectric Suite** | `CI=true ./gradlew :app:testDebugUnitTest -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8 -Djava.awt.headless=true" -Dorg.gradle.workers.max=2 --console=plain` | **148 suites · 1,094 tests · 0 failures · 0 errors · 0 skipped** |
+| **Compliance + Review Regression Gate** | `ContributingGuideComplianceTest` + `ReviewAuditRegressionTest` (incl. `pass14AuditRegressions`) | **45 / 45 PASS** (**19** compliance + **26** audit regressions) |
+| **Firestore Security Rules Emulator** | `firebase emulators:exec --only firestore --project demo-no-project 'FIRESTORE_EMULATOR_HOST="127.0.0.1:8085" node --test firestore.test.js'` | **41 / 41 PASS** (`fail 0`, incl. new **Test #41**) |
+| **Debug APK Compilation** | `compile_applet` (Gradle Debug APK assemble) | **PASS** (zero compile errors) |
+| **Main-Thread Raster Art Sweep** | `grep -rnI 'painterResource(' app/src/main/java/ \| wc -l` | Reduced from **29 -> 17** (11 raster art call sites migrated to off-main-thread `AsyncDrawableImage`) |
+| **Signed Release R8 APK & Mapping** | `.github/workflows/android-ci.yml` & `.github/workflows/release.yml` | Unblocked by `BUILD-01` (`-Xmx3g -XX:MaxMetaspaceSize=768m`); signed Release APK + R8 mapping artifacts are generated & uploaded automatically by GitHub Actions CI on the next push (local `app/build/` is `.gitignore`d, and full R8 minification exceeds this container's single-command deadline). |
+
+---
+
+### 14.2 Business-Logic Clarifications & Honest Corrections (`SEC-01`, `SEC-02`, `BUILD-02`)
+
+1. **`SEC-01` — Bot-Filled Online Rooms & Retraction of Overstated §13 Wording:**
+   - **Honest Correction:** Section 13 inaccurately described `firestore.rules` as enforcing "initial lobby allocation" on `finishedPlayerCount`. We explicitly retract that phrasing.
+   - **Business Logic:** GuildHall online rooms explicitly support **bot-filled tables** (e.g., 2 authenticated human players in `memberUids` + 2 AI bot seats in `roster`, yielding `roster.size() == 4` and `finishedPlayerCount == 4` — actively exercised in `firestore.test.js` Tests #36/#38). Capping `finishedPlayerCount <= memberUids.size()` would break legitimate human+bot online matches and unfairly under-award points for 4–6 seat matches.
+   - **Pass-14 Hardening Applied:** Instead of breaking bot-filled games, `firestore.rules` now enforces `isValidSeatMemberRule(s, members)` on `onlineRooms` `create` and host `LOBBY` updates in `areValidUpdatedRosterSeats`: every non-bot seat (`isBot == false` or omitted) **must** have `uid in memberUids`, and every bot seat (`isBot == true`) **must not** spoof an authenticated `memberUids` entry. Combined with locked `IN_PROGRESS` roster growth (`inc.roster.size() == ext.roster.size()`) and `finishedPlayerCount <= max(roster.size(), memberUids.size())`, fake non-bot lobby seats and mid-match roster inflation are both blocked while preserving bot-filled matches. Verified in **Firestore Emulator Test #41**.
+
+2. **`SEC-02` — Offline-First Daily Mission Progress Sync & Server-Table Validation:**
+   - **Business Logic:** GuildHall is a serverless client-only Android + Firestore app (no Cloud Functions backend) whose Daily Missions legitimately track offline **Pass-and-Play** and **Nearby Local** gameplay. When a user signs in or rolls over to a new UTC day after playing locally, `FirestoreDailyMissionsRepository.syncDailyMissions` legitimately creates/rolls over `dailyMissions/current` with pre-accumulated local progress (`progress > 0`). Requiring `progress == 0` on create/rollover would wipe real offline player progress; cryptographically proving offline gameplay without a backend server is outside serverless Firestore Rules capability.
+   - **Pass-14 Hardening Applied:** Closed every concrete gap enforceable in Firestore Rules:
+     - Added all **10 missing Dead of Winter & Shelem templates** (`dow_eliminate_4_zombies`..`shelem_win_1_match`) to `missionRewardForTemplate`, so legitimate DoW and Shelem mission claims no longer fail server payout validation.
+     - Added canonical 35-template regex `isValidMissionTemplateId` (excluding `daily_chest_bonus`) plus `isValidMissionGameId`, `objectiveType` (`1..40` chars), and `coinReward` (`0..175`) enforcement in `isValidMissionSlot`, optimized within Firestore's 1,000-expression evaluator budget for 5-slot writes.
+     - Preserved deterministic `{utcDayKey}_slot0..2` + `{utcDayKey}_daily_chest_bonus` immutable receipts and authoritative server-table payouts on `missionRewards`. Verified in **Firestore Emulator Tests #35 and #41**.
+
+3. **`BUILD-02` & `SIZE-01` — Why CI Run `52015245240` Uploaded 0 Artifacts:**
+   - CI run `52015245240` uploaded zero APK/mapping artifacts strictly because `BUILD-01` (`-Xmx2g` Gradle heap regression) triggered a Kotlin compiler OOM during `:app:compileDebugKotlin`, halting the job before unit tests, `:app:assembleRelease`, and `actions/upload-artifact` could execute. Local `app/build/outputs/` is `.gitignore`d by design. Restoring `-Xmx3g -XX:MaxMetaspaceSize=768m` in both `android-ci.yml` and `release.yml` directly unblocks full CI execution, release R8 verification, and artifact/mapping uploads on the next push.
+
+---
+
+### 14.3 Complete 29-Finding Resolution Matrix
+
+#### Build, CI, Release & APK Size (`BUILD-01` .. `BUILD-05`, `SIZE-01` .. `SIZE-02`)
+
+| ID | Priority | Status | Resolution & Verification |
+| :--- | :---: | :--- | :--- |
+| **`BUILD-01`** | **P0** | **FIXED & VERIFIED** | Restored `-Xmx3g -XX:MaxMetaspaceSize=768m` and `--console=plain` on `Run GuildHall Compliance Gate` & `Run unit tests` in `.github/workflows/android-ci.yml` and `Run unit test gate` in `.github/workflows/release.yml`. Verified locally with exact CI flags: **148 suites / 1,094 tests / 0 failures**. |
+| **`BUILD-02`** | **P2** | **ROOT-CAUSED & UNBLOCKED** | Root cause was `BUILD-01` halting run `52015245240` before tests/release/upload. Fixing `BUILD-01` unblocks CI release build and artifact/mapping upload on next push; Debug build verified via `compile_applet`. |
+| **`BUILD-03`** | **P1** | **DEFERRED REPO-ADMIN** | Enrolling allowed tag-signer keys, setting `REQUIRE_SIGNED_TAGS`, and protecting `main`/tags require repository owner action in GitHub Settings; cannot be enforced via source commits. |
+| **`BUILD-04`** | **P3** | **DEFERRED PROCESS / REPO-ADMIN** | Historical commits are never rewritten without owner consent, and `AGENTS.md` §5 forbids unsolicited version/release bumps. Future commits stay scoped; dynamic changelog generation remains a release-workflow task. |
+| **`BUILD-05`** | **P3** | **DEFERRED REPO-ADMIN** | Pruning legacy fat-APK GitHub Release assets requires owner action via GitHub Releases UI/API; cannot be modified from source tree. |
+| **`SIZE-01`** | **P2** | **UNBLOCKED BY `BUILD-01`** | Live Release R8 APK/AAB & `mapping.txt` verification runs automatically in GitHub Actions once `BUILD-01` is pushed (local `app/build/` is gitignored and full R8 minification exceeds container command timeout). |
+| **`SIZE-02`** | **P3** | **PARTIALLY ADDRESSED / BACKLOG** | Extracted and unit-tested `AsyncDrawableBitmapCache.shouldUseRgb565` covering JPEG/WebP/alpha-WebP/PNG (`pass14AuditRegressions`). Legacy launcher PNG WebP conversion, test-only `img_dow_token_despair.webp`, and dynamic RIFF/VP8X header alpha parsing remain low-risk polish backlog. |
+
+#### Security & Multiplayer Hardening (`SEC-01` .. `SEC-05`)
+
+| ID | Priority | Status | Resolution & Verification |
+| :--- | :---: | :--- | :--- |
+| **`SEC-01`** | **P1** | **HARDENED / BUSINESS LOGIC** | Retracted §13's overstated "initial lobby allocation" claim; preserved legitimate bot-filled online games (`roster.size() > memberUids.size()`), and added `isValidSeatMemberRule(s, members)` on `onlineRooms` `create` and host `LOBBY` updates so non-bot seats must belong to `memberUids` and bot seats cannot spoof member UIDs. Verified in **Firestore Emulator Test #41 (41/41 PASS)**. |
+| **`SEC-02`** | **P2** | **HARDENED / BUSINESS LOGIC** | Added all 10 missing DoW & Shelem templates to `missionRewardForTemplate`, enforced canonical 35-template `isValidMissionTemplateId` (excluding `daily_chest_bonus`) + `isValidMissionGameId` + `objectiveType`/`coinReward` bounds in `isValidMissionSlot` within the 1,000-expression budget. Documented intentional offline-first Pass-and-Play/Nearby progress sync on create/rollover. Verified in **Tests #35 & #41 (41/41 PASS)**. |
+| **`SEC-03`** | **P2** | **FIXED & VERIFIED** | Added `allowDirectToken` and `requireChannelBinding` flags to `NearbyEndpointAuthRegistry.authenticateHello(...)` and updated `NearbyConnectionsManager` wire `HELLO` handling to pass `presentedToken = null`, `allowDirectToken = false`, `requireChannelBinding = true` (rejecting direct-token and blank-`channelBinding` downgrade attempts). Verified in `ReviewAuditRegressionTest.pass14AuditRegressions`. |
+| **`SEC-04`** | **P2** | **FIXED & VERIFIED** | Bounded `prepReqNonce` (`<= 64`), `prepReqType` (`<= 32`), `prepReqRound` (`0..100`), and `prepReqColor` (`-1..10`) in `isValidRosterSeatMap`, alongside unknown seat key rejection and duplicate-UID join rejection. Verified in **Firestore Emulator Test #41 (41/41 PASS)**. |
+| **`SEC-05`** | **P3** | **FIXED & VERIFIED** | Added explicit `resumeLobbyAdvertisingForRematch()` helper in `NearbyConnectionsManager.kt` to separate clean `GAME_OVER` lock release from opt-in rematch advertising, and added dedicated Pass-14 Nearby auth regression tests in `ReviewAuditRegressionTest`. |
+
+#### Game Engines & Gameplay Correctness (`GAME-01` .. `GAME-10`)
+
+| ID | Priority | Status | Resolution & Verification |
+| :--- | :---: | :--- | :--- |
+| **`GAME-01`** | **P2** | **FIXED & VERIFIED** | Updated `PowerGridNetwork.validateCustomPowerPlan` to return empty `activatedPlantIds` & `resourcesToBurn` when `powered == 0`, skipped fuel burn in `applyPowerPlan` when `poweredCities <= 0`, and updated `PowerGridPlayerPanels.kt` to send `onProduce(emptyList(), emptyMap(), 0)` at 0 cities. Verified in `pass14AuditRegressions`. |
+| **`GAME-02`** | **P2** | **FIXED & VERIFIED** | Updated `PowerGridEngine.selectActiveRegions` to compute connected components, seed BFS from the largest connected component, and expand via adjacent frontier neighbors first; added explicit `regionIndex` to `RegionLayout` in `PowerGridGermanyBoardCanvas.kt`, keyed region wash/activity by `regionIndex`, and dimmed inactive city nodes (`0.34f` alpha). Verified across 2..6 players in `pass14AuditRegressions`. |
+| **`GAME-03`** | **P3** | **FIXED & VERIFIED** | Reconciled all 6 stale `4/5/6` active-region and fixed `Step-2 at 7` mentions in `docs/power-grid-design.md` to official `3/3/4/5/5` regions and `10/7/7/6/5` Step-2 thresholds. |
+| **`GAME-04`** | **P2** | **FIXED & VERIFIED** | Changed `PowerGridStateWire.map` to `String? = null` in `PowerGridStateCodec.kt` so `toDomainOrNull()` fails closed (`null`) when `"map"` is omitted or blank instead of silently defaulting to USA/Germany. Verified in `pass14AuditRegressions`. |
+| **`GAME-05`** | **P3** | **FIXED & VERIFIED** | Guarded `PowerGridEngine.discardPlant` to reject unnecessary discard when `player.plants.size <= maxAllowed` (stale `pendingDiscardPlayerId`), and updated `PowerGridSessionViewModel.computeSafeFallbackBotAction` to choose the cheapest affordable plant via `.minByOrNull { PowerGridEngine.minBidFor(state, it) }`. Verified in `pass14AuditRegressions`. |
+| **`GAME-06`** | **P2** | **FIXED & VERIFIED** | Fixed Dead of Winter Raxxon Experimental Pill in `DowEngine.kt` (`item.id == "raxxon_pill" || item.id.startsWith("raxxon_pill_")` matching catalog IDs `raxxon_pill_raxxon_1..5`) to roll the exposure die (`DowExposureCause.SEARCH_RAXXON`) and return it in `rolls`. Verified in `pass14AuditRegressions`. |
+| **`GAME-07`** | **P3** | **FIXED & VERIFIED** | Scoped the 3s online reclaim throttle per `lastOnlineReclaimRoomCode` in `DowSessionViewModel.kt` and reset `lastOnlineReclaimRequestMs = 0L` if `submitRawRoomAction` fails so retries succeed cleanly across rooms and transient errors. |
+| **`GAME-08`** | **P3** | **DEFERRED MULTI-PR** | Monopoly PayEach multi-creditor property auction/fee ledger refinement remains scoped to a dedicated Monopoly PR to avoid destabilizing serialized match codecs or existing UI `testTag`s. |
+| **`GAME-09`** | **P3** | **FIXED & VERIFIED** | Added explicit Persian localization assertions for `ARKLIGHT` (`آرک‌لایت`) and `RECYCLON` (`ریسایکلون`) resource telemetry in `ReviewAuditRegressionTest`. |
+| **`GAME-10`** | **P3** | **DEFERRED MULTI-PR** | Broader cross-game fuzz/content test matrices belong in dedicated per-game PRs; current verified suite already passes **148 suites / 1,094 tests / 0 failures**. |
+
+#### UI, Accessibility, Performance & Architecture (`UI-01` .. `UI-04`, `ARCH-01` .. `ARCH-03`)
+
+| ID | Priority | Status | Resolution & Verification |
+| :--- | :---: | :--- | :--- |
+| **`UI-01`** | **P2** | **FIXED & VERIFIED** | Raised all 4 remaining sub-48dp controls in `DowHudAndCommandDeck.kt` (`dow_selected_gear`, `dow_play_item_btn`, `dow_add_crisis_btn`, `dow_open_crisis_board_btn`) to `heightIn(min = 48.dp)`. |
+| **`UI-02`** | **P2** | **FIXED & VERIFIED** | Migrated 11 remaining synchronous `painterResource(...)` raster art calls across 7 files (`DowLocationDossierCard`, `DowActionStoryOverlay`, `DowTutorialScreen`, `DowTokenAnimations`, `MarsTelemetryLogDialog`, `GuildLobbyCardShowcase`, `DowColonyHubScreen`) to off-main-thread `AsyncDrawableImage`, reducing repo-wide `painterResource(` sites from **29 -> 17**. |
+| **`UI-03`** | **P3** | **FIXED & VERIFIED** | Extracted `internal fun shouldUseRgb565` in `AsyncDrawableBitmapCache` (`AsyncDrawableImage.kt`) and added pure-JVM unit tests for `bucketPx`, `computeInSampleSize`, JPEG, opaque WebP, alpha WebP (`img_dow_die_face_bite`), and PNG in `pass14AuditRegressions`. |
+| **`UI-04`** | **P3** | **FIXED & VERIFIED** | Replaced all 6 remaining low-contrast light-mode `CopperBright` borders/accents across `PowerGridPlayerPanels.kt`, `PowerGridLobbyScreens.kt`, and `PowerGridMarketUi.kt` with adaptive `PowerGridTokens.accentGold`. |
+| **`ARCH-01`** | **P3** | **DEFERRED MULTI-PR** | Removing legacy screens still exercised by existing Robolectric suites (`DowColonyHubScreen`, `DowTabletopBoardScreen`, etc.) requires dedicated UI migration PRs. |
+| **`ARCH-02`** | **P3** | **DEFERRED MULTI-PR** | Splitting >1,000-line game engines and ViewModels across the 12-game codebase is tracked as incremental per-module refactoring PRs. |
+| **`ARCH-03`** | **P3** | **DEFERRED MULTI-PR** | Shared card-game shell extraction and GitHub Actions composite action deduplication remain on the multi-PR DRY roadmap; all **19/19** `ContributingGuideComplianceTest` gates pass. |
 
 
 

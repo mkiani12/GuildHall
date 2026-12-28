@@ -1387,9 +1387,23 @@ object DowEngine {
             addAll(item.symbols)
             if (item.kind == DowItemKind.FOOD && DowSymbol.FOOD !in item.symbols) add(DowSymbol.FOOD)
         }
-        val itemActorSurvivor = player.survivorById(action.survivorId)?.takeIf { !it.isDead }
-            ?: player.livingSurvivors().firstOrNull { it.locationId == resolvedLocationId }
-            ?: player.livingSurvivors().firstOrNull()
+        val itemActorSurvivor = s.playerById(player.id)?.let { currentP ->
+            currentP.survivorById(action.survivorId)?.takeIf { !it.isDead }
+                ?: currentP.livingSurvivors().firstOrNull { it.locationId == resolvedLocationId }
+                ?: currentP.livingSurvivors().firstOrNull()
+        }
+        val itemExposureRolls = mutableListOf<DowDiceRoll>()
+        if ((item.id == "raxxon_pill" || item.id.startsWith("raxxon_pill_")) && itemActorSurvivor != null) {
+            s = resolveExposureInto(
+                state = s,
+                playerId = player.id,
+                survivorId = itemActorSurvivor.instanceId,
+                cause = DowExposureCause.SEARCH_RAXXON,
+                random = random,
+                kindOverride = null,
+                rolls = itemExposureRolls,
+            )
+        }
         s = triggerCrossroads(
             s,
             DowCrossroadsTriggerContext(
@@ -1402,6 +1416,7 @@ object DowEngine {
         )
         return DowActionOutcome(
             state = s,
+            rolls = itemExposureRolls,
             triggeredCrossroadsId = s.activeCrossroads?.cardId,
             gameEnded = s.isOver(),
             newLogEntries = s.log.takeLast(3),

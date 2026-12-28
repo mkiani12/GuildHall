@@ -81,6 +81,7 @@ import com.example.core.theme.BurnishedGoldBright
 import com.example.core.theme.ImperialJade
 import com.example.core.theme.IvoryCardSurface
 import com.example.core.theme.LacquerRed
+import com.example.core.ui.AsyncDrawableImage
 import com.example.core.ui.BeveledLacquerCtaButton
 import com.example.games.mars.data.MarsCardCatalog
 import com.example.games.mars.data.MarsCardSpec
@@ -976,10 +977,12 @@ private fun MarsLogCompletePlayedCard(
                             .clip(RoundedCornerShape(6.dp))
                             .border(1.dp, MarsTokens.TrackCopperDark.copy(alpha = 0.7f), RoundedCornerShape(6.dp)),
                     ) {
-                        Image(
-                            painter = painterResource(id = cardArtworkRes(card)),
+                        AsyncDrawableImage(
+                            resId = cardArtworkRes(card),
                             contentDescription = card.name(isPersian),
                             contentScale = ContentScale.Crop,
+                            targetWidthDp = 74.dp,
+                            targetHeightDp = 50.dp,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }

@@ -148,6 +148,7 @@ private fun polylinePath(points: List<Offset>): Path = Path().apply {
 }
 
 private data class RegionLayout(
+    val regionIndex: Int,
     val label: String,
     val rect: LabelBox,
     val hull: List<Offset>,
@@ -198,7 +199,7 @@ private fun computeRegionLayouts(
         }
         val rect = LabelBox(best.x - w / 2f, best.y - h / 2f, best.x + w / 2f, best.y + h / 2f)
         occupied += rect
-        result += RegionLayout(label, rect, hull)
+        result += RegionLayout(region.index, label, rect, hull)
     }
     return result
 }
@@ -523,8 +524,8 @@ fun PowerGridGermanyBoardCanvas(
                     typeface = typefaces.bodyBold
                     textAlign = Paint.Align.CENTER
                 }
-                regionLayouts.forEachIndexed { index, region ->
-                    val regionActive = activeRegions.isEmpty() || index in activeRegions
+                regionLayouts.forEach { region ->
+                    val regionActive = activeRegions.isEmpty() || region.regionIndex in activeRegions
                     val rect = region.rect
                     drawRoundRect(
                         color = porcelain.copy(alpha = if (regionActive) 0.97f else 0.42f),
@@ -533,7 +534,7 @@ fun PowerGridGermanyBoardCanvas(
                         cornerRadius = CornerRadius(8f, 8f),
                     )
                     drawRoundRect(
-                        color = PowerGridTokens.regionWash(index).copy(alpha = if (regionActive) 0.95f else 0.30f),
+                        color = PowerGridTokens.regionWash(region.regionIndex).copy(alpha = if (regionActive) 0.95f else 0.30f),
                         topLeft = Offset(rect.left, rect.top),
                         size = Size(rect.right - rect.left, rect.bottom - rect.top),
                         cornerRadius = CornerRadius(8f, 8f),
@@ -651,16 +652,18 @@ fun PowerGridGermanyBoardCanvas(
                     val houseCount = state.cityHouseCount(city.id)
                     val full = houseCount >= state.step || houseCount >= 3
 
+                    val cityActive = activeRegions.isEmpty() || city.regionIndex in activeRegions
+                    val nodeAlpha = if (cityActive) 1f else 0.34f
                     if (isSelected || inPreview) drawCircle(copperGlow.copy(alpha = 0.34f), radius = NODE_RADIUS * 2.1f, center = center)
                     if (isViewerCity) drawCircle(PowerGridTokens.playerColor(viewer!!.colorHex).copy(alpha = 0.26f), radius = NODE_RADIUS * 1.8f, center = center)
-                    drawCircle(porcelain, radius = NODE_RADIUS, center = center)
+                    drawCircle(porcelain.copy(alpha = nodeAlpha), radius = NODE_RADIUS, center = center)
                     drawCircle(
                         color = when {
                             isSelected -> copperDeep
                             inPreview -> copper
                             isViewerCity -> PowerGridTokens.playerColor(viewer!!.colorHex)
                             else -> brass
-                        },
+                        }.copy(alpha = nodeAlpha),
                         radius = NODE_RADIUS,
                         center = center,
                         style = Stroke(width = if (isSelected || inPreview) 3.6f else 2.4f),
@@ -671,16 +674,16 @@ fun PowerGridGermanyBoardCanvas(
                         val sx = center.x + (NODE_RADIUS * 0.55f * cos(angle)).toFloat()
                         val sy = center.y + (NODE_RADIUS * 0.55f * sin(angle)).toFloat()
                         val owner = owners.getOrNull(slot)
-                        val socketColor = owner?.let { PowerGridTokens.playerColor(it.colorHex) } ?: porcelainShadow
+                        val socketColor = (owner?.let { PowerGridTokens.playerColor(it.colorHex) } ?: porcelainShadow).copy(alpha = nodeAlpha)
                         drawCircle(socketColor, radius = 4.4f, center = Offset(sx, sy))
                         drawCircle(
-                            color = if (slot < state.step) brass.copy(alpha = 0.95f) else inkMuted.copy(alpha = 0.45f),
+                            color = if (slot < state.step) brass.copy(alpha = 0.95f * nodeAlpha) else inkMuted.copy(alpha = 0.45f * nodeAlpha),
                             radius = 4.4f,
                             center = Offset(sx, sy),
                             style = Stroke(width = if (slot < state.step) 1.3f else 1.0f),
                         )
                     }
-                    if (full) drawCircle(red, radius = 3.8f, center = Offset(center.x + NODE_RADIUS * 0.78f, center.y - NODE_RADIUS * 0.78f))
+                    if (full) drawCircle(red.copy(alpha = nodeAlpha), radius = 3.8f, center = Offset(center.x + NODE_RADIUS * 0.78f, center.y - NODE_RADIUS * 0.78f))
 
                     // Collision-aware city label pill. Narrow fit views show contextual labels to stay
                     // readable; zooming in or widening the board reveals all 42 labels.

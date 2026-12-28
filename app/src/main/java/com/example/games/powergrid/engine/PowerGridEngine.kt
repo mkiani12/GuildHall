@@ -203,16 +203,48 @@ object PowerGridEngine {
         val citiesPerRegion = graph.spec.cities.groupingBy { it.regionIndex }.eachCount()
         val totalMapCities = graph.spec.cities.size
         val minCitiesNeeded = PowerGridRules.END_GAME_CITIES.coerceAtMost(totalMapCities)
+        val allRegionIndices = graph.spec.regions.map { it.index }
+        // Find connected components so we always start in the largest contiguous component.
+        val visitedForComp = mutableSetOf<Int>()
+        val components = mutableListOf<List<Int>>()
+        for (regionIdx in allRegionIndices) {
+            if (!visitedForComp.add(regionIdx)) continue
+            val comp = mutableListOf<Int>()
+            val q = ArrayDeque<Int>()
+            q.addLast(regionIdx)
+            while (q.isNotEmpty()) {
+                val cur = q.removeFirst()
+                comp += cur
+                for (nbr in regionAdj[cur].orEmpty().sorted()) {
+                    if (visitedForComp.add(nbr)) q.addLast(nbr)
+                }
+            }
+            components += comp
+        }
+        val sortedComponents = components.sortedWith(
+            compareByDescending<List<Int>> { it.size }
+                .thenByDescending { comp -> comp.sumOf { citiesPerRegion[it] ?: 0 } }
+                .thenBy { it.first() },
+        )
         val selected = linkedSetOf<Int>()
         val queue = ArrayDeque<Int>()
-        val startRegion = graph.spec.regions.first().index
+        val startRegion = sortedComponents.first().first()
         selected += startRegion
         queue.addLast(startRegion)
         fun selectedCities(): Int = selected.sumOf { citiesPerRegion[it] ?: 0 }
         fun needsMore(): Boolean = selected.size < targetCount || selectedCities() < minCitiesNeeded
         while (needsMore()) {
             if (queue.isEmpty()) {
-                val nextSeed = graph.spec.regions.firstOrNull { it.index !in selected }?.index ?: break
+                // First prefer any unselected region adjacent to already-selected regions;
+                // only bridge to the next largest component if the map graph itself is disconnected.
+                val adjacentCandidate = selected
+                    .flatMap { regionAdj[it].orEmpty() }
+                    .distinct()
+                    .sorted()
+                    .firstOrNull { it !in selected }
+                val nextSeed = adjacentCandidate
+                    ?: sortedComponents.flatten().firstOrNull { it !in selected }
+                    ?: break
                 selected += nextSeed
                 queue.addLast(nextSeed)
                 if (!needsMore()) break
@@ -445,11 +477,14 @@ object PowerGridEngine {
         }
         val player = state.playerById(action.playerId)
             ?: return fail(state, "Player missing.")
+        val maxAllowed = PowerGridRules.maxPlantsForPlayerCount(state.players.size)
+        if (player.plants.size <= maxAllowed) {
+            return fail(state, "You do not exceed the maximum of $maxAllowed power plants.")
+        }
         val targetOwned = player.ownedPlant(action.plantId)
             ?: return fail(state, "You do not own plant ${action.plantId}.")
         val targetPlant = PowerGridPlantCatalog.plantById(targetOwned.plantId)
         val remaining = player.plants.filterNot { it.plantId == action.plantId }.toMutableList()
-        val maxAllowed = PowerGridRules.maxPlantsForPlayerCount(state.players.size)
         if (remaining.size > maxAllowed) {
             return fail(state, "Must still discard down to $maxAllowed power plants.")
         }

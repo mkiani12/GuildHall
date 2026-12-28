@@ -286,10 +286,12 @@ fun ArtworkDeckLobbyShowcase(
                             .clip(shape)
                             .border(1.2.dp, BurnishedGoldBright.copy(alpha = 0.85f), shape),
                     ) {
-                        Image(
-                            painter = painterResource(id = item.artRes),
+                        AsyncDrawableImage(
+                            resId = item.artRes,
                             contentDescription = item.label,
                             contentScale = ContentScale.Crop,
+                            targetWidthDp = 76.dp,
+                            targetHeightDp = 78.dp,
                             modifier = Modifier.fillMaxSize(),
                         )
                         Box(

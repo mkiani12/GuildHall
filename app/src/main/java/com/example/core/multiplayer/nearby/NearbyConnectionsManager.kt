@@ -674,11 +674,13 @@ class NearbyConnectionsManager(context: Context) {
                             val auth = endpointAuth.authenticateHello(
                                 endpointId = endpointId,
                                 claimedPlayerId = pid,
-                                presentedToken = packet.sessionToken,
+                                presentedToken = null,
                                 challenge = hostChallenge,
                                 tokenProof = packet.tokenProof,
                                 gameId = activeGameId,
                                 channelBinding = channelBinding,
+                                allowDirectToken = false,
+                                requireChannelBinding = true,
                             )
                         ) {
                             is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected -> {
@@ -1326,6 +1328,14 @@ class NearbyConnectionsManager(context: Context) {
                 launchHostBeaconAdvertising(token = token, attempt = 0, initialDelayMs = RADIO_SETTLE_DELAY_MS)
             }
         }
+    }
+
+    /**
+     * Explicit rematch entry point: rotates the host beacon nonce and resumes lobby discovery
+     * after a GAME_OVER teardown when the host returns to the lobby for a new table.
+     */
+    fun resumeLobbyAdvertisingForRematch() {
+        updateHostMatchStatus(inMatch = false, resumeLobbyAdvertising = true)
     }
 
     private fun buildAdvertisingOptionsForAttempt(attempt: Int): AdvertisingOptions = when (attempt) {

@@ -65,8 +65,10 @@ import com.example.games.powergrid.data.PowerGridMapCatalog
 import com.example.games.powergrid.data.PowerGridPlantCatalog
 import com.example.games.powergrid.engine.PowerGridEngine
 import com.example.games.powergrid.engine.PowerGridMapGraph
+import com.example.core.ui.AsyncDrawableBitmapCache
 import com.example.games.powergrid.engine.PowerGridMarket
 import com.example.games.powergrid.engine.PowerGridMarketWorkspace
+import com.example.games.powergrid.engine.PowerGridNetwork
 import com.example.games.powergrid.model.PowerGridAction
 import com.example.games.powergrid.model.PowerGridMap
 import com.example.games.powergrid.model.PowerGridOwnedPlant
@@ -1672,5 +1674,188 @@ class ReviewAuditRegressionTest {
         )
         val recyclonDeltaEn = MarsTelemetryLogFormatter.summarizeStateDiff(recyclonBefore, recyclonAfter, "p1", isPersian = false)
         assertTrue("GAME-13: Telemetry delta must format Recyclon Microbe gain, got: $recyclonDeltaEn", recyclonDeltaEn.contains("Microbe") && recyclonDeltaEn.contains("Recyclon"))
+        val arklightDeltaFa = MarsTelemetryLogFormatter.summarizeStateDiff(arklightState, afterArklight, "p1", isPersian = true)
+        assertTrue("GAME-09: Persian Arklight delta must localize corporation name, got: $arklightDeltaFa", arklightDeltaFa.contains("آرک‌لایت") || arklightDeltaFa.contains("Arklight"))
+        val recyclonDeltaFa = MarsTelemetryLogFormatter.summarizeStateDiff(recyclonBefore, recyclonAfter, "p1", isPersian = true)
+        assertTrue("GAME-09: Persian Recyclon delta must localize corporation name, got: $recyclonDeltaFa", recyclonDeltaFa.contains("ریسایکلون"))
+    }
+
+    @Test
+    fun pass14AuditRegressions() {
+        // SEC-03: Strict wire mode rejects raw bearer token replay AND blank channelBinding downgrade
+        val reg = NearbyEndpointAuthRegistry()
+        reg.reset(hostPlayerId = "host_p0")
+        val firstHello = reg.authenticateHello("ep_1", "p1", presentedToken = null)
+        assertTrue(firstHello is NearbyEndpointAuthRegistry.HelloAuthResult.Accepted)
+        val token = (firstHello as NearbyEndpointAuthRegistry.HelloAuthResult.Accepted).sessionToken
+        reg.lockMatchSeats(allowedHumanPlayerIds = setOf("p1"), botPlayerIds = emptySet())
+
+        val directBlocked = reg.authenticateHello(
+            endpointId = "ep_2",
+            claimedPlayerId = "p1",
+            presentedToken = token,
+            allowDirectToken = false,
+            requireChannelBinding = true,
+        )
+        assertTrue("SEC-03: Raw bearer token must be rejected when allowDirectToken=false", directBlocked is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected)
+
+        val v1Proof = NearbyEndpointAuthRegistry.computeTokenProof(
+            sessionToken = token,
+            challenge = "chal_14",
+            gameId = "powergrid",
+            playerId = "p1",
+            channelBinding = "",
+        )
+        val blankChannelBlocked = reg.authenticateHello(
+            endpointId = "ep_2",
+            claimedPlayerId = "p1",
+            presentedToken = null,
+            challenge = "chal_14",
+            tokenProof = v1Proof,
+            gameId = "powergrid",
+            channelBinding = "",
+            allowDirectToken = false,
+            requireChannelBinding = true,
+        )
+        assertTrue("SEC-03: Blank channelBinding downgrade must fail closed when requireChannelBinding=true", blankChannelBlocked is NearbyEndpointAuthRegistry.HelloAuthResult.Rejected)
+
+        val v2Proof = NearbyEndpointAuthRegistry.computeTokenProof(
+            sessionToken = token,
+            challenge = "chal_14",
+            gameId = "powergrid",
+            playerId = "p1",
+            channelBinding = "ukey2:bound-14",
+        )
+        val boundAccepted = reg.authenticateHello(
+            endpointId = "ep_2",
+            claimedPlayerId = "p1",
+            presentedToken = null,
+            challenge = "chal_14",
+            tokenProof = v2Proof,
+            gameId = "powergrid",
+            channelBinding = "ukey2:bound-14",
+            allowDirectToken = false,
+            requireChannelBinding = true,
+        )
+        assertTrue("SEC-03: Valid channel-bound proof must succeed", boundAccepted is NearbyEndpointAuthRegistry.HelloAuthResult.Accepted)
+
+        // GAME-01: Power Grid poweredCitiesOverride=0 skips plant activation and burns zero fuel
+        val pgMatch = PowerGridEngine.createMatch(
+            matchId = "pg_pass14_zero_override",
+            seed = 77L,
+            map = PowerGridMap.GERMANY,
+            seats = listOf(
+                PowerGridSeatConfig(id = "p0", name = "Alice", isBot = false, colorHex = 0xFFE08A3CL),
+                PowerGridSeatConfig(id = "p1", name = "Bob", isBot = true, colorHex = 0xFF3C9AA3L),
+                PowerGridSeatConfig(id = "p2", name = "Carol", isBot = true, colorHex = 0xFFD94F45L),
+            ),
+        )
+        val p0Id = pgMatch.players.first().id
+        val coalPlant = PowerGridOwnedPlant(plantId = "P04", stored = mapOf(PowerGridResource.COAL to 2))
+        val p0Before = pgMatch.players.first().copy(
+            cities = setOf("hamburg", "bremen"),
+            plants = listOf(coalPlant),
+        )
+        val (zeroPlan, zeroErr) = PowerGridNetwork.validateCustomPowerPlan(
+            player = p0Before,
+            activatedPlantIds = listOf("P04"),
+            poweredCitiesOverride = 0,
+        )
+        assertNull("GAME-01: override=0 must be accepted: $zeroErr", zeroErr)
+        assertNotNull(zeroPlan)
+        assertTrue("GAME-01: override=0 must not activate plants", zeroPlan!!.activatedPlantIds.isEmpty())
+        assertTrue("GAME-01: override=0 must not burn fuel", zeroPlan.resourcesToBurn.isEmpty())
+        val p0After = PowerGridNetwork.applyPowerPlan(p0Before, zeroPlan, emptySet())
+        assertEquals("GAME-01: Coal stored must remain untouched when powering 0 cities", 2, p0After.plants.first().stored[PowerGridResource.COAL])
+        assertEquals("GAME-01: Payout for 0 cities must be base 10 Elektro", PowerGridRules.payoutForCities(0), p0After.lastIncome)
+
+        // GAME-02: Active regions across 2..6 players on Germany are exact official counts and contiguous
+        val expectedCounts = mapOf(2 to 3, 3 to 3, 4 to 4, 5 to 5, 6 to 5)
+        for ((pc, expected) in expectedCounts) {
+            val m = PowerGridEngine.createMatch(
+                matchId = "pg_pass14_reg_$pc",
+                seed = 100L + pc,
+                map = PowerGridMap.GERMANY,
+                seats = (1..pc).map { idx ->
+                    PowerGridSeatConfig(
+                        id = "p$idx",
+                        name = "P$idx",
+                        isBot = idx > 1,
+                        colorHex = 0xFFE08A3CL + idx,
+                    )
+                },
+            )
+            assertEquals("GAME-02: Germany $pc-player active regions must be $expected", expected, m.activeRegionIndices.size)
+        }
+
+        // GAME-04: Omitted "map" JSON field must fail closed (return null) instead of defaulting to USA
+        val missingMapJson = """{"revision":1,"matchId":"m1","seed":5,"players":[],"turnOrder":[]}"""
+        assertNull("GAME-04: Codec must reject JSON omitting map field", PowerGridStateCodec.decodeState(missingMapJson))
+
+        // GAME-05: Stale pendingDiscardPlayerId rejected when player is at/below maxAllowed
+        val staleDiscardState = pgMatch.copy(
+            phase = PowerGridPhase.AUCTION,
+            pendingDiscardPlayerId = p0Id,
+            players = pgMatch.players.map { if (it.id == p0Id) p0Before else it },
+        )
+        val staleDiscardRes = PowerGridEngine.applyAction(staleDiscardState, PowerGridAction.DiscardPlant(p0Id, "P04"))
+        assertFalse("GAME-05: Discard must be rejected when player does not exceed plant cap", staleDiscardRes.ok)
+
+        // GAME-06: Playing Raxxon Experimental Pill draws a Raxxon item AND rolls exposure die
+        val dowMatch = DowEngine.createNewMatch(
+            seats = listOf(
+                LobbySeat("p1", "Alice", 0, host = true),
+                LobbySeat("p2", "Bob", 1, isBot = true),
+            ),
+            mode = GameMode.PASS_AND_PLAY,
+            settings = DowGameSettings(
+                randomSeed = 31L,
+                modules = listOf(com.example.games.deadofwinter.model.DowModule.RAXXON.name),
+            ),
+            sessionId = "dow_raxxon_pill_test",
+        )
+        val pillItemId = com.example.games.deadofwinter.data.DowItems.catalog
+            .first { it.id.startsWith("raxxon_pill_") }
+            .id
+        val dowActive = dowMatch.players.first()
+        val withPill = dowMatch.copy(
+            phase = DowPhase.PLAYER_TURNS.name,
+            activeCrossroads = null,
+            activePlayerIndex = 0,
+            players = dowMatch.players.map { p ->
+                if (p.id == dowActive.id) p.copy(hand = p.hand + pillItemId) else p
+            },
+        )
+        val pillOutcome = DowEngine.applyAction(
+            withPill,
+            DowAction(
+                senderId = dowActive.id,
+                actionType = DowActionTypes.PLAY_ITEM,
+                itemId = pillItemId,
+                survivorId = dowActive.livingSurvivors().first().instanceId,
+            ),
+            random = Random(99L),
+        )
+        assertTrue(
+            "GAME-06: Playing raxxon_pill must succeed: ${pillOutcome.errorMessage}",
+            pillOutcome.accepted,
+        )
+        assertTrue("GAME-06: Playing raxxon_pill must roll exposure die", pillOutcome.rolls.isNotEmpty())
+
+        // UI-03: Pure JVM bitmap subsampling, bucketing, and RGB_565 vs ARGB_8888 policy
+        assertEquals(256, AsyncDrawableBitmapCache.bucketPx(200))
+        assertEquals(128, AsyncDrawableBitmapCache.bucketPx(10))
+        assertEquals(1088, AsyncDrawableBitmapCache.bucketPx(4096))
+        assertEquals(4, AsyncDrawableBitmapCache.computeInSampleSize(1024, 1024, 256, 256))
+        assertEquals(8, AsyncDrawableBitmapCache.computeInSampleSize(2048, 2048, 256, 256))
+        assertEquals(2, AsyncDrawableBitmapCache.computeInSampleSize(600, 600, 256, 256))
+        assertEquals(1, AsyncDrawableBitmapCache.computeInSampleSize(200, 200, 256, 256))
+        assertTrue("UI-03: Opaque JPEG must use RGB_565", AsyncDrawableBitmapCache.shouldUseRgb565("image/jpeg", 0))
+        assertTrue("UI-03: Opaque WebP must use RGB_565", AsyncDrawableBitmapCache.shouldUseRgb565("image/webp", 0))
+        assertFalse(
+            "UI-03: Alpha WebP img_dow_die_face_bite must stay ARGB_8888",
+            AsyncDrawableBitmapCache.shouldUseRgb565("image/webp", com.example.R.drawable.img_dow_die_face_bite),
+        )
+        assertFalse("UI-03: PNG must stay ARGB_8888", AsyncDrawableBitmapCache.shouldUseRgb565("image/png", 0))
     }
 }

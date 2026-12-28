@@ -295,10 +295,12 @@ object PowerGridNetwork {
         } else {
             maxPowerable
         }
+        val effectivePlantIds = if (powered == 0) emptyList() else activatedPlantIds
+        val effectiveBurn = if (powered == 0) emptyMap() else totalBurn
         return PowerGridPowerPlan(
             playerId = player.id,
-            activatedPlantIds = activatedPlantIds,
-            resourcesToBurn = totalBurn,
+            activatedPlantIds = effectivePlantIds,
+            resourcesToBurn = effectiveBurn,
             poweredCities = powered,
             payout = PowerGridRules.payoutForCities(powered),
         ) to null
@@ -373,17 +375,21 @@ object PowerGridNetwork {
         modules: Set<PowerGridModule>,
         fuelBurnByPlant: Map<String, Map<PowerGridResource, Int>> = emptyMap(),
     ): PowerGridPlayer {
-        val activated = plan.activatedPlantIds.toSet()
-        val updatedPlants = player.plants.map { owned ->
-            if (owned.plantId !in activated) return@map owned
-            val plant = PowerGridPlantCatalog.plantById(owned.plantId) ?: return@map owned
-            val burn = fuelBurnByPlant[owned.plantId] ?: burnForPlant(owned, plant)
-            val nextStored = owned.stored.toMutableMap()
-            burn.forEach { (resource, qty) ->
-                val left = (nextStored[resource] ?: 0) - qty
-                if (left <= 0) nextStored.remove(resource) else nextStored[resource] = left
+        val activated = if (plan.poweredCities <= 0) emptySet() else plan.activatedPlantIds.toSet()
+        val updatedPlants = if (activated.isEmpty()) {
+            player.plants
+        } else {
+            player.plants.map { owned ->
+                if (owned.plantId !in activated) return@map owned
+                val plant = PowerGridPlantCatalog.plantById(owned.plantId) ?: return@map owned
+                val burn = fuelBurnByPlant[owned.plantId] ?: burnForPlant(owned, plant)
+                val nextStored = owned.stored.toMutableMap()
+                burn.forEach { (resource, qty) ->
+                    val left = (nextStored[resource] ?: 0) - qty
+                    if (left <= 0) nextStored.remove(resource) else nextStored[resource] = left
+                }
+                owned.copy(stored = nextStored.filterValues { it > 0 })
             }
-            owned.copy(stored = nextStored.filterValues { it > 0 })
         }
         val shareDividend = if (PowerGridModule.STOCK_COMPANIES in modules) {
             player.shares * PowerGridRules.SHARE_DIVIDEND

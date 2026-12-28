@@ -279,6 +279,7 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
     private var latestOnlineRoom: OnlineRoomSummary? = null
     private val onlineMemberLastSeenMs = mutableMapOf<String, Long>()
     private var lastOnlineReclaimRequestMs = 0L
+    private var lastOnlineReclaimRoomCode: String? = null
     private val processedOnlineActionIds = mutableSetOf<String>()
     private val recordedCompletedSessionIds = mutableSetOf<String>()
     private val isStartingOnlineMatch = AtomicBoolean(false)
@@ -3000,14 +3001,18 @@ class DowSessionViewModel(application: Application) : AndroidViewModel(applicati
         if (room.hostUid == uid) return
         val repo = getFirestoreRepo() ?: return
         val nowMs = System.currentTimeMillis()
-        if (nowMs - lastOnlineReclaimRequestMs < 3_000L) return
+        if (lastOnlineReclaimRoomCode == room.roomCode && nowMs - lastOnlineReclaimRequestMs < 3_000L) return
+        lastOnlineReclaimRoomCode = room.roomCode
         lastOnlineReclaimRequestMs = nowMs
         viewModelScope.launch {
-            repo.submitRawRoomAction(
+            val result = repo.submitRawRoomAction(
                 room = room,
                 actionType = DowActionTypes.RECLAIM_SEAT,
                 payloadMap = mapOf("ts" to nowMs),
             )
+            if (result.isFailure && lastOnlineReclaimRoomCode == room.roomCode) {
+                lastOnlineReclaimRequestMs = 0L
+            }
         }
     }
 

@@ -974,7 +974,7 @@ fun DowCommandDeckPanel(
                                                     equippedInfoItemId = itemId
                                                 },
                                                 modifier = Modifier
-                                                    .heightIn(min = 38.dp)
+                                                    .heightIn(min = 48.dp)
                                                     .testTag("dow_selected_gear_$itemId"),
                                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                             ) {
@@ -1047,14 +1047,14 @@ fun DowCommandDeckPanel(
                                             onPlayItem(selectedCardId, selectedSurvivor?.instanceId)
                                         }
                                     },
-                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("dow_play_item_btn"),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("dow_play_item_btn"),
                                     colors = ButtonDefaults.buttonColors(containerColor = ImperialJade),
                                 ) {
                                     Text(strings.playItem, maxLines = 1)
                                 }
                                         Button(
                                             onClick = onAddSelectedToCrisis,
-                                            modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("dow_add_crisis_btn"),
+                                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("dow_add_crisis_btn"),
                                             colors = ButtonDefaults.buttonColors(containerColor = DeadOfWinterPalette.CrisisHeaderCrimson),
                                         ) {
                                             Text("${strings.addToCrisis} (${strings.digit(selectedCardIds.size)})", maxLines = 1)
@@ -1107,7 +1107,7 @@ fun DowCommandDeckPanel(
                                 onClick = onOpenCrisisOverlay,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 44.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("dow_open_crisis_board_btn"),
                                 border = BorderStroke(1.2.dp, DeadOfWinterPalette.CrisisHeaderCrimson),
                             ) {

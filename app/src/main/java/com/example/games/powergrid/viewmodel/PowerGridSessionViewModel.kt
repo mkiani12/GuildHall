@@ -1779,7 +1779,7 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
                     val cheapest = state.marketCurrent
                         .mapNotNull { com.example.games.powergrid.data.PowerGridPlantCatalog.plantById(it) }
                         .filter { !it.isStep3Card }
-                        .minByOrNull { it.number }
+                        .minByOrNull { PowerGridEngine.minBidFor(state, it) }
                     if (cheapest != null) {
                         val minBid = PowerGridEngine.minBidFor(state, cheapest)
                         if (actor.money >= minBid) {

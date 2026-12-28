@@ -111,6 +111,11 @@ internal object AsyncDrawableBitmapCache {
         com.example.R.drawable.img_dow_die_face_bite,
     )
 
+    internal fun shouldUseRgb565(mimeType: String?, @DrawableRes resId: Int): Boolean {
+        return mimeType == "image/jpeg" ||
+            (mimeType == "image/webp" && resId !in alphaWebpDrawables)
+    }
+
     fun decodeSubsampled(
         resources: Resources,
         @DrawableRes resId: Int,
@@ -134,8 +139,7 @@ internal object AsyncDrawableBitmapCache {
                 reqWidth = reqWidthPx,
                 reqHeight = reqHeightPx,
             )
-            val isOpaqueFormat = boundsOpts.outMimeType == "image/jpeg" ||
-                (boundsOpts.outMimeType == "image/webp" && resId !in alphaWebpDrawables)
+            val isOpaqueFormat = shouldUseRgb565(boundsOpts.outMimeType, resId)
             val decodeOpts = BitmapFactory.Options().apply {
                 inSampleSize = sampleSize
                 // Use RGB_565 for opaque JPEG & WebP artwork (halves decode RAM & doubles LRU cache capacity)

@@ -244,7 +244,7 @@ fun PowerGridAuctionPanel(
             bidPulse.animateTo(1f, tween(durationMillis = 430))
         }
     }
-    PowerGridPanelSurface(modifier = modifier, accent = PowerGridTokens.CopperBright) {
+    PowerGridPanelSurface(modifier = modifier, accent = PowerGridTokens.accentGold) {
         Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             PowerGridSectionLabel(
                 text = strings.auctionTitle,
@@ -354,7 +354,7 @@ fun PowerGridAuctionPanel(
                                 },
                                 enabled = amount <= maxBid,
                                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                                border = BorderStroke(1.dp, PowerGridTokens.CopperBright.copy(alpha = 0.7f)),
+                                border = BorderStroke(1.dp, PowerGridTokens.accentGold.copy(alpha = 0.7f)),
                                 shape = RoundedCornerShape(11.dp),
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("powergrid_bid_plus_$increment"),
                             ) {
@@ -490,7 +490,7 @@ fun PowerGridFuelDialog(
                                 },
                                 shape = RoundedCornerShape(12.dp),
                                 color = if (selected) PowerGridTokens.Copper else PowerGridTokens.uiSurfaceAlt,
-                                border = BorderStroke(1.dp, PowerGridTokens.CopperBright.copy(alpha = 0.6f)),
+                                border = BorderStroke(1.dp, PowerGridTokens.accentGold.copy(alpha = 0.6f)),
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("powergrid_market_choice_$choice"),
                             ) {
                                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(8.dp)) {
@@ -660,7 +660,7 @@ fun PowerGridMiniActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    accent: androidx.compose.ui.graphics.Color = PowerGridTokens.CopperBright,
+    accent: androidx.compose.ui.graphics.Color = PowerGridTokens.accentGold,
     testTag: String? = null,
 ) {
     val haptics = rememberBoardHaptics()

@@ -238,7 +238,7 @@ fun PowerGridOwnPlantsPanel(
                     value = "${player.cityCount}/${PowerGridRules.END_GAME_CITIES}",
                     progress = player.cityCount.toFloat() / PowerGridRules.END_GAME_CITIES,
                     modifier = Modifier.weight(1f),
-                    accent = PowerGridTokens.CopperBright,
+                    accent = PowerGridTokens.accentGold,
                 )
                 PowerGridEnergyBar(
                     label = strings.powerCapacityLabel,
@@ -883,7 +883,11 @@ fun PowerGridBureaucracyPanel(
                 onClick = {
                     haptics.milestoneConfirm()
                     if (onProduce != null) {
-                        onProduce(plan.activatedPlantIds, customFuelMix, effectivePoweredOverride)
+                        if (plan.poweredCities == 0) {
+                            onProduce(emptyList(), emptyMap(), 0)
+                        } else {
+                            onProduce(plan.activatedPlantIds, customFuelMix, effectivePoweredOverride)
+                        }
                     } else {
                         onCollect()
                     }

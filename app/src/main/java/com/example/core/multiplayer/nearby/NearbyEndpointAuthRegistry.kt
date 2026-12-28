@@ -120,6 +120,8 @@ class NearbyEndpointAuthRegistry(
         tokenProof: String? = null,
         gameId: String = "",
         channelBinding: String = "",
+        allowDirectToken: Boolean = true,
+        requireChannelBinding: Boolean = false,
     ): HelloAuthResult {
         val cleanEndpoint = endpointId.trim()
         val cleanPid = claimedPlayerId.trim().take(64)
@@ -148,9 +150,13 @@ class NearbyEndpointAuthRegistry(
 
             val requiredToken = issuedTokensByPlayerId[cleanPid]
             if (requiredToken != null) {
-                val validDirectToken = constantTimeEquals(presentedToken, requiredToken)
+                if (requireChannelBinding && channelBinding.isBlank()) {
+                    return HelloAuthResult.Rejected("Channel-bound verification required for seat reconnect.")
+                }
+                val validDirectToken = allowDirectToken && constantTimeEquals(presentedToken, requiredToken)
                 val validChallengeProof = !challenge.isNullOrBlank() &&
                     !tokenProof.isNullOrBlank() &&
+                    (!requireChannelBinding || channelBinding.isNotBlank()) &&
                     constantTimeEquals(
                         tokenProof,
                         computeTokenProof(

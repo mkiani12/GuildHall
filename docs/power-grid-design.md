@@ -12,7 +12,7 @@
 - Read: `AGENTS.md`, `CONTRIBUTING.md`, `.claude/skills/guildhall-new-game/SKILL.md`, `.claude/skills/guildhall-ui-theme-kit/SKILL.md`.
 - Inspected for platform conventions: `core/ui/GuildMenuComponents.kt`, `core/theme/*`, `core/multiplayer/DisconnectGraceCore.kt`, `core/audio/BoardHaptics.kt`, `core/audio/GuildSoundManager.kt`, `core/registry/GameCatalog.kt`, `navigation/WingspanNavGraph.kt`, `games/wingspan/*` and `games/mars/*`.
 - External research was timeboxed to three rule-reference page fetches (Wikipedia and UltraBoardGames) to confirm base setup, phase order, step triggers, end trigger, and expansion themes. Official Power Grid products, maps, and logos remain the property of their publishers; this design copies no board art, card text, iconography, or logo. All map geometry is authored as original data and rendered with original Compose Canvas art.
-- **Rule-data authority:** Exact numeric tables (resource refill by player count/step, expansion setup/refill deltas, slot and connection costs, map edges, module fees, card stats, Stock Companies tables, Fabled effects, etc.) are **content manifest data**, authored from the official map/module sheets, not hardcoded branches. Base values that are confirmed (50 Elektro, 0–20 payout ladder, 10/15/20 city slots, step-2 threshold 7, step-3 market size 6, 17-city end trigger, 4/5/6 active region rule) are seeded in `BaseRulesManifest` and remain overridable only by manifest data. Tests validate manifest completeness and rule-hook coverage.
+- **Rule-data authority:** Exact numeric tables (resource refill by player count/step, expansion setup/refill deltas, slot and connection costs, map edges, module fees, card stats, Stock Companies tables, Fabled effects, etc.) are **content manifest data**, authored from the official map/module sheets, not hardcoded branches. Base values that are confirmed (50 Elektro, 0–20 payout ladder, 10/15/20 city slots, step-2 thresholds 10/7/7/6/5 for 2–6 players, step-3 market size 6, 17-city end trigger, 3/3/4/5/5 active region rule) are seeded in `BaseRulesManifest` and remain overridable only by manifest data. Tests validate manifest completeness and rule-hook coverage.
 
 ---
 
@@ -534,7 +534,7 @@ Each hook is a pure function `(state, compiledRules, params, event) -> RuleOutco
 
 | `RuleKind` | Semantics | Primary parameters (schema-validated) | Used by |
 | :--- | :--- | :--- | :--- |
-| `ACTIVE_REGIONS` | Number of adjacent regions in play by player count; unused regions closed | `byPlayers: Map<Int,Int>`, `requireAdjacent=true`, `defaultSelection` | All maps (defaults 2p→4, 3p→5, 4–6p→6; map overrides) |
+| `ACTIVE_REGIONS` | Number of adjacent regions in play by player count; unused regions closed | `byPlayers: Map<Int,Int>`, `requireAdjacent=true`, `defaultSelection` | All maps (defaults 2–3p→3, 4p→4, 5–6p→5; map overrides) |
 | `INITIAL_FUEL_OVERRIDE` | Add/remove/replace starting fuel tokens in one market | `marketId?`, `fuel`, `mode=ADD/REMOVE/REPLACE`, `placements/spaceRules`, `supplyPoolDelta` | France, Italy, Benelux, China, Brazil, Iberia, South Africa, Middle East; module overrides |
 | `REFILL_TABLE_OVERRIDE` | Replace or delta the per-step/per-player refill table | `mode=REPLACE/DELTA`, `fuel?`, `deltas/table`, `steps`, `playerCounts` | France, Italy, Benelux, Central Europe, China, Brazil, Iberia, Northern Europe, South Africa, Middle East |
 | `FUEL_ALIAS` | Display/rename a canonical fuel (e.g., garbage → biogas); engine keeps canonical fuel accounting | `fuel`, `displayKey=GARBAGE→BIOGAS`, `labelsEn/Fa` | Brazil |
@@ -579,7 +579,7 @@ IDs are stable registry keys. Every map manifest carries its own original city n
 
 | Board ID | Display pair | Manifest special rules (all as `MapRule` rows) | Engine behavior / authoring notes |
 | :--- | :--- | :--- | :--- |
-| `usa` | USA (base) | Base defaults: `ACTIVE_REGIONS(2p→4,3p→5,4–6p→6)`, standard 03–10 market, standard steps, `END_TRIGGER(17)` | Original graph/coords/city EN/FA; current actual/future/future sorting; base resource market; region adjacency for active-region choice. |
+| `usa` | USA (base) | Base defaults: `ACTIVE_REGIONS(2–3p→3,4p→4,5–6p→5)`, standard 03–10 market, standard steps (`10/7/7/6/5`), `END_TRIGGER(17)` | Original graph/coords/city EN/FA; current actual/future/future sorting; base resource market; region adjacency for active-region choice. |
 | `germany` | Germany (base) | Same base defaults | Original graph/coords; no rule rows beyond base defaults. |
 | `france` | France / Italy | `MARKET_SEED_OVERRIDE` (early nuclear plant), `INITIAL_FUEL_OVERRIDE` + `REFILL_TABLE_OVERRIDE` (more plentiful/cheaper uranium), optional `DECK_AUGMENT` if printed | Initial market and uranium refill columns seeded from manifest; no code checks for France. |
 | `italy` | France / Italy | `INITIAL_FUEL_OVERRIDE` + `REFILL_TABLE_OVERRIDE` (less coal/oil, more garbage) | Resource market columns/refill use override rows; fuel prices remain market-space numbers. |
@@ -1046,7 +1046,7 @@ AWAITING_START --PassAuctionTurn--> AWAITING_START/next starter or phase end (il
 
 | Players | Active regions (default base; adjacent) | Max owned plants | Cities to end | Step-2 threshold | Starting cash | First round mandatory plant auction | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| 2 | 3 of 6 | 4 | 17 | 7 cities | 50 Elektro | Yes, each player buys one | Three contiguous regions active (official Power Grid rulebook); robots may fill to 2–6 seats. |
+| 2 | 3 of 6 | 4 | 17 | 10 cities | 50 Elektro | Yes, each player buys one | Three contiguous regions active (official Power Grid rulebook); robots may fill to 2–6 seats. |
 | 3 | 3 of 6 | 3 | 17 | 7 | 50 | Yes | Three contiguous regions active (official Power Grid rulebook). |
 | 4 | 4 of 6 | 3 | 17 | 7 | 50 | Yes | Four contiguous regions active (official Power Grid rulebook). |
 | 5 | 5 of 6 | 3 | 17 | 7 | 50 | Yes | Five contiguous regions active (official Power Grid rulebook). |
@@ -1401,7 +1401,7 @@ All tests are local JVM unit or Robolectric (`@Config(sdk = [36])`; never SDK 37
 ### 7.1 Documentation and content sign-off (before coding complete)
 
 - [ ] Design doc covers all 20 maps (base USA/Germany + 9 double-sided pairs) and all 10 modules, with each special rule represented as a `RuleKind` row in a map/module manifest; no map/module id branch exists in engine/UI logic.
-- [ ] Rules reviewer has transcribed every numeric expansion/module value from the official map/module sheets into JSON manifests (initial/refill tables, graph edges, city names/coords, card stats, fees, Stock Companies/Fabled tables, module compatibilities). Base constants (50 Elektro, 10/15/20 slots, step-2 at 7 cities, 6-card Step-3 market, 17-city end, payout ladder, 42-card 03–40/42/44/46/50 deck, initial resource setup, 4/5/6 active-region rule, 2p max-4 plants) are golden-verified. **No expansion value is guessed in code.**
+- [ ] Rules reviewer has transcribed every numeric expansion/module value from the official map/module sheets into JSON manifests (initial/refill tables, graph edges, city names/coords, card stats, fees, Stock Companies/Fabled tables, module compatibilities). Base constants (50 Elektro, 10/15/20 slots, step-2 thresholds 10/7/7/6/5 for 2–6 players, 6-card Step-3 market, 17-city end, payout ladder, 42-card 03–40/42/44/46/50 deck, initial resource setup, 3/3/4/5/5 active-region rule, 2p max-4 plants) are golden-verified. **No expansion value is guessed in code.**
 - [ ] Every map/module/city/region/plant/rule badge/log/error/tutorial string has nonblank EN and FA copy; no copied official art, card text, logo, or scan is committed.
 - [ ] Only intended files changed in the implementation PR; this design task itself modified only `docs/power-grid-design.md`.
 
@@ -1450,7 +1450,7 @@ Run in this order before concluding implementation:
 - [ ] TalkBack/semantics review of accessible table view and map keys: every action reachable, announcements not spammy, focus trapped in dialogs and restored, focus order logical, 48 dp hit boxes.
 - [ ] Reduced motion (system duration scale 0 and in-game Reduce Motion): all transitions instant/≤100 ms fade; no token flights, path trace, pan, sweeps, shake, or springs; rules-critical dialogs immediate; no input blocked by animation.
 - [ ] Sound/haptics globals off: game remains fully operable/understandable; cues map to existing `BoardHaptics`/`BoardSfx` only.
-- [ ] Full manual rule walkthrough against official rulebook: setup, first-round mandatory auction, last-player min bid, 4th-plant discard/spill, baseload production, step 2 at 7 cities, step 3 at card draw (all three paths), market purge cascades, 2-player 4-plant/4-region variant, 6-player turn loop, 17-city early end with final power-only scoring and tie-break display, plus one map and one module with distinct rules.
+- [ ] Full manual rule walkthrough against official rulebook: setup, first-round mandatory auction, last-player min bid, 4th-plant discard/spill, baseload production, step 2 at 10/7/7/6/5 cities (by player count), step 3 at card draw (all three paths), market purge cascades, 2-player 4-plant/3-region variant, 6-player turn loop, 17-city early end with final power-only scoring and tie-break display, plus one map and one module with distinct rules.
 - [ ] Performance pass on target device: cached map base not redrawn during token/path/payout FX; no frame jank > budget; FX queue bounded; lifecycle cancellation on background; layout inspector shows no unexpected recomposition storms.
 
 ---
