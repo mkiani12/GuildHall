@@ -1,5 +1,6 @@
 package com.example.core.ui
 
+import android.annotation.SuppressLint
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -141,6 +142,9 @@ internal object AsyncDrawableBitmapCache {
         }
     }
 
+    // Bundled drawable-nodpi WebPs are read as raw bytes for header inspection; lint's @RawRes
+    // expectation does not model this drawable inspection path.
+    @SuppressLint("ResourceType")
     private fun detectWebpAlpha(resources: Resources, @DrawableRes resId: Int): Boolean {
         webpAlphaCache[resId]?.let { return it }
         val detected = runCatching {
