@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -153,6 +154,42 @@ private data class RegionLayout(
     val rect: LabelBox,
     val hull: List<Offset>,
 )
+
+private fun hullToClosedPath(hull: List<Offset>): Path = Path().apply {
+    moveTo(hull.first().x, hull.first().y)
+    hull.drop(1).forEach { lineTo(it.x, it.y) }
+    close()
+}
+
+private fun buildInactiveRegionVeilPath(
+    regionLayouts: List<RegionLayout>,
+    activeRegions: Set<Int>,
+): Path? {
+    if (activeRegions.isEmpty()) return null
+    var inactiveUnion: Path? = null
+    var activeUnion: Path? = null
+    regionLayouts.forEach { layout ->
+        if (layout.hull.size < 3) return@forEach
+        val hullPath = hullToClosedPath(layout.hull)
+        if (layout.regionIndex in activeRegions) {
+            activeUnion = activeUnion?.let { Path.combine(PathOperation.Union, it, hullPath) } ?: hullPath
+        } else {
+            inactiveUnion = inactiveUnion?.let { Path.combine(PathOperation.Union, it, hullPath) } ?: hullPath
+        }
+    }
+    val rawInactive = inactiveUnion ?: return null
+    return activeUnion?.let { active ->
+        Path.combine(PathOperation.Difference, rawInactive, active)
+    } ?: rawInactive
+}
+
+internal fun buildInactiveRegionVeilPathForMap(
+    graph: PowerGridMapGraph,
+    activeRegions: Set<Int>,
+): Path? {
+    val layouts = computeRegionLayouts(graph, PowerGridStrings(false), emptyList())
+    return buildInactiveRegionVeilPath(layouts, activeRegions)
+}
 
 private fun computeRegionLayouts(
     graph: PowerGridMapGraph,
@@ -330,6 +367,9 @@ fun PowerGridGermanyBoardCanvas(
     val regionLayouts = remember(graph, strings.isPersian) {
         computeRegionLayouts(graph, strings, listOf(titleRect, compassRect))
     }
+    val inactiveVeilPath = remember(regionLayouts, state.activeRegionIndices) {
+        buildInactiveRegionVeilPath(regionLayouts, state.activeRegionIndices)
+    }
     val cityLabels = remember(graph, regionLayouts) {
         computeCityLabelCenters(graph, regionLayouts, listOf(titleRect, compassRect))
     }
@@ -480,27 +520,19 @@ fun PowerGridGermanyBoardCanvas(
                 }
 
                 val activeRegions = state.activeRegionIndices
-                // Mute inactive region territories over the painted bitmap using each region's
-                // expanded convex hull so the parchment veil is uniform without per-city overlap seams.
-                if (activeRegions.isNotEmpty()) {
-                    regionLayouts.forEach { layout ->
-                        if (layout.regionIndex !in activeRegions && layout.hull.size >= 3) {
-                            val hullPath = Path().apply {
-                                moveTo(layout.hull.first().x, layout.hull.first().y)
-                                layout.hull.drop(1).forEach { lineTo(it.x, it.y) }
-                                close()
-                            }
-                            drawPath(
-                                path = hullPath,
-                                color = paper.copy(alpha = 0.62f),
-                            )
-                            drawPath(
-                                path = hullPath,
-                                color = paper.copy(alpha = 0.82f),
-                                style = Stroke(width = 2.4f, join = StrokeJoin.Round),
-                            )
-                        }
-                    }
+                // Mute inactive region territories in a single boolean-merged pass (inactive union
+                // minus active union) so adjacent inactive hulls never double-compound alpha and
+                // expanded padding cannot spill over active territories.
+                if (inactiveVeilPath != null) {
+                    drawPath(
+                        path = inactiveVeilPath,
+                        color = paper.copy(alpha = 0.62f),
+                    )
+                    drawPath(
+                        path = inactiveVeilPath,
+                        color = paper.copy(alpha = 0.82f),
+                        style = Stroke(width = 2.4f, join = StrokeJoin.Round),
+                    )
                 }
                 // Base connection busbars
                 graph.edges.forEach { edge ->

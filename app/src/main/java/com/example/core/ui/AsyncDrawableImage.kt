@@ -100,10 +100,15 @@ internal object AsyncDrawableBitmapCache {
         android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
     }
 
+    @Volatile
+    internal var allowSyncTestDecodeInRobolectric: Boolean = false
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val decodeDispatcher = Dispatchers.IO.limitedParallelism(2)
 
-    fun shouldSkipAsyncDecodeInTests(): Boolean = isRobolectricRuntime
+    fun shouldSkipAsyncDecodeInTests(): Boolean = isRobolectricRuntime && !allowSyncTestDecodeInRobolectric
+
+    fun shouldUseSyncDecodeInTests(): Boolean = isRobolectricRuntime && allowSyncTestDecodeInRobolectric
 
     fun ioDispatcher() = decodeDispatcher
 
@@ -169,7 +174,7 @@ internal object AsyncDrawableBitmapCache {
         reqWidthPx: Int,
         reqHeightPx: Int,
     ): ImageBitmap? {
-        if (isRobolectricRuntime) return null
+        if (isRobolectricRuntime && !allowSyncTestDecodeInRobolectric) return null
         return runCatching {
             val boundsOpts = BitmapFactory.Options().apply {
                 inJustDecodeBounds = true
@@ -230,70 +235,121 @@ fun AsyncDrawableImage(
         Modifier
     }
 
-    BoxWithConstraints(
-        modifier = modifier
-            .background(placeholderColor)
-            .then(semanticsModifier),
-    ) {
-        val reqWidthPx = with(density) {
-            val measured = targetWidthDp?.toPx()
-                ?: if (constraints.hasBoundedWidth && constraints.maxWidth > 0) {
-                    constraints.maxWidth.toFloat()
-                } else {
-                    320f * density.density
-                }
-            AsyncDrawableBitmapCache.bucketPx(measured.roundToInt())
-        }
-        val reqHeightPx = with(density) {
-            val measured = targetHeightDp?.toPx()
-                ?: if (constraints.hasBoundedHeight && constraints.maxHeight > 0) {
-                    constraints.maxHeight.toFloat()
-                } else {
-                    220f * density.density
-                }
-            AsyncDrawableBitmapCache.bucketPx(measured.roundToInt())
-        }
-
-        val cacheKey = remember(resId, reqWidthPx, reqHeightPx) {
-            DrawableBitmapCacheKey(resId, reqWidthPx, reqHeightPx)
-        }
-        var bitmap by remember(cacheKey) {
-            mutableStateOf(AsyncDrawableBitmapCache.get(cacheKey))
-        }
-
-        LaunchedEffect(cacheKey) {
-            if (bitmap == null && !AsyncDrawableBitmapCache.shouldSkipAsyncDecodeInTests()) {
-                val decoded = withContext(AsyncDrawableBitmapCache.ioDispatcher()) {
-                    AsyncDrawableBitmapCache.get(cacheKey)
-                        ?: AsyncDrawableBitmapCache.decodeSubsampled(
-                            resources = context.resources,
-                            resId = resId,
-                            reqWidthPx = reqWidthPx,
-                            reqHeightPx = reqHeightPx,
-                        )?.also { AsyncDrawableBitmapCache.put(cacheKey, it) }
-                }
-                if (decoded != null) {
-                    bitmap = decoded
-                }
-            }
-        }
-
-        val currentBitmap = bitmap
-        if (currentBitmap != null) {
-            Image(
-                bitmap = currentBitmap,
-                contentDescription = null,
+    if (targetWidthDp != null && targetHeightDp != null) {
+        val reqWidthPx = with(density) { AsyncDrawableBitmapCache.bucketPx(targetWidthDp.toPx().roundToInt()) }
+        val reqHeightPx = with(density) { AsyncDrawableBitmapCache.bucketPx(targetHeightDp.toPx().roundToInt()) }
+        Box(
+            modifier = modifier
+                .background(placeholderColor)
+                .then(semanticsModifier),
+        ) {
+            AsyncDrawableImageContent(
+                resId = resId,
+                reqWidthPx = reqWidthPx,
+                reqHeightPx = reqHeightPx,
                 contentScale = contentScale,
                 alignment = alignment,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(placeholderColor),
+                placeholderColor = placeholderColor,
+                resources = context.resources,
             )
         }
+    } else {
+        BoxWithConstraints(
+            modifier = modifier
+                .background(placeholderColor)
+                .then(semanticsModifier),
+        ) {
+            val reqWidthPx = with(density) {
+                val measured = targetWidthDp?.toPx()
+                    ?: if (constraints.hasBoundedWidth && constraints.maxWidth > 0) {
+                        constraints.maxWidth.toFloat()
+                    } else {
+                        320f * density.density
+                    }
+                AsyncDrawableBitmapCache.bucketPx(measured.roundToInt())
+            }
+            val reqHeightPx = with(density) {
+                val measured = targetHeightDp?.toPx()
+                    ?: if (constraints.hasBoundedHeight && constraints.maxHeight > 0) {
+                        constraints.maxHeight.toFloat()
+                    } else {
+                        220f * density.density
+                    }
+                AsyncDrawableBitmapCache.bucketPx(measured.roundToInt())
+            }
+            AsyncDrawableImageContent(
+                resId = resId,
+                reqWidthPx = reqWidthPx,
+                reqHeightPx = reqHeightPx,
+                contentScale = contentScale,
+                alignment = alignment,
+                placeholderColor = placeholderColor,
+                resources = context.resources,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AsyncDrawableImageContent(
+    @DrawableRes resId: Int,
+    reqWidthPx: Int,
+    reqHeightPx: Int,
+    contentScale: ContentScale,
+    alignment: Alignment,
+    placeholderColor: Color,
+    resources: Resources,
+) {
+    val cacheKey = remember(resId, reqWidthPx, reqHeightPx) {
+        DrawableBitmapCacheKey(resId, reqWidthPx, reqHeightPx)
+    }
+    var bitmap by remember(cacheKey) {
+        val initial = AsyncDrawableBitmapCache.get(cacheKey)
+            ?: if (AsyncDrawableBitmapCache.shouldUseSyncDecodeInTests()) {
+                AsyncDrawableBitmapCache.decodeSubsampled(
+                    resources = resources,
+                    resId = resId,
+                    reqWidthPx = reqWidthPx,
+                    reqHeightPx = reqHeightPx,
+                )?.also { AsyncDrawableBitmapCache.put(cacheKey, it) }
+            } else {
+                null
+            }
+        mutableStateOf(initial)
+    }
+
+    LaunchedEffect(cacheKey) {
+        if (bitmap == null && !AsyncDrawableBitmapCache.shouldSkipAsyncDecodeInTests()) {
+            val decoded = withContext(AsyncDrawableBitmapCache.ioDispatcher()) {
+                AsyncDrawableBitmapCache.get(cacheKey)
+                    ?: AsyncDrawableBitmapCache.decodeSubsampled(
+                        resources = resources,
+                        resId = resId,
+                        reqWidthPx = reqWidthPx,
+                        reqHeightPx = reqHeightPx,
+                    )?.also { AsyncDrawableBitmapCache.put(cacheKey, it) }
+            }
+            if (decoded != null) {
+                bitmap = decoded
+            }
+        }
+    }
+
+    val currentBitmap = bitmap
+    if (currentBitmap != null) {
+        Image(
+            bitmap = currentBitmap,
+            contentDescription = null,
+            contentScale = contentScale,
+            alignment = alignment,
+            modifier = Modifier.fillMaxSize(),
+        )
+    } else {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(placeholderColor),
+        )
     }
 }
 

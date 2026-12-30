@@ -119,9 +119,10 @@ internal fun dowItemUseCopy(item: DowItemDef, strings: DowStrings): DowItemUseCo
             icon = Icons.Default.Psychology,
             title = strings.t("Clear despair", "زدودن ناامیدی"),
             explanation = strings.t(
-                "Remove 1 despair token from one of your survivors, then discard the card to the waste pile.",
-                "۱ نشانه ناامیدی را از یکی از بازمانده‌های خود بردارید، سپس کارت را به زباله بیندازید.",
+                "Choose a living survivor with despair to remove 1 despair token, then discard the card to the waste pile.",
+                "یکی از بازمانده‌های زنده ناامید خود را انتخاب کنید تا ۱ نشانه ناامیدی برداشته شود، سپس کارت به زباله می‌رود.",
             ),
+            needsSurvivor = true,
         )
         DowPlayEffect.REMOVE_WASTE -> DowItemUseCopy(
             icon = Icons.Default.CleaningServices,
@@ -180,6 +181,15 @@ internal fun dowItemUseCopy(item: DowItemDef, strings: DowStrings): DowItemUseCo
                     "یکی از بازمانده‌های زنده خود را برای مصرف قرص انتخاب کنید: ۱ کارت رکسون بکشید و تاس خطرات را برای آن بازمانده بیندازید.",
                 ),
                 needsSurvivor = true,
+            )
+        } else if (item.id == "raxxon_log" || item.id.startsWith("raxxon_")) {
+            DowItemUseCopy(
+                icon = Icons.Default.Inventory2,
+                title = strings.t("Draw from Raxxon", "کشیدن از دسته رکسون"),
+                explanation = strings.t(
+                    "Draw 1 item from the Raxxon deck into your hand, then discard this card.",
+                    "۱ کالا از دسته رکسون به دست خود بکشید، سپس این کارت را دور بیندازید.",
+                ),
             )
         } else {
             DowItemUseCopy(

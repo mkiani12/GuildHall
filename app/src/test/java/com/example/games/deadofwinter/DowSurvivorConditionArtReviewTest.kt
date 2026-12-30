@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.theme.DeadOfWinterPalette
 import com.example.core.theme.GuildHallTheme
+import com.example.core.ui.AsyncDrawableBitmapCache
 import com.example.games.deadofwinter.ui.components.DowBleedArt
 import com.example.games.deadofwinter.ui.components.DowFrostbiteArt
 import java.io.File
@@ -63,41 +64,62 @@ class DowSurvivorConditionArtReviewTest {
 
     @Test
     fun contactSheetRendersConditionArtAtAllSizes() {
-        composeTestRule.setContent {
-            GuildHallTheme(darkTheme = true) {
-                ConditionArtReviewSheet(sheetTag)
+        AsyncDrawableBitmapCache.allowSyncTestDecodeInRobolectric = true
+        try {
+            composeTestRule.setContent {
+                GuildHallTheme(darkTheme = true) {
+                    ConditionArtReviewSheet(sheetTag)
+                }
             }
-        }
-        composeTestRule.waitForIdle()
+            composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag(sheetTag).assertIsDisplayed()
+            composeTestRule.onNodeWithTag(sheetTag).assertIsDisplayed()
 
-        val cardTags = listOf(
-            "bleed_16", "bleed_28", "bleed_48",
-            "frostbite_16", "frostbite_28", "frostbite_48",
-            "parchment_bleed_20", "parchment_bleed_32",
-            "parchment_frostbite_20", "parchment_frostbite_32",
-        )
-        for (tag in cardTags) {
-            composeTestRule.onAllNodesWithTag(tag).assertCountEquals(1)
-            composeTestRule.onNodeWithTag(tag).assertIsDisplayed()
-        }
-        // 3 dark-card sizes + 2 parchment checks for each condition.
-        composeTestRule.onAllNodesWithContentDescription("Bleeding wound token").assertCountEquals(5)
-        composeTestRule.onAllNodesWithContentDescription("Frostbite token").assertCountEquals(5)
+            val cardTags = listOf(
+                "bleed_16", "bleed_28", "bleed_48",
+                "frostbite_16", "frostbite_28", "frostbite_48",
+                "parchment_bleed_20", "parchment_bleed_32",
+                "parchment_frostbite_20", "parchment_frostbite_32",
+            )
+            for (tag in cardTags) {
+                composeTestRule.onAllNodesWithTag(tag).assertCountEquals(1)
+                composeTestRule.onNodeWithTag(tag).assertIsDisplayed()
+            }
+            // 3 dark-card sizes + 2 parchment checks for each condition.
+            composeTestRule.onAllNodesWithContentDescription("Bleeding wound token").assertCountEquals(5)
+            composeTestRule.onAllNodesWithContentDescription("Frostbite token").assertCountEquals(5)
 
-        Thread.sleep(300)
-        composeTestRule.waitForIdle()
-        val view = composeTestRule.activity.window.decorView
-        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        view.draw(Canvas(bitmap))
-        val outDir = File(System.getProperty("user.dir"), "build/screenshots").apply { mkdirs() }
-        val outFile = File(outDir, "dow_condition_art_review.png")
-        FileOutputStream(outFile).use { stream ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+            composeTestRule.waitForIdle()
+            val view = composeTestRule.activity.window.decorView
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            for (tag in listOf("bleed_48", "frostbite_48")) {
+                val rect = composeTestRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow
+                val distinctColors = HashSet<Int>()
+                val x0 = rect.left.toInt().coerceIn(0, bitmap.width - 1)
+                val x1 = rect.right.toInt().coerceIn(x0 + 1, bitmap.width)
+                val y0 = rect.top.toInt().coerceIn(0, bitmap.height - 1)
+                val y1 = rect.bottom.toInt().coerceIn(y0 + 1, bitmap.height)
+                for (y in y0 until y1 step 2) {
+                    for (x in x0 until x1 step 2) {
+                        distinctColors.add(bitmap.getPixel(x, y))
+                    }
+                }
+                assertTrue(
+                    "Expected rendered condition token bitmap art for $tag (>=10 distinct colors), got ${distinctColors.size}",
+                    distinctColors.size >= 10,
+                )
+            }
+            val outDir = File(System.getProperty("user.dir"), "build/screenshots").apply { mkdirs() }
+            val outFile = File(outDir, "dow_condition_art_review.png")
+            FileOutputStream(outFile).use { stream ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+            }
+            assertTrue("Screenshot was not written: ${outFile.absolutePath}", outFile.exists() && outFile.length() > 0)
+            println("DOW_CONDITION_ART_REVIEW screenshot=${outFile.absolutePath} size=${view.width}x${view.height}")
+        } finally {
+            AsyncDrawableBitmapCache.allowSyncTestDecodeInRobolectric = false
         }
-        assertTrue("Screenshot was not written: ${outFile.absolutePath}", outFile.exists() && outFile.length() > 0)
-        println("DOW_CONDITION_ART_REVIEW screenshot=${outFile.absolutePath} size=${view.width}x${view.height}")
     }
 }
 

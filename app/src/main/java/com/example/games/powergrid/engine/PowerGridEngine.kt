@@ -132,6 +132,13 @@ object PowerGridEngine {
         }
     }
 
+    fun activeFabledCard(state: PowerGridMatchState): com.example.games.powergrid.model.PowerGridFabledCard? =
+        if (PowerGridModule.FABLED in state.modules) {
+            PowerGridPlantCatalog.fabledCardById(state.fabledCardId)
+        } else {
+            null
+        }
+
     fun minBidFor(state: PowerGridMatchState, plant: PowerGridPlant): Int {
         val rules = PowerGridMapCatalog.specFor(state.map).rules
         val nuclear = if (plant.type == com.example.games.powergrid.model.PowerGridPlantType.URANIUM) {
@@ -139,7 +146,7 @@ object PowerGridEngine {
         } else {
             0
         }
-        val fabled = PowerGridPlantCatalog.fabledCardById(state.fabledCardId)?.auctionDiscount ?: 0
+        val fabled = activeFabledCard(state)?.auctionDiscount ?: 0
         return (plant.number - nuclear - fabled).coerceAtLeast(1)
     }
 
@@ -714,12 +721,20 @@ object PowerGridEngine {
             endGameTriggered = state.endGameTriggered || updatedPlayer.cityCount >= PowerGridRules.END_GAME_CITIES,
             pendingStep2 = state.pendingStep2 || (workspace.step == 1 && updatedPlayer.cityCount >= threshold),
         )
-        val logged = appendLog(
+        var logged = appendLog(
             updated,
             "${player.name} connects ${option.cityName} for ${option.cost} Elektro.",
             "${player.name} شهر ${option.cityName} را با ${option.cost} الکترو به شبکه متصل کرد.",
             PowerGridLogTone.BUILD,
         )
+        if (state.step < 3 && workspace.step >= 3) {
+            logged = appendLog(
+                logged,
+                "Step 3 begins: third city slots open (20 Elektro) and market shifts to 6 plants.",
+                "مرحله ۳ آغاز شد: جایگاه سوم شهرها باز شد (۲۰ الکترو) و بازار ۶ نیروگاهی شد.",
+                PowerGridLogTone.STEP,
+            )
+        }
         return ok(logged, "${option.cityName} connected for ${option.cost} Elektro.")
     }
 
@@ -839,7 +854,7 @@ object PowerGridEngine {
     }
 
     private fun endBureaucracy(state: PowerGridMatchState): PowerGridActionResult {
-        val fabled = PowerGridPlantCatalog.fabledCardById(state.fabledCardId)
+        val fabled = activeFabledCard(state)
         val counts = PowerGridMarket.replenishCounts(state.map, state.players.size, state.step, fabled)
         var current = state.copy(resourceSlots = PowerGridMarket.replenish(state.resourceSlots, counts))
         if (PowerGridModule.STEUEREINTREIBER in state.modules && state.round == 4) {
@@ -861,6 +876,7 @@ object PowerGridEngine {
                 }
             }
         }
+        val stepBeforeRefresh = current.step
         val workspace = workspaceFor(current)
         workspace.refreshAtBureaucracyEnd()
         val oldOrder = state.turnOrder.withIndex().associate { it.value to it.index }
@@ -869,7 +885,7 @@ object PowerGridEngine {
                 .thenByDescending { it.highestPlantNumber }
                 .thenBy { oldOrder[it.id] ?: Int.MAX_VALUE },
         ).map { it.id }
-        val nextRound = current.copy(
+        var nextRound = current.copy(
             round = state.round + 1,
             phase = PowerGridPhase.AUCTION,
             phasePlayerIndex = 0,
@@ -885,6 +901,14 @@ object PowerGridEngine {
             step = workspace.step,
             pendingStep3 = workspace.pendingStep3,
         )
+        if (stepBeforeRefresh < 3 && workspace.step >= 3) {
+            nextRound = appendLog(
+                nextRound,
+                "Step 3 begins: third city slots open (20 Elektro) and market shifts to 6 plants.",
+                "مرحله ۳ آغاز شد: جایگاه سوم شهرها باز شد (۲۰ الکترو) و بازار ۶ نیروگاهی شد.",
+                PowerGridLogTone.STEP,
+            )
+        }
         val logged = appendLog(
             nextRound,
             "Round ${nextRound.round} begins. First player: ${nextRound.playerById(newOrder.first())?.name}.",

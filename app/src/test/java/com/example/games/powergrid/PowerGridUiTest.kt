@@ -46,8 +46,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import androidx.compose.ui.graphics.asAndroidPath
+import com.example.games.powergrid.engine.PowerGridMapGraph
+import com.example.games.powergrid.model.PowerGridOwnedPlant
+import com.example.games.powergrid.ui.components.buildInactiveRegionVeilPathForMap
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w412dp-h915dp-xxhdpi")
@@ -511,5 +519,152 @@ class PowerGridUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("powergrid_fuel_skip").assertExists().performClick()
         assertTrue(skipped)
+    }
+
+    @Test
+    fun bureaucracyPoweredCitiesStepperAndDiscardSelectorUiFlow() {
+        val viewModel = newViewModel()
+        viewModel.setPlayerCount(2)
+        viewModel.toggleSeatBot(1)
+        viewModel.startMatch()
+        dismissHandoffIfNeeded(viewModel)
+
+        val base = viewModel.uiState.value.matchState!!
+        val activeId = base.players.first { !it.isBot }.id
+        val orderedTurnOrder = listOf(activeId) + base.turnOrder.filter { it != activeId }
+
+        // 1. Pending plant discard UI flow: in 2-player Power Grid, maxPlants is 4 so 5 plants triggers discard.
+        val fivePlants = listOf("P03", "P04", "P05", "P06", "P07").map { PowerGridOwnedPlant(plantId = it) }
+        val discardState = base.copy(
+            phase = PowerGridPhase.AUCTION,
+            turnOrder = orderedTurnOrder,
+            phasePlayerIndex = 0,
+            auction = null,
+            pendingDiscardPlayerId = activeId,
+            players = base.players.map { p ->
+                if (p.id == activeId) p.copy(plants = fivePlants) else p
+            },
+        )
+        viewModel.debugLoadState(discardState)
+        dismissHandoffIfNeeded(viewModel)
+
+        composeTestRule.setContent {
+            val state by viewModel.uiState.collectAsState()
+            GuildHallTheme(darkTheme = false) {
+                PowerGridMatchScreen(
+                    uiState = state,
+                    viewModel = viewModel,
+                    onBack = {},
+                    onExitToHub = {},
+                    animationsEnabled = false,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("powergrid_discard_plant_P03").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        val afterDiscard = viewModel.uiState.value.matchState!!
+        assertEquals(null, afterDiscard.pendingDiscardPlayerId)
+        assertEquals(4, afterDiscard.playerById(activeId)!!.plants.size)
+        assertFalse("P03" in afterDiscard.playerById(activeId)!!.plants.map { it.plantId })
+
+        // 2. Bureaucracy manual powered-cities stepper UI flow: eco wind plant P27 powers 2 cities with 0 fuel.
+        val activeCities = PowerGridMapGraph.forMap(base.map).cities
+            .filter { it.regionIndex in base.activeRegionIndices }
+            .take(2)
+            .map { it.id }
+            .toSet()
+        val bureaucracyState = base.copy(
+            phase = PowerGridPhase.BUREAUCRACY,
+            turnOrder = orderedTurnOrder,
+            phasePlayerIndex = 0,
+            pendingDiscardPlayerId = null,
+            auction = null,
+            players = base.players.map { p ->
+                if (p.id == activeId) {
+                    p.copy(
+                        money = 20,
+                        cities = activeCities,
+                        plants = listOf(PowerGridOwnedPlant(plantId = "P27")),
+                    )
+                } else {
+                    p
+                }
+            },
+        )
+        viewModel.debugLoadState(bureaucracyState)
+        dismissHandoffIfNeeded(viewModel)
+        composeTestRule.waitForIdle()
+
+        // Default stepper value is maxPowerable (2); decrement to 1 and confirm.
+        composeTestRule.onNodeWithTag("powergrid_powered_cities_dec_btn").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_collect_payout_btn").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        val afterBureaucracy = viewModel.uiState.value.matchState!!
+        assertTrue(afterBureaucracy.actionCounter > bureaucracyState.actionCounter)
+        // Payout for 1 powered city is 22 Elektro (vs 33 for 2 cities), starting from 20 -> 42.
+        assertEquals(42, afterBureaucracy.playerById(activeId)!!.money)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun inactiveRegionVeilPathExcludesActiveRegionCenters() {
+        val graph = PowerGridMapGraph.forMap(PowerGridMap.GERMANY)
+        val activeRegions = setOf(0, 1, 2)
+        val veilPath = buildInactiveRegionVeilPathForMap(graph, activeRegions)
+        assertNotNull("Expected non-null veil path when inactive regions exist", veilPath)
+
+        // buildInactiveRegionVeilPathForMap uses logical sheet space (1000x700, map rect 40..960 x 40..660).
+        val width = 1000
+        val height = 700
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint().apply {
+            color = android.graphics.Color.argb(120, 16, 24, 32)
+            style = Paint.Style.FILL
+            isAntiAlias = false
+        }
+        canvas.drawPath(veilPath!!.asAndroidPath(), paint)
+
+        val cities = graph.cities
+        val activeCities = cities.filter { it.regionIndex in activeRegions }
+        val inactiveCities = cities.filter { it.regionIndex !in activeRegions }
+        assertTrue(activeCities.isNotEmpty() && inactiveCities.isNotEmpty())
+
+        for (city in activeCities) {
+            val px = (40f + city.x * 920f).toInt().coerceIn(0, width - 1)
+            val py = (40f + city.y * 620f).toInt().coerceIn(0, height - 1)
+            val alpha = android.graphics.Color.alpha(bitmap.getPixel(px, py))
+            assertEquals(
+                "Active city ${city.name} (region ${city.regionIndex}) must not be tinted by inactive veil",
+                0,
+                alpha,
+            )
+        }
+
+        val veiledInactiveCount = inactiveCities.count { city ->
+            val px = (40f + city.x * 920f).toInt().coerceIn(0, width - 1)
+            val py = (40f + city.y * 620f).toInt().coerceIn(0, height - 1)
+            android.graphics.Color.alpha(bitmap.getPixel(px, py)) == 120
+        }
+        assertTrue(
+            "Expected majority of inactive cities to be covered by single-pass veil (got $veiledInactiveCount/${inactiveCities.size})",
+            veiledInactiveCount >= inactiveCities.size / 2,
+        )
+
+        // Verify zero double-compounded overlap alpha anywhere on the canvas.
+        var maxAlpha = 0
+        for (y in 0 until height step 5) {
+            for (x in 0 until width step 5) {
+                val a = android.graphics.Color.alpha(bitmap.getPixel(x, y))
+                assertTrue("Veil must never double-darken overlapping regions (found alpha=$a at $x,$y)", a == 0 || a == 120)
+                if (a > maxAlpha) maxAlpha = a
+            }
+        }
+        assertEquals(120, maxAlpha)
     }
 }

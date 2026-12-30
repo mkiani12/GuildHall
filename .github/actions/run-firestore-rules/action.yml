@@ -1,0 +1,39 @@
+name: Run Firestore Security Rules Tests
+description: Sets up Node.js 22 + JDK 21, verifies firestore.test.js syntax, and executes the Firestore Emulator test suite.
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node.js 22
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      with:
+        node-version: "22"
+
+    - name: Set up JDK 21 (for Firestore Emulator)
+      uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+      with:
+        distribution: temurin
+        java-version: "21"
+
+    - name: Check firestore.test.js syntax
+      shell: bash
+      run: node --check firestore.test.js
+
+    - name: Install Firestore rules test dependencies
+      shell: bash
+      run: |
+        mkdir -p /tmp/firestore-test-deps
+        npm --prefix /tmp/firestore-test-deps install --no-save --no-audit --no-fund \
+          @firebase/rules-unit-testing@5.0.1 \
+          firebase@12.0.0 \
+          firebase-tools@15.38.1
+
+    - name: Run Firestore security rules emulator tests
+      shell: bash
+      env:
+        NODE_PATH: /tmp/firestore-test-deps/node_modules
+      run: >-
+        /tmp/firestore-test-deps/node_modules/.bin/firebase emulators:exec
+        --only firestore
+        --project demo-no-project
+        "node --test firestore.test.js"

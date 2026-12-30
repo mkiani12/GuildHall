@@ -269,9 +269,18 @@ fun DowItemActionSheet(
                         )
                     }
                 } else {
+                    val useTargets = if (item.playEffect == DowPlayEffect.REMOVE_DESPAIR) {
+                        living.filter { it.despair > 0 }
+                    } else {
+                        living
+                    }
                     val disabledReason = when {
                         !isMyTurn -> notYourTurn
                         useCopy.needsSurvivor && living.isEmpty() -> noLivingSurvivor
+                        item.playEffect == DowPlayEffect.REMOVE_DESPAIR && useTargets.isEmpty() -> strings.t(
+                            "None of your living survivors have despair.",
+                            "هیچ‌یک از بازمانده‌های زنده شما نشانه ناامیدی ندارد.",
+                        )
                         else -> null
                     }
                     DowItemActionRow(
@@ -366,8 +375,13 @@ fun DowItemActionSheet(
             )
 
             if (picker != null) {
+                val pickerSurvivors = if (picker == DowItemSheetPicker.USE && item.playEffect == DowPlayEffect.REMOVE_DESPAIR) {
+                    living.filter { it.despair > 0 }
+                } else {
+                    living
+                }
                 DowItemTargetPicker(
-                    living = living,
+                    living = pickerSurvivors,
                     viewer = viewer,
                     strings = strings,
                     onPick = ::pick,

@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.theme.GuildHallTheme
+import com.example.core.ui.AsyncDrawableBitmapCache
 import com.example.games.deadofwinter.ui.components.DowBarricadeTokenArt
 import com.example.games.deadofwinter.ui.components.DowZombieArtVariant
 import com.example.games.deadofwinter.ui.components.DowZombieTokenArt
@@ -95,51 +96,73 @@ class DowMapTokenArtReviewTest {
 
     @Test
     fun contactSheetRendersAllTokenArt() {
-        composeTestRule.setContent {
-            GuildHallTheme(darkTheme = true) {
-                TokenReviewSheet(sheetTag)
+        AsyncDrawableBitmapCache.allowSyncTestDecodeInRobolectric = true
+        try {
+            composeTestRule.setContent {
+                GuildHallTheme(darkTheme = true) {
+                    TokenReviewSheet(sheetTag)
+                }
             }
-        }
-        composeTestRule.waitForIdle()
+            composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag(sheetTag).assertIsDisplayed()
-        val tags = buildList {
-            DowZombieArtVariant.entries.forEach { variant ->
-                add("large_${variant.name}")
-                add("small18_${variant.name}")
-                add("tiny13_${variant.name}")
-                add("med22_${variant.name}")
+            composeTestRule.onNodeWithTag(sheetTag).assertIsDisplayed()
+            val tags = buildList {
+                DowZombieArtVariant.entries.forEach { variant ->
+                    add("large_${variant.name}")
+                    add("small18_${variant.name}")
+                    add("tiny13_${variant.name}")
+                    add("med22_${variant.name}")
+                }
+                add("large_BARRICADE")
+                add("small18_BARRICADE")
+                add("tiny10_BARRICADE")
+                add("large22_BARRICADE")
             }
-            add("large_BARRICADE")
-            add("small18_BARRICADE")
-            add("tiny10_BARRICADE")
-            add("large22_BARRICADE")
-        }
-        for (tag in tags) {
-            composeTestRule.onAllNodesWithTag(tag).assertCountEquals(1)
-            composeTestRule.onNodeWithTag(tag).assertIsDisplayed()
-        }
-        composeTestRule.onAllNodesWithContentDescription("Frozen Stalker zombie token")
-            .assertCountEquals(4)
-        composeTestRule.onAllNodesWithContentDescription("Ravenous Biter zombie token")
-            .assertCountEquals(4)
-        composeTestRule.onAllNodesWithContentDescription("Hollow Runner zombie token")
-            .assertCountEquals(4)
-        composeTestRule.onAllNodesWithContentDescription("Barricade token")
-            .assertCountEquals(4)
+            for (tag in tags) {
+                composeTestRule.onAllNodesWithTag(tag).assertCountEquals(1)
+                composeTestRule.onNodeWithTag(tag).assertIsDisplayed()
+            }
+            composeTestRule.onAllNodesWithContentDescription("Frozen Stalker zombie token")
+                .assertCountEquals(4)
+            composeTestRule.onAllNodesWithContentDescription("Ravenous Biter zombie token")
+                .assertCountEquals(4)
+            composeTestRule.onAllNodesWithContentDescription("Hollow Runner zombie token")
+                .assertCountEquals(4)
+            composeTestRule.onAllNodesWithContentDescription("Barricade token")
+                .assertCountEquals(4)
 
-        Thread.sleep(300)
-        composeTestRule.waitForIdle()
-        val view = composeTestRule.activity.window.decorView
-        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        view.draw(Canvas(bitmap))
-        val outDir = File(System.getProperty("user.dir"), "build/screenshots").apply { mkdirs() }
-        val outFile = File(outDir, "dow_token_art_review.png")
-        FileOutputStream(outFile).use { stream ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+            composeTestRule.waitForIdle()
+            val view = composeTestRule.activity.window.decorView
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            val largeTokenTags = DowZombieArtVariant.entries.map { "large_${it.name}" } + "large_BARRICADE"
+            for (tag in largeTokenTags) {
+                val rect = composeTestRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow
+                val distinctColors = HashSet<Int>()
+                val x0 = rect.left.toInt().coerceIn(0, bitmap.width - 1)
+                val x1 = rect.right.toInt().coerceIn(x0 + 1, bitmap.width)
+                val y0 = rect.top.toInt().coerceIn(0, bitmap.height - 1)
+                val y1 = rect.bottom.toInt().coerceIn(y0 + 1, bitmap.height)
+                for (y in y0 until y1 step 2) {
+                    for (x in x0 until x1 step 2) {
+                        distinctColors.add(bitmap.getPixel(x, y))
+                    }
+                }
+                assertTrue(
+                    "Expected rendered token bitmap art for $tag (>=10 distinct colors), got ${distinctColors.size}",
+                    distinctColors.size >= 10,
+                )
+            }
+            val outDir = File(System.getProperty("user.dir"), "build/screenshots").apply { mkdirs() }
+            val outFile = File(outDir, "dow_token_art_review.png")
+            FileOutputStream(outFile).use { stream ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+            }
+            assertTrue("Screenshot was not written: ${outFile.absolutePath}", outFile.exists() && outFile.length() > 0)
+            println("DOW_TOKEN_ART_REVIEW screenshot=${outFile.absolutePath} size=${view.width}x${view.height}")
+        } finally {
+            AsyncDrawableBitmapCache.allowSyncTestDecodeInRobolectric = false
         }
-        assertTrue("Screenshot was not written: ${outFile.absolutePath}", outFile.exists() && outFile.length() > 0)
-        println("DOW_TOKEN_ART_REVIEW screenshot=${outFile.absolutePath} size=${view.width}x${view.height}")
     }
 }
 

@@ -613,6 +613,7 @@ object MonopolyEngine {
                             reasonFa = "اجاره ${spec.nameFa} به $ownerName",
                             returnPhase = postPhase,
                             addToFreeParking = false,
+                            isRent = true,
                         )
                     }
                 }
@@ -859,6 +860,7 @@ object MonopolyEngine {
         postLiquidationCollectReasonEn: String = "",
         postLiquidationCollectReasonFa: String = "",
         postLiquidationRemainingCollectDebtorIds: List<String> = emptyList(),
+        payEachCreditorBalances: Map<String, Int> = emptyMap(),
     ): MonopolyGameState {
         val bidders = orderedBiddersStartingAfter(state, initiatorPlayerId)
         if (bidders.isEmpty()) {
@@ -882,6 +884,7 @@ object MonopolyEngine {
             postLiquidationCollectReasonEn = postLiquidationCollectReasonEn,
             postLiquidationCollectReasonFa = postLiquidationCollectReasonFa,
             postLiquidationRemainingCollectDebtorIds = postLiquidationRemainingCollectDebtorIds,
+            payEachCreditorBalances = payEachCreditorBalances,
         )
         val next = state.copy(
             phase = MonopolyPhase.AUCTION.name,
@@ -965,6 +968,7 @@ object MonopolyEngine {
         val spec = MonopolyBoardData.space(auction.spaceIndex)
         var next = state
         val winnerId = auction.highestBidderId
+        var remainingPayEachBalances = auction.payEachCreditorBalances
         if (winnerId != null && auction.highestBid > 0) {
             val winner = next.playerById(winnerId)
             if (winner != null && winner.cash >= auction.highestBid) {
@@ -995,6 +999,28 @@ object MonopolyEngine {
                     fa = "${winner.name} ملک ${spec.nameFa} را در مزایده به مبلغ ${auction.highestBid} دلار برنده شد!",
                     actorId = winnerId,
                 )
+                if (auction.isBankruptcyLiquidation && remainingPayEachBalances.isNotEmpty()) {
+                    val (distributedState, updatedBalances, totalDisbursed) = distributePayEachProceeds(
+                        state = next,
+                        pool = auction.highestBid,
+                        creditorBalances = remainingPayEachBalances,
+                    )
+                    next = distributedState
+                    remainingPayEachBalances = updatedBalances
+                    if (totalDisbursed > 0) {
+                        next = appendTransaction(
+                            state = next,
+                            kind = MonopolyTransactionKind.FEE_SETTLEMENT,
+                            actorId = winnerId,
+                            spaceIndices = listOf(auction.spaceIndex),
+                            amount = totalDisbursed,
+                            summaryEn = "Liquidation proceeds ($$totalDisbursed) paid to owed players",
+                            summaryFa = "درآمد مزایده ورشکستگی ($totalDisbursed دلار) به طلبکاران پرداخت شد",
+                            detailEn = "Pay-Each creditor settlement from ${spec.nameEn}",
+                            detailFa = "تسویه طلبکاران از مزایده ${spec.nameFa}",
+                        )
+                    }
+                }
             }
         } else {
             next = appendLog(
@@ -1019,6 +1045,7 @@ object MonopolyEngine {
                 postLiquidationCollectReasonEn = auction.postLiquidationCollectReasonEn,
                 postLiquidationCollectReasonFa = auction.postLiquidationCollectReasonFa,
                 postLiquidationRemainingCollectDebtorIds = auction.postLiquidationRemainingCollectDebtorIds,
+                payEachCreditorBalances = remainingPayEachBalances,
             )
         }
 
@@ -1392,9 +1419,35 @@ object MonopolyEngine {
                     it.copy(cash = it.cash + debt.payEachOtherAmount)
                 }
             }
+            next = appendTransaction(
+                state = next,
+                kind = MonopolyTransactionKind.FEE_SETTLEMENT,
+                actorId = playerId,
+                amount = effectiveAmount,
+                summaryEn = "${debtor.name} paid $${debt.payEachOtherAmount} to each player",
+                summaryFa = "${debtor.name} مبلغ ${debt.payEachOtherAmount} دلار به هر بازیکن پرداخت کرد",
+                detailEn = debt.reasonEn,
+                detailFa = debt.reasonFa,
+            )
         } else if (debt.creditorId != null) {
             next = updatePlayer(next, debt.creditorId) {
-                it.copy(cash = it.cash + effectiveAmount, rentCollected = it.rentCollected + effectiveAmount)
+                it.copy(
+                    cash = it.cash + effectiveAmount,
+                    rentCollected = if (debt.isRentDebt) it.rentCollected + effectiveAmount else it.rentCollected,
+                )
+            }
+            if (!debt.isRentDebt) {
+                next = appendTransaction(
+                    state = next,
+                    kind = MonopolyTransactionKind.FEE_SETTLEMENT,
+                    actorId = playerId,
+                    counterpartyId = debt.creditorId,
+                    amount = effectiveAmount,
+                    summaryEn = "${debtor.name} settled $$effectiveAmount (${debt.reasonEn})",
+                    summaryFa = "${debtor.name} مبلغ $effectiveAmount دلار تسویه کرد (${debt.reasonFa})",
+                    detailEn = debt.reasonEn,
+                    detailFa = debt.reasonFa,
+                )
             }
         } else if (next.config.freeParkingJackpotEnabled) {
             next = next.copy(freeParkingPot = next.freeParkingPot + effectiveAmount)
@@ -1513,12 +1566,34 @@ object MonopolyEngine {
             }
         }
 
+        val returnedChanceCards = if (creditorId == null) {
+            debtor.jailCardDecks.count { it == MonopolyCardDeck.CHANCE.name }
+        } else {
+            0
+        }
+        val returnedChestCards = if (creditorId == null) {
+            debtor.jailCardDecks.count { it == MonopolyCardDeck.COMMUNITY_CHEST.name } +
+                (debtor.getOutOfJailCards - debtor.jailCardDecks.size).coerceAtLeast(0)
+        } else {
+            0
+        }
+
         var next = updatePlayer(state, playerId) {
             it.copy(cash = 0, bankrupt = true, inJail = false, getOutOfJailCards = 0, jailCardDecks = emptyList())
         }.copy(
             properties = updatedProps,
             bankHousesRemaining = bankHouses,
             bankHotelsRemaining = bankHotels,
+            chanceDeck = if (returnedChanceCards > 0) {
+                state.chanceDeck + List(returnedChanceCards) { "ch_jail_free" }
+            } else {
+                state.chanceDeck
+            },
+            communityChestDeck = if (returnedChestCards > 0) {
+                state.communityChestDeck + List(returnedChestCards) { "cc_jail_free" }
+            } else {
+                state.communityChestDeck
+            },
             pendingDebt = null,
             phase = debt.returnPhase,
             pendingTrade = state.pendingTrade?.takeIf {
@@ -1529,6 +1604,7 @@ object MonopolyEngine {
             revision = state.revision + 1,
         )
 
+        var remainingPayEachBalances: Map<String, Int> = emptyMap()
         if (creditorId != null) {
             val creditorBefore = next.playerById(creditorId)
             val paidTransferFee = if (creditorBefore != null && mortgageTransferFeeTotal > 0) {
@@ -1541,11 +1617,25 @@ object MonopolyEngine {
                     cash = (it.cash + liquidatedCash - paidTransferFee).coerceAtLeast(0),
                     getOutOfJailCards = it.getOutOfJailCards + debtor.getOutOfJailCards,
                     jailCardDecks = it.jailCardDecks + debtor.jailCardDecks,
-                    rentCollected = it.rentCollected + liquidatedCash,
+                    rentCollected = if (debt.isRentDebt) it.rentCollected + liquidatedCash else it.rentCollected,
                 )
             }
-            if (paidTransferFee > 0 && next.config.freeParkingJackpotEnabled) {
-                next = next.copy(freeParkingPot = next.freeParkingPot + paidTransferFee)
+            if (paidTransferFee > 0) {
+                if (next.config.freeParkingJackpotEnabled) {
+                    next = next.copy(freeParkingPot = next.freeParkingPot + paidTransferFee)
+                }
+                val creditorName = next.playerById(creditorId)?.name ?: "Creditor"
+                next = appendTransaction(
+                    state = next,
+                    kind = MonopolyTransactionKind.FEE_SETTLEMENT,
+                    actorId = creditorId,
+                    counterpartyId = playerId,
+                    amount = paidTransferFee,
+                    summaryEn = "$creditorName paid $$paidTransferFee mortgage transfer fee",
+                    summaryFa = "$creditorName کارمزد انتقال رهن ($paidTransferFee دلار) پرداخت کرد",
+                    detailEn = "10% transfer fee on inherited mortgaged deeds",
+                    detailFa = "کارمزد ۱۰٪ انتقال اسناد در رهن",
+                )
             }
             val creditorName = next.playerById(creditorId)?.name ?: "Creditor"
             next = appendLog(
@@ -1562,24 +1652,39 @@ object MonopolyEngine {
                 },
                 actorId = playerId,
             )
-        } else if (debt.payEachOtherAmount > 0 && payEachOthers.isNotEmpty() && liquidatedCash > 0) {
-            val baseShare = liquidatedCash / payEachOthers.size
-            var remainder = liquidatedCash % payEachOthers.size
-            for (other in payEachOthers) {
-                val share = baseShare + if (remainder > 0) {
-                    remainder--
-                    1
-                } else {
-                    0
-                }
-                if (share > 0) {
-                    next = updatePlayer(next, other.id) { it.copy(cash = it.cash + share) }
-                }
+        } else if (debt.payEachOtherAmount > 0 && payEachOthers.isNotEmpty()) {
+            val initialBalances = payEachOthers.associate { it.id to debt.payEachOtherAmount }
+            val (distributedState, remainingBalances, totalDisbursed) = distributePayEachProceeds(
+                state = next,
+                pool = liquidatedCash,
+                creditorBalances = initialBalances,
+            )
+            next = distributedState
+            remainingPayEachBalances = remainingBalances
+            if (totalDisbursed > 0) {
+                next = appendTransaction(
+                    state = next,
+                    kind = MonopolyTransactionKind.FEE_SETTLEMENT,
+                    actorId = playerId,
+                    amount = totalDisbursed,
+                    summaryEn = "${debtor.name} bankruptcy paid $$totalDisbursed to ${payEachOthers.size} owed players",
+                    summaryFa = "ورشکستگی ${debtor.name} مبلغ $totalDisbursed دلار به ${payEachOthers.size} طلبکار پرداخت کرد",
+                    detailEn = debt.reasonEn,
+                    detailFa = debt.reasonFa,
+                )
             }
             next = appendLog(
                 next,
-                en = "${debtor.name} declared bankruptcy! $$liquidatedCash distributed across ${payEachOthers.size} owed players.",
-                fa = "${debtor.name} ورشکست شد! مبلغ $liquidatedCash دلار بین ${payEachOthers.size} بازیکن طلبکار تقسیم شد.",
+                en = if (totalDisbursed > 0) {
+                    "${debtor.name} declared bankruptcy! $$totalDisbursed distributed across ${payEachOthers.size} owed players."
+                } else {
+                    "${debtor.name} declared bankruptcy owing ${payEachOthers.size} players (${debt.reasonEn})."
+                },
+                fa = if (totalDisbursed > 0) {
+                    "${debtor.name} ورشکست شد! مبلغ $totalDisbursed دلار بین ${payEachOthers.size} بازیکن طلبکار تقسیم شد."
+                } else {
+                    "${debtor.name} در برابر ${payEachOthers.size} بازیکن طلبکار ورشکست شد (${debt.reasonFa})."
+                },
                 actorId = playerId,
             )
         } else {
@@ -1607,7 +1712,7 @@ object MonopolyEngine {
             )
         }
 
-        // If bankrupted to Bank and properties existed + auctions enabled -> auction them off
+        // If bankrupted to Bank or Pay-Each creditors and properties existed + auctions enabled -> auction them off
         if (creditorId == null && ownedIndices.isNotEmpty() && next.config.auctionsEnabled) {
             val sorted = ownedIndices.sorted()
             return startAuction(
@@ -1623,6 +1728,7 @@ object MonopolyEngine {
                 postLiquidationCollectReasonEn = debt.reasonEn,
                 postLiquidationCollectReasonFa = debt.reasonFa,
                 postLiquidationRemainingCollectDebtorIds = debt.remainingCollectDebtorIds,
+                payEachCreditorBalances = remainingPayEachBalances,
             )
         }
 
@@ -1672,6 +1778,48 @@ object MonopolyEngine {
     // Internal Helpers
     // -------------------------------------------------------------------------
 
+    private fun distributePayEachProceeds(
+        state: MonopolyGameState,
+        pool: Int,
+        creditorBalances: Map<String, Int>,
+    ): Triple<MonopolyGameState, Map<String, Int>, Int> {
+        val activeCreditors = creditorBalances.filter { (id, owed) ->
+            owed > 0 && state.playerById(id)?.bankrupt == false
+        }.toMutableMap()
+        if (pool <= 0 || activeCreditors.isEmpty()) {
+            return Triple(state, activeCreditors.toMap(), 0)
+        }
+        var remainingPool = pool
+        val payouts = activeCreditors.keys.associateWith { 0 }.toMutableMap()
+        while (remainingPool > 0) {
+            val needy = activeCreditors.filterValues { it > 0 }.keys.toList()
+            if (needy.isEmpty()) break
+            val share = (remainingPool / needy.size).coerceAtLeast(1)
+            var paidAny = false
+            for (cid in needy) {
+                if (remainingPool <= 0) break
+                val owed = activeCreditors[cid] ?: 0
+                val grant = minOf(owed, share, remainingPool)
+                if (grant > 0) {
+                    payouts[cid] = (payouts[cid] ?: 0) + grant
+                    activeCreditors[cid] = owed - grant
+                    remainingPool -= grant
+                    paidAny = true
+                }
+            }
+            if (!paidAny) break
+        }
+        var next = state
+        var totalDisbursed = 0
+        for ((cid, amount) in payouts) {
+            if (amount > 0) {
+                next = updatePlayer(next, cid) { it.copy(cash = it.cash + amount) }
+                totalDisbursed += amount
+            }
+        }
+        return Triple(next, activeCreditors.filterValues { it > 0 }, totalDisbursed)
+    }
+
     private fun chargePlayer(
         state: MonopolyGameState,
         debtorId: String,
@@ -1681,6 +1829,7 @@ object MonopolyEngine {
         reasonFa: String,
         returnPhase: MonopolyPhase,
         addToFreeParking: Boolean,
+        isRent: Boolean = false,
     ): MonopolyGameState {
         if (amount <= 0) return state.copy(phase = returnPhase.name)
         val debtor = state.playerById(debtorId) ?: return state
@@ -1688,7 +1837,10 @@ object MonopolyEngine {
             var next = updatePlayer(state, debtorId) { it.copy(cash = it.cash - amount) }
             if (creditorId != null) {
                 next = updatePlayer(next, creditorId) {
-                    it.copy(cash = it.cash + amount, rentCollected = it.rentCollected + amount)
+                    it.copy(
+                        cash = it.cash + amount,
+                        rentCollected = if (isRent) it.rentCollected + amount else it.rentCollected,
+                    )
                 }
             } else if (addToFreeParking && next.config.freeParkingJackpotEnabled) {
                 next = next.copy(freeParkingPot = next.freeParkingPot + amount)
@@ -1710,6 +1862,7 @@ object MonopolyEngine {
             reasonEn = reasonEn,
             reasonFa = reasonFa,
             returnPhase = returnPhase,
+            isRentDebt = isRent,
         )
     }
 
@@ -1723,6 +1876,7 @@ object MonopolyEngine {
         returnPhase: MonopolyPhase,
         pendingMoveSteps: Int = 0,
         payEachOtherAmount: Int = 0,
+        isRentDebt: Boolean = false,
     ): MonopolyGameState {
         val debtor = state.playerById(debtorId)
         val next = state.copy(
@@ -1736,6 +1890,7 @@ object MonopolyEngine {
                 returnPhase = returnPhase.name,
                 pendingMoveSteps = pendingMoveSteps,
                 payEachOtherAmount = payEachOtherAmount,
+                isRentDebt = isRentDebt,
             ),
         )
         return appendLog(

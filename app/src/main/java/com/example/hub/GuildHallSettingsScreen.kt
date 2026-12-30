@@ -731,46 +731,6 @@ fun SettingsScreen(
     }
 }
 
-/** Alias preserving compatibility with existing navigation call sites. */
-@Composable
-fun GuildHallSettingsScreen(
-    appLanguage: AppLanguage,
-    themeMode: AppThemeMode,
-    soundEnabled: Boolean,
-    hapticsEnabled: Boolean,
-    musicTrack: GuildMusicTrack,
-    musicVolume: Float,
-    currentVersion: String,
-    updateCheckState: UpdateCheckState,
-    onSelectLanguage: (AppLanguage) -> Unit,
-    onSelectThemeMode: (AppThemeMode) -> Unit,
-    onSetSoundEnabled: (Boolean) -> Unit,
-    onSetHapticsEnabled: (Boolean) -> Unit,
-    onSelectMusicTrack: (GuildMusicTrack) -> Unit,
-    onChangeMusicVolume: (Float) -> Unit,
-    onCheckForUpdates: () -> Unit,
-    onOpenUpdateDownload: (GitHubReleaseInfo) -> Unit,
-    onBack: () -> Unit,
-) = SettingsScreen(
-    appLanguage = appLanguage,
-    themeMode = themeMode,
-    soundEnabled = soundEnabled,
-    hapticsEnabled = hapticsEnabled,
-    musicTrack = musicTrack,
-    musicVolume = musicVolume,
-    currentVersion = currentVersion,
-    updateCheckState = updateCheckState,
-    onSelectLanguage = onSelectLanguage,
-    onSelectThemeMode = onSelectThemeMode,
-    onSetSoundEnabled = onSetSoundEnabled,
-    onSetHapticsEnabled = onSetHapticsEnabled,
-    onSelectMusicTrack = onSelectMusicTrack,
-    onChangeMusicVolume = onChangeMusicVolume,
-    onCheckForUpdates = onCheckForUpdates,
-    onOpenUpdateDownload = onOpenUpdateDownload,
-    onBack = onBack,
-)
-
 @Composable
 private fun SettingsPermissionRow(
     icon: ImageVector,
@@ -1235,22 +1195,6 @@ fun UpdateAvailableDialog(
         modifier = Modifier.testTag("github_update_dialog"),
     )
 }
-
-/** Alias preserving compatibility with existing call sites. */
-@Composable
-fun GitHubUpdateAvailableDialog(
-    currentVersion: String,
-    release: GitHubReleaseInfo,
-    onConfirmUpdate: (GitHubReleaseInfo) -> Unit,
-    onLater: () -> Unit,
-    onSkipVersion: (String) -> Unit,
-) = UpdateAvailableDialog(
-    currentVersion = currentVersion,
-    release = release,
-    onConfirmUpdate = onConfirmUpdate,
-    onLater = onLater,
-    onSkipVersion = onSkipVersion,
-)
 
 @Composable
 private fun SettingsSectionCard(

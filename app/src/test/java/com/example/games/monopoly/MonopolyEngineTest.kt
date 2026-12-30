@@ -5,10 +5,13 @@ import com.example.games.monopoly.engine.MonopolyEngine
 import com.example.games.monopoly.engine.MonopolySeatSpec
 import com.example.games.monopoly.engine.MonopolySmartBotEngine
 import com.example.games.monopoly.model.MonopolyBoardData
+import com.example.games.monopoly.model.MonopolyCardDeck
 import com.example.games.monopoly.model.MonopolyColorGroup
+import com.example.games.monopoly.model.MonopolyDebtState
 import com.example.games.monopoly.model.MonopolyMatchConfig
 import com.example.games.monopoly.model.MonopolyPhase
 import com.example.games.monopoly.model.MonopolyStateCodec
+import com.example.games.monopoly.model.MonopolyTransactionKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -346,5 +349,105 @@ class MonopolyEngineTest {
         val (reclaimed, mapCleared) = MonopolyDisconnectSupport.markReconnected(takenOver, mapAfter, "p2")
         assertFalse(reclaimed.playerById("p2")!!.disconnectedBotTakeover)
         assertTrue(mapCleared.isEmpty())
+    }
+
+    @Test
+    fun `PayEach bankruptcy returns jail cards, liquidates estate across remaining creditors, and emits FEE_SETTLEMENT`() {
+        val base = MonopolyEngine.createMatch(seats = threePlayerSeats(), seed = 42L)
+        val prop1 = base.properties.getValue(1).copy(ownerId = "p1", buildingLevel = 1, mortgaged = false)
+        val state = base.copy(
+            phase = MonopolyPhase.DEBT_RECOVERY.name,
+            activePlayerIndex = 0,
+            chanceDeck = base.chanceDeck.filterNot { it == "ch_jail_free" },
+            communityChestDeck = base.communityChestDeck.filterNot { it == "cc_jail_free" },
+            properties = base.properties + (1 to prop1),
+            players = base.players.map { p ->
+                when (p.id) {
+                    "p1" -> p.copy(
+                        cash = 35,
+                        getOutOfJailCards = 1,
+                        jailCardDecks = listOf(MonopolyCardDeck.CHANCE.name),
+                    )
+                    "p2" -> p.copy(cash = 100)
+                    else -> p.copy(cash = 100)
+                }
+            },
+            pendingDebt = MonopolyDebtState(
+                debtorId = "p1",
+                creditorId = null,
+                amount = 100,
+                reasonEn = "Chairman of the Board ($50 each)",
+                reasonFa = "رئیس هیئت مدیره",
+                returnPhase = MonopolyPhase.MANAGE_TURN.name,
+                payEachOtherAmount = 50,
+                isRentDebt = false,
+            ),
+        )
+
+        val afterBankrupt = MonopolyEngine.declareBankruptcy(state, "p1")
+        // Jail card returns to its origin deck (Chance) instead of being lost.
+        assertTrue("ch_jail_free" in afterBankrupt.chanceDeck)
+        assertEquals(0, afterBankrupt.playerById("p1")!!.getOutOfJailCards)
+
+        // Cash ($35) + half-value of 1 house ($25) = $60 proceeds split pro-rata across owed creditors: p2 gets $30 ($20 still owed), p3 gets $30 ($20 still owed).
+        // Remaining estate property (space 1) goes to bank auction for surviving players (p2, p3).
+        assertEquals(130, afterBankrupt.playerById("p2")!!.cash)
+        assertEquals(130, afterBankrupt.playerById("p3")!!.cash)
+        assertEquals(MonopolyPhase.AUCTION, afterBankrupt.phaseEnum())
+        assertEquals(1, afterBankrupt.activeAuction?.spaceIndex)
+
+        // Complete auction in bidder turn order (p2 -> p3 -> p2 pass) so proceeds (bid $40 by p3) settle
+        // the remaining PayEach balances ($20 to p2 -> $150; $20 back to p3 -> $130 - $40 + $20 = $110).
+        val firstBidder = afterBankrupt.activeAuction!!.currentTurnBidderId!!
+        assertEquals("p2", firstBidder)
+        val bid1 = MonopolyEngine.placeAuctionBid(afterBankrupt, "p2", 20)
+        val bid2 = MonopolyEngine.placeAuctionBid(bid1, "p3", 40)
+        val settled = MonopolyEngine.passAuction(bid2, "p2")
+        assertEquals(150, settled.playerById("p2")!!.cash)
+        assertEquals(110, settled.playerById("p3")!!.cash)
+        assertEquals("p3", settled.properties.getValue(1).ownerId)
+        assertEquals(0, settled.playerById("p2")!!.rentCollected)
+        assertEquals(0, settled.playerById("p3")!!.rentCollected)
+        assertTrue(
+            "Expected FEE_SETTLEMENT ledger entries for PayEach distribution",
+            settled.transactions.any { it.kindEnum() == MonopolyTransactionKind.FEE_SETTLEMENT },
+        )
+    }
+
+    @Test
+    fun `Non-rent CollectFromEach settlement uses FEE_SETTLEMENT and does not inflate rentCollected`() {
+        val base = MonopolyEngine.createMatch(seats = threePlayerSeats(), seed = 99L)
+        val state = base.copy(
+            phase = MonopolyPhase.DEBT_RECOVERY.name,
+            activePlayerIndex = 0,
+            players = base.players.map { p ->
+                when (p.id) {
+                    "p1" -> p.copy(cash = 100, rentCollected = 0)
+                    "p2" -> p.copy(cash = 80, rentCollected = 0)
+                    else -> p.copy(cash = 80, rentCollected = 0)
+                }
+            },
+            pendingDebt = MonopolyDebtState(
+                debtorId = "p2",
+                creditorId = "p1",
+                amount = 50,
+                reasonEn = "Grand Opera Opening ($50)",
+                reasonFa = "افتتاحیه اپرا",
+                returnPhase = MonopolyPhase.MANAGE_TURN.name,
+                isRentDebt = false,
+            ),
+        )
+        val settled = MonopolyEngine.settlePendingDebt(state, "p2")
+        assertEquals(150, settled.playerById("p1")!!.cash)
+        assertEquals(30, settled.playerById("p2")!!.cash)
+        assertEquals("Non-rent debt must not inflate rentCollected", 0, settled.playerById("p1")!!.rentCollected)
+        assertTrue(
+            "Non-rent debt must emit FEE_SETTLEMENT transaction",
+            settled.transactions.any { it.kindEnum() == MonopolyTransactionKind.FEE_SETTLEMENT },
+        )
+        assertFalse(
+            "Non-rent debt must not emit TRADE transaction",
+            settled.transactions.any { it.kindEnum() == MonopolyTransactionKind.TRADE },
+        )
     }
 }

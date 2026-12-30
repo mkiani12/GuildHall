@@ -141,6 +141,7 @@ data class MonopolyAuctionState(
     val postLiquidationCollectReasonEn: String = "",
     val postLiquidationCollectReasonFa: String = "",
     val postLiquidationRemainingCollectDebtorIds: List<String> = emptyList(),
+    val payEachCreditorBalances: Map<String, Int> = emptyMap(),
 )
 
 @JsonClass(generateAdapter = true)
@@ -154,6 +155,7 @@ data class MonopolyDebtState(
     val pendingMoveSteps: Int = 0,
     val payEachOtherAmount: Int = 0,
     val remainingCollectDebtorIds: List<String> = emptyList(),
+    val isRentDebt: Boolean = false,
 ) {
     fun reason(isPersian: Boolean): String = if (isPersian) reasonFa else reasonEn
 }
@@ -196,6 +198,7 @@ enum class MonopolyTransactionKind {
     UNMORTGAGE,
     AUCTION_BID,
     AUCTION_WIN,
+    FEE_SETTLEMENT,
 }
 
 @JsonClass(generateAdapter = true)

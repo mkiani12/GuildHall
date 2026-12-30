@@ -2107,21 +2107,25 @@ class ReviewAuditRegressionTest {
             }
         }
 
-        // Pass 16 GAME-02: Direct computeSafeFallbackBotAction test honoring nuclearAuctionDiscount + Fabled auctionDiscount
+        // Pass 16/17 GAME-02: Direct computeSafeFallbackBotAction test honoring nuclearAuctionDiscount + Fabled auctionDiscount
         val franceMatch = PowerGridEngine.createMatch(
             matchId = "pg_pass16_france_fallback",
             seed = 77L,
             map = com.example.games.powergrid.model.PowerGridMap.FRANCE,
+            modules = setOf(com.example.games.powergrid.model.PowerGridModule.FABLED),
             seats = listOf(
                 PowerGridSeatConfig("f0", "Alice", isBot = false, colorHex = 0xFFE08A3CL),
                 PowerGridSeatConfig("f1", "Bot", isBot = true, colorHex = 0xFF3A7CA5L),
             ),
-        ).copy(fabledCardId = "auction_fever")
+            fabledCardId = "auction_fever",
+        )
         val franceBot = franceMatch.players.first { it.id == "f1" }
-        // On France (nuclearAuctionDiscount=1) + auction_fever (auctionDiscount=1), P11 (URANIUM, cost 11) has minBid = 9, while P12 has minBid = 11.
+        // On France (nuclearAuctionDiscount=1) + FABLED module auction_fever (auctionDiscount=1), P11 (URANIUM, cost 11) has minBid = 9.
         val discountedStateExact = franceMatch.copy(
             round = 1,
             phase = PowerGridPhase.AUCTION,
+            turnOrder = listOf(franceBot.id, "f0"),
+            phasePlayerIndex = 0,
             auction = null,
             marketCurrent = listOf("P12", "P11"),
             players = franceMatch.players.map { if (it.id == franceBot.id) it.copy(money = 9, plants = emptyList()) else it },
@@ -2131,9 +2135,13 @@ class ReviewAuditRegressionTest {
             actor = discountedStateExact.players.first { it.id == franceBot.id },
         )
         assertEquals(
-            "Pass 16 GAME-02: Fallback must pick discounted nuclear plant P11 at minBid=9 when cash=9",
+            "Pass 16/17 GAME-02: Fallback must pick discounted nuclear plant P11 at minBid=9 when cash=9",
             PowerGridAction.StartAuction(franceBot.id, "P11"),
             fallbackExact,
+        )
+        assertTrue(
+            "Pass 17 GAME-02: Engine must accept fallback action when FABLED module is enabled",
+            PowerGridEngine.applyAction(discountedStateExact, fallbackExact!!).ok,
         )
         val discountedStateShort = discountedStateExact.copy(
             players = discountedStateExact.players.map { if (it.id == franceBot.id) it.copy(money = 8) else it },
@@ -2143,10 +2151,266 @@ class ReviewAuditRegressionTest {
             actor = discountedStateShort.players.first { it.id == franceBot.id },
         )
         assertEquals(
-            "Pass 16 GAME-02: Fallback must return PassAuction when cash (8) < discounted minBid (9)",
+            "Pass 16/17 GAME-02: Fallback must return PassAuction when cash (8) < discounted minBid (9)",
             PowerGridAction.PassAuction(franceBot.id),
             fallbackShort,
         )
+
+        // Pass 17 GAME-02: When FABLED module is disabled, a lingering fabledCardId must have zero effect on bids, edges, or payouts
+        val p11 = PowerGridPlantCatalog.plantById("P11")!!
+        val disabledFabledAuction = discountedStateExact.copy(modules = emptySet(), fabledCardId = "auction_fever")
+        assertEquals(
+            "Pass 17 GAME-02: Disabled FABLED module must ignore auction_fever (only France -1 nuclear discount applies -> 10)",
+            10,
+            PowerGridEngine.minBidFor(disabledFabledAuction, p11),
+        )
+        val disabledFabledEdge = discountedStateExact.copy(modules = emptySet(), fabledCardId = "copper_boom")
+        assertEquals(
+            "Pass 17 GAME-02: Disabled FABLED module must ignore copper_boom edgeCostDelta",
+            0,
+            PowerGridNetwork.edgeCostDelta(disabledFabledEdge),
+        )
+        val enabledFabledEdge = disabledFabledEdge.copy(modules = setOf(com.example.games.powergrid.model.PowerGridModule.FABLED))
+        assertNotEquals(
+            "Pass 17 GAME-02: Enabled FABLED module must apply copper_boom edgeCostDelta",
+            0,
+            PowerGridNetwork.edgeCostDelta(enabledFabledEdge),
+        )
+        val disabledAuctionFever = franceMatch.copy(
+            modules = emptySet(),
+            fabledCardId = "auction_fever",
+            phase = PowerGridPhase.AUCTION,
+            turnOrder = listOf("f0", "f1"),
+            phasePlayerIndex = 0,
+            marketCurrent = listOf("P03", "P04", "P05", "P06"),
+            players = franceMatch.players.map { p -> if (p.id == "f0") p.copy(money = 50) else p },
+        )
+        val disabledBidRes = PowerGridEngine.applyAction(
+            disabledAuctionFever,
+            PowerGridAction.StartAuction("f0", "P03"),
+        )
+        assertTrue(disabledBidRes.error ?: "disabled StartAuction failed", disabledBidRes.ok)
+        assertEquals(
+            "Pass 17 GAME-02: Disabled FABLED module must ignore auction_fever (-1 min bid) and open P03 at 3 Elektro",
+            3,
+            disabledBidRes.state.auction?.highBid,
+        )
+        val enabledBidRes = PowerGridEngine.applyAction(
+            disabledAuctionFever.copy(modules = setOf(com.example.games.powergrid.model.PowerGridModule.FABLED)),
+            PowerGridAction.StartAuction("f0", "P03"),
+        )
+        assertTrue(enabledBidRes.error ?: "enabled StartAuction failed", enabledBidRes.ok)
+        assertEquals(
+            "Pass 17 GAME-02: Enabled FABLED module with auction_fever must open P03 at 2 Elektro",
+            2,
+            enabledBidRes.state.auction?.highBid,
+        )
+    }
+
+    @Test
+    fun pass17Sec01ThreeWayCanonicalMissionCatalogParity() {
+        val repoRoot = java.io.File(System.getProperty("user.dir")!!).let { dir ->
+            if (java.io.File(dir, "firestore.rules").exists()) dir else dir.parentFile
+        }
+        val rulesFile = java.io.File(repoRoot, "firestore.rules")
+        val testJsFile = java.io.File(repoRoot, "firestore.test.js")
+        assertTrue("Expected firestore.rules at ${rulesFile.absolutePath}", rulesFile.exists())
+        assertTrue("Expected firestore.test.js at ${testJsFile.absolutePath}", testJsFile.exists())
+
+        // 1. Kotlin canonical catalog
+        val kotlinTuples = com.example.core.missions.DailyMissionCatalog.all
+            .map { "${it.id}|${it.gameId}|${it.objectiveType.name}|${it.target}|${it.coinReward}" }
+            .toSet()
+        assertEquals("Expected 35 canonical Kotlin mission templates", 35, kotlinTuples.size)
+
+        // 2. firestore.rules isCanonicalMissionSlotMeta regex
+        val rulesText = rulesFile.readText()
+        val rulesMatch = Regex(
+            """function isCanonicalMissionSlotMeta\(s\)\s*\{[\s\S]*?\.matches\(\s*'\^\(([^']+)\)\$'\s*\)""",
+        ).find(rulesText)
+        assertNotNull("Could not locate isCanonicalMissionSlotMeta regex in firestore.rules", rulesMatch)
+        val rawAlternation = rulesMatch!!.groupValues[1]
+        val rulesTuples = rawAlternation
+            .replace("""\\|""", "\u0000")
+            .split("|")
+            .map { it.replace("\u0000", "|").trim() }
+            .toSet()
+
+        // 3. firestore.test.js ALL_35_TEMPLATES table
+        val testJsText = testJsFile.readText()
+        val jsEntryRegex = Regex(
+            """\{\s*templateId:\s*"([^"]+)",\s*gameId:\s*"([^"]+)",\s*objectiveType:\s*"([^"]+)",\s*target:\s*(\d+),\s*coinReward:\s*(\d+)\s*\}""",
+        )
+        val jsTuples = jsEntryRegex.findAll(testJsText)
+            .map { m -> "${m.groupValues[1]}|${m.groupValues[2]}|${m.groupValues[3]}|${m.groupValues[4]}|${m.groupValues[5]}" }
+            .toSet()
+
+        assertEquals("SEC-01: firestore.rules mission catalog must match Kotlin DailyMissionCatalog 100%", kotlinTuples, rulesTuples)
+        assertEquals("SEC-01: firestore.test.js ALL_35_TEMPLATES must match Kotlin DailyMissionCatalog 100%", kotlinTuples, jsTuples)
+    }
+
+    @Test
+    fun pass17Game04And05DowAntidoteTargetingAndRaxxonCopy() {
+        val antidote = DowItems.catalog.first { it.playEffect == DowPlayEffect.REMOVE_DESPAIR }
+        val medicine = DowItems.catalog.first { it.playEffect == DowPlayEffect.HEAL_WOUND }
+        val raxxonLog = DowItems.catalog.first { it.id.startsWith("raxxon_log_") }
+
+        val stringsEn = com.example.games.deadofwinter.ui.DowStrings(isPersian = false)
+        val stringsFa = com.example.games.deadofwinter.ui.DowStrings(isPersian = true)
+
+        // GAME-04 UI metadata: REMOVE_DESPAIR requires explicit survivor selection
+        val antidoteCopyEn = com.example.games.deadofwinter.ui.components.dowItemUseCopy(antidote, stringsEn)
+        assertNotNull(antidoteCopyEn)
+        assertTrue("GAME-04: REMOVE_DESPAIR must require survivor selection", antidoteCopyEn!!.needsSurvivor)
+        assertTrue(antidoteCopyEn.explanation.contains("despair", ignoreCase = true))
+
+        // GAME-05 UI copy: raxxon_log explicitly states it draws from the Raxxon deck in EN and FA
+        val raxxonCopyEn = com.example.games.deadofwinter.ui.components.dowItemUseCopy(raxxonLog, stringsEn)
+        val raxxonCopyFa = com.example.games.deadofwinter.ui.components.dowItemUseCopy(raxxonLog, stringsFa)
+        assertNotNull(raxxonCopyEn)
+        assertNotNull(raxxonCopyFa)
+        assertTrue("GAME-05: EN copy must mention Raxxon deck", raxxonCopyEn!!.explanation.contains("Raxxon", ignoreCase = true))
+        assertTrue("GAME-05: FA copy must mention Raxxon deck", raxxonCopyFa!!.explanation.contains("رکسون"))
+
+        // GAME-04 Engine: REMOVE_DESPAIR & HEAL_WOUND honor exact targetSurvivorId and fall back past dead/unaffected targets
+        val base = DowEngine.createNewMatch(
+            seats = listOf(
+                LobbySeat("p1", "Aria", 0, host = true),
+                LobbySeat("p2", "Bram", 1, isBot = true),
+            ),
+            mode = GameMode.PASS_AND_PLAY,
+            settings = DowGameSettings(randomSeed = 707L, crossroadsEnabled = false),
+            sessionId = "dow_pass17_game04",
+        )
+        val p1 = base.players.first()
+        val s0 = p1.survivors[0].copy(despair = 0, wounds = 0, frostbite = 0, isDead = false)
+        val s1 = p1.survivors[1].copy(despair = 2, wounds = 1, frostbite = 0, isDead = false)
+        val setupState = base.copy(
+            phase = DowPhase.PLAYER_TURNS.name,
+            activeCrossroads = null,
+            activePlayerIndex = 0,
+            players = base.players.map { p ->
+                if (p.id == p1.id) {
+                    p.copy(
+                        survivors = listOf(s0, s1) + p.survivors.drop(2).map { it.copy(despair = 0, wounds = 0, frostbite = 0) },
+                        hand = listOf(antidote.id, medicine.id),
+                    )
+                } else {
+                    p
+                }
+            },
+        )
+
+        // Passing unaffected s0 as targetSurvivorId must NOT consume the card on s0; falls back to afflicted living s1
+        val antidoteFallback = DowEngine.applyAction(
+            setupState,
+            DowAction(
+                senderId = p1.id,
+                actionType = DowActionTypes.PLAY_ITEM,
+                itemId = antidote.id,
+                targetSurvivorId = s0.instanceId,
+            ),
+            Random(11L),
+        )
+        assertTrue(antidoteFallback.errorMessage, antidoteFallback.accepted)
+        assertEquals(1, antidoteFallback.state.players.first().survivors.first { it.instanceId == s1.instanceId }.despair)
+
+        // Explicit afflicted targetSurvivorId removes despair from s1 and medicine heals s1
+        val medicineOutcome = DowEngine.applyAction(
+            antidoteFallback.state,
+            DowAction(
+                senderId = p1.id,
+                actionType = DowActionTypes.PLAY_ITEM,
+                itemId = medicine.id,
+                targetSurvivorId = s0.instanceId,
+            ),
+            Random(12L),
+        )
+        assertTrue(medicineOutcome.errorMessage, medicineOutcome.accepted)
+        assertEquals(0, medicineOutcome.state.players.first().survivors.first { it.instanceId == s1.instanceId }.wounds)
+    }
+
+    @Test
+    fun pass17Game03PowerGridStep3LogsDisconnectedNetworkAndDiscardGuard() {
+        val seats = listOf(
+            PowerGridSeatConfig(id = "p0", name = "Alice", avatarId = 0, colorHex = 0xFFE53935, isBot = false),
+            PowerGridSeatConfig(id = "p1", name = "Bob", avatarId = 1, colorHex = 0xFF1E88E5, isBot = true),
+        )
+        val base = PowerGridEngine.createMatch("pg_pass17_game03", seed = 515L, map = PowerGridMap.GERMANY, seats = seats)
+
+        // 1. Step 3 triggered via BuildCity emits a bilingual STEP log entry
+        val germanyGraph = PowerGridMapGraph.forMap(PowerGridMap.GERMANY)
+        val activeCities = germanyGraph.cities
+            .filter { it.regionIndex in base.activeRegionIndices }
+            .map { it.id }
+        val step2BuildState = base.copy(
+            step = 2,
+            phase = PowerGridPhase.BUILD_NETWORK,
+            // BUILD_NETWORK runs in reverse turn order, so phasePlayerIndex = 0 selects turnOrder.last() ("p0").
+            turnOrder = listOf("p1", "p0"),
+            phasePlayerIndex = 0,
+            marketCurrent = listOf("P03", "P04", "P05", "P06"),
+            marketFuture = listOf("P19", "P20", "P21", "P22"),
+            plantDeck = listOf(PowerGridPlant.STEP3_CARD_ID),
+            players = base.players.map { p ->
+                if (p.id == "p0") p.copy(money = 200, cities = activeCities.take(6).toSet()) else p
+            },
+        )
+        val cityToTrigger = activeCities[6]
+        val buildOutcome = PowerGridEngine.applyAction(step2BuildState, PowerGridAction.BuildCity("p0", cityToTrigger))
+        assertTrue(buildOutcome.error ?: "buildCity failed", buildOutcome.ok)
+        assertEquals(3, buildOutcome.state.step)
+        assertTrue(
+            "GAME-03: BuildCity Step 3 transition must append STEP log entry",
+            buildOutcome.state.log.any { it.tone == com.example.games.powergrid.model.PowerGridLogTone.STEP && it.messageEn.contains("Step 3", ignoreCase = true) },
+        )
+
+        // 2. Step 3 triggered via Bureaucracy deck draw emits a bilingual STEP log entry
+        val bureaucracyStep3State = base.copy(
+            step = 2,
+            phase = PowerGridPhase.BUREAUCRACY,
+            turnOrder = listOf("p0", "p1"),
+            phasePlayerIndex = 1,
+            marketCurrent = listOf("P03", "P04", "P05", "P06"),
+            marketFuture = listOf("P07", "P08", "P09", "P10"),
+            plantDeck = listOf(PowerGridPlant.STEP3_CARD_ID),
+            players = base.players.map { p ->
+                if (p.id == "p0") p else p.copy(cities = emptySet(), plants = emptyList())
+            },
+        )
+        val bureauOutcome = PowerGridEngine.applyAction(bureaucracyStep3State, PowerGridAction.ResolveBureaucracy("p1"))
+        assertTrue(bureauOutcome.error ?: "bureaucracy Step 3 failed", bureauOutcome.ok)
+        assertEquals(3, bureauOutcome.state.step)
+        assertTrue(
+            "GAME-03: Bureaucracy Step 3 draw must append STEP log entry",
+            bureauOutcome.state.log.any { it.tone == com.example.games.powergrid.model.PowerGridLogTone.STEP && it.messageEn.contains("Step 3", ignoreCase = true) },
+        )
+
+        // 3. Disconnected active-region network: city in inactive region cannot be built
+        val inactiveCity = germanyGraph.cities.first { it.regionIndex !in base.activeRegionIndices }
+        val invalidBuild = PowerGridEngine.applyAction(step2BuildState, PowerGridAction.BuildCity("p0", inactiveCity.id))
+        assertFalse("GAME-03: Building in inactive region must be rejected", invalidBuild.ok)
+
+        // 4. Pending discard guard blocks StartAuction until player discards down to 2P cap (4 plants)
+        val fivePlants = listOf("P03", "P04", "P05", "P06", "P07").map { PowerGridOwnedPlant(plantId = it) }
+        val pendingDiscardState = base.copy(
+            phase = PowerGridPhase.AUCTION,
+            turnOrder = listOf("p0", "p1"),
+            phasePlayerIndex = 0,
+            auction = null,
+            pendingDiscardPlayerId = "p0",
+            players = base.players.map { p -> if (p.id == "p0") p.copy(plants = fivePlants) else p },
+        )
+        val blockedAuction = PowerGridEngine.applyAction(
+            pendingDiscardState,
+            PowerGridAction.StartAuction("p0", pendingDiscardState.marketCurrent.first()),
+        )
+        assertFalse("GAME-03: StartAuction must be blocked while pendingDiscardPlayerId is active", blockedAuction.ok)
+        val discardRes = PowerGridEngine.applyAction(pendingDiscardState, PowerGridAction.DiscardPlant("p0", "P03"))
+        assertTrue(discardRes.error ?: "discard failed", discardRes.ok)
+        assertNull(discardRes.state.pendingDiscardPlayerId)
+        assertEquals(4, discardRes.state.playerById("p0")!!.plants.size)
     }
 }
+
 

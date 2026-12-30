@@ -1440,6 +1440,7 @@ object DowEngine {
             DowPlayEffect.ADD_FOOD -> s = s.copy(colony = s.colony.copy(food = s.colony.food + item.effectValue))
             DowPlayEffect.HEAL_WOUND -> {
                 val target = player.survivorById(action.targetSurvivorId)
+                    ?.takeIf { !it.isDead && (it.wounds > 0 || it.frostbite > 0) }
                     ?: player.survivors.firstOrNull { !it.isDead && (it.wounds > 0 || it.frostbite > 0) }
                 if (target != null) {
                     s = updateSurvivor(s, player.id, target.instanceId) {
@@ -1453,6 +1454,7 @@ object DowEngine {
             }
             DowPlayEffect.REMOVE_DESPAIR -> {
                 val target = player.survivorById(action.targetSurvivorId)
+                    ?.takeIf { !it.isDead && it.despair > 0 }
                     ?: player.survivors.firstOrNull { !it.isDead && it.despair > 0 }
                 if (target != null) {
                     s = updateSurvivor(s, player.id, target.instanceId) { it.copy(despair = (it.despair - 1).coerceAtLeast(0)) }

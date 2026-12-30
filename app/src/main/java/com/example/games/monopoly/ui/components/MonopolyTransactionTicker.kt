@@ -489,6 +489,7 @@ private fun TransactionLedgerRow(
         MonopolyTransactionKind.AUCTION_BID -> "$${record.amount}"
         MonopolyTransactionKind.AUCTION_WIN -> "$${record.amount}"
         MonopolyTransactionKind.TRADE -> if (record.amount > 0) "$${record.amount}" else ""
+        MonopolyTransactionKind.FEE_SETTLEMENT -> if (record.amount > 0) "$${record.amount}" else ""
     }
     val amountTint = when (kind) {
         MonopolyTransactionKind.MORTGAGE -> ImperialJade
@@ -496,6 +497,7 @@ private fun TransactionLedgerRow(
         MonopolyTransactionKind.AUCTION_WIN -> BurnishedGoldBright
         MonopolyTransactionKind.AUCTION_BID -> MonopolyPalette.ChanceAmber
         MonopolyTransactionKind.TRADE -> MonopolyPalette.BoardTradeSelectBlue
+        MonopolyTransactionKind.FEE_SETTLEMENT -> MonopolyPalette.FreeParkingGold
     }
 
     Surface(
@@ -646,6 +648,11 @@ private fun txVisualStyle(kind: MonopolyTransactionKind, isPersian: Boolean): Tx
         badge = MonopolyStrings.txBadgeAuctionWin(isPersian),
         icon = Icons.Default.EmojiEvents,
         accent = BurnishedGoldBright,
+    )
+    MonopolyTransactionKind.FEE_SETTLEMENT -> TxVisualStyle(
+        badge = if (isPersian) "تسویه" else "FEE",
+        icon = Icons.Default.AccountBalance,
+        accent = MonopolyPalette.FreeParkingGold,
     )
 }
 

@@ -28,7 +28,11 @@ data class PowerGridBuildOption(
 /** Network-building, fuel-storage and bureaucracy power-plan calculations. */
 object PowerGridNetwork {
     fun edgeCostDelta(state: PowerGridMatchState): Int =
-        PowerGridPlantCatalog.fabledCardById(state.fabledCardId)?.connectionCostDelta ?: 0
+        if (com.example.games.powergrid.model.PowerGridModule.FABLED in state.modules) {
+            PowerGridPlantCatalog.fabledCardById(state.fabledCardId)?.connectionCostDelta ?: 0
+        } else {
+            0
+        }
 
     fun buildOption(
         state: PowerGridMatchState,
