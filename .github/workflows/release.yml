@@ -351,7 +351,7 @@ jobs:
 
       - name: Upload lint report
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-lint-report
           path: app/build/reports/lint-results-release.html
@@ -359,7 +359,7 @@ jobs:
 
       - name: Upload R8 mapping file
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-r8-mapping-${{ steps.meta.outputs.tag }}
           path: app/build/outputs/mapping/release/mapping.txt
@@ -388,7 +388,7 @@ jobs:
           ls -lh release-dist
 
       - name: Upload release binaries as workflow artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: guildhall-release-${{ steps.meta.outputs.tag }}
           path: release-dist/*
