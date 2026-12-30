@@ -3,14 +3,13 @@ package com.example.games.deadofwinter.ui.components
 import com.example.core.theme.DeadOfWinterArtPalette
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import com.example.R
+import com.example.core.ui.AsyncDrawableImage
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -53,10 +52,13 @@ fun DowBleedArt(
     modifier: Modifier = Modifier,
     size: Dp = 20.dp,
 ) {
-    Image(
-        painter = painterResource(R.drawable.img_dow_token_bleed),
+    AsyncDrawableImage(
+        resId = R.drawable.img_dow_token_bleed,
         contentDescription = "Bleeding wound token",
         contentScale = ContentScale.Crop,
+        placeholderColor = Color.Transparent,
+        targetWidthDp = size,
+        targetHeightDp = size,
         modifier = modifier
             .size(size)
             .clip(CircleShape),
@@ -68,10 +70,13 @@ fun DowFrostbiteArt(
     modifier: Modifier = Modifier,
     size: Dp = 20.dp,
 ) {
-    Image(
-        painter = painterResource(R.drawable.img_dow_token_frostbite),
+    AsyncDrawableImage(
+        resId = R.drawable.img_dow_token_frostbite,
         contentDescription = "Frostbite token",
         contentScale = ContentScale.Crop,
+        placeholderColor = Color.Transparent,
+        targetWidthDp = size,
+        targetHeightDp = size,
         modifier = modifier
             .size(size)
             .clip(CircleShape),

@@ -286,7 +286,7 @@ fun DowItemActionSheet(
                             if (useCopy.needsSurvivor) {
                                 picker = if (picker == DowItemSheetPicker.USE) null else DowItemSheetPicker.USE
                             } else {
-                                onPlay(null)
+                                onPlay(actingSurvivor?.takeIf { !it.isDead }?.instanceId)
                             }
                         },
                     )

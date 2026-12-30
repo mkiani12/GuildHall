@@ -1,6 +1,6 @@
 # GuildHall — Technical & Business-Logic Response to DeepSeek Code Reviews
 
-> **Archive Notice (`BUILD-04`):** Sections **1–14** below are preserved verbatim as chronological audit history against earlier revisions (`da5cb10` through `b694e15`). **Section 15** is the current authoritative response covering all **23 open/remaining findings** (`0 P0 · 1 P1 · 5 P2 · 17 P3`) from the fresh `0865287` 0-to-100 review (`REVIEW_REPORT_8b7f7310.md`).
+> **Archive Notice (`BUILD-03`):** Sections **1–15** below are preserved verbatim as chronological audit history against earlier revisions (`da5cb10` through `6128a7d`). **Section 16** is the current authoritative response covering all **17 open/remaining findings** (`0 P0 · 1 P1 · 3 P2 · 13 P3`) from the fresh `191a143` / `v1.8.2` 0-to-100 review (`REVIEW_REPORT_213f66c5.md`).
 
 This document evaluates every finding in the external DeepSeek static review reports against **actual workspace source code**, **live unit/Firestore emulator verification**, and **GuildHall's product/platform business logic**.
 
@@ -991,3 +991,70 @@ This section responds directly to DeepSeek's fresh 0-to-100 review at revision `
 | **`ARCH-01`** | **P2** | **DEFERRED MULTI-PR** | Deleting production-dead public symbols and 13 legacy screens still covered by active Robolectric suites requires dedicated incremental UI-cleanup PRs so test coverage is migrated safely. |
 | **`ARCH-02`** | **P2** | **DEFERRED MULTI-PR** | Splitting >1,000-line engines/ViewModels and consolidating string tables across all 12 games remains tracked as incremental per-module DRY/KISS PRs. |
 | **`ARCH-03`** | **P3** | **DEFERRED MULTI-PR** | Consolidating GitHub Actions setup/Firestore blocks into composite/reusable workflows, adding wrapper SHA-256 checksums, and enabling Dependabot remain on the CI-maintenance backlog. |
+
+---
+
+## 16. Pass 16 — Fresh `191a143` / `v1.8.2` Review Response (`REVIEW_REPORT_213f66c5.md`)
+
+This section is the authoritative response to the fresh 0-to-100 audit at revision **`191a143`** / signed release **`v1.8.2`** (**17 open/remaining findings: `0 P0 · 1 P1 · 3 P2 · 13 P3`**). All actionable code, UI, doc, and test findings from that review have been resolved and verified locally; repository-admin, git-process, and multi-PR architectural items remain explicitly scoped as deferred rather than overstated.
+
+### 16.1 Live CI / Release Baseline (`191a143` / `v1.8.2`) & Local Pass-16 Verification
+
+- **Authoritative live CI & release baseline (superseding §15.1's pre-`6128a7d` citation):**
+  - At `6128a7d`, Android Lint failed with **1 error / 65 warnings** (`AsyncDrawableImage.kt:147` reading a `@DrawableRes` via `openRawResource` → `ResourceType`), skipping APK upload.
+  - Signed stabilization commit **`191a143`** added a narrow `@SuppressLint("ResourceType")` on `detectWebpAlpha`.
+  - Live CI run **`52388275206`** on `191a143` **SUCCEEDED**: Firestore **41/41**, full unit/Robolectric suite **1,094 tests / 0 failures / 0 skipped**, compliance **19/19**, `ReviewAuditRegressionTest` **26/26**, blocking lint **0 errors**, Release R8 APK built & verified, all 4 artifacts uploaded (`unit-test-report`, `android-lint-report`, `release-r8-mapping`, `guildhall-apk`).
+  - Signed annotated tag **`v1.8.2`** (`191a143`) published via Release run **`52392718508`** (**SUCCESS**): APK **28,751,980 B (27.42 MiB)**, AAB **42,487,477 B**, `versionCode=1080299`, `versionName=1.8.2`, `signing_mode=release_secret`, verified `SHA256SUMS.txt` & `SIGNING_CERT_SHA256.txt`.
+- **Pass-16 local verification (after all edits below):**
+  - **Firestore Rules Emulator (`firestore.test.js`):** **42 / 42 PASS** (`0` failures, `0` skipped — new **Test #42** exhaustively verifies all **35 canonical mission templates** in 7×5 batches plus tampered target/reward rejections).
+  - **Full CI-flag Unit & Robolectric Suite (`CI=true`, `-Xmx3g -XX:MaxMetaspaceSize=768m`, `-Dorg.gradle.workers.max=2`):** **`SUITES=148 · TESTS=1,094 · FAILURES=0 · ERRORS=0 · SKIPPED=0`** (4m 51s, `BUILD SUCCESSFUL`), including `ContributingGuideComplianceTest`, `ReviewAuditRegressionTest` (expanded with Pass-16 assertions for `GAME-03`, `GAME-04`, and `GAME-02`), `DowSurvivorConditionArtReviewTest`, and `PowerGridScreenshotTest`.
+  - **Zero remaining synchronous raster `painterResource(` calls:** `grep -rnI 'painterResource(' app/src/main/java/ | wc -l` = **`0`** (down from `4`).
+  - **Debug APK Build (`compile_applet`):** **BUILD SUCCEEDED**. *(Note: full R8 Release APK/AAB assembly and `lintRelease` run on GitHub Actions CI/Release; container local builds remain Debug-only to avoid container timeouts.)*
+
+### 16.2 Corrections to §15 Wording & Business-Logic Notes
+
+1. **`BUILD-03` (§15.1 lint status at `6128a7d`):** Corrected above — `6128a7d` did introduce the `AsyncDrawableImage.kt:147` `ResourceType` lint error, fixed in signed commit `191a143` and confirmed green in CI run `52388275206` and Release run `52392718508`.
+2. **`UI-03` (§15.2 control count):** Corrected from `23` to **`24`** `heightIn(min = 48.dp)` replacements across 12 files (zero remaining interactive sub-48dp controls).
+3. **`UI-01` (§15.2 remaining 4 token icons):** Corrected — the last 4 icons (`DowMapTokenArt` ×2, `DowSurvivorConditionArt` ×2) were displayed at `3.5–20.dp` from `512×512` WebP sources; all 4 are now migrated to `AsyncDrawableImage`, bringing repo-wide `painterResource(` to **0**.
+4. **`SEC-01` (Legacy `LOBBY` seat grandfathering):** Preserving unchanged seat entries in `areValidUpdatedRosterSeats` is an intentional backward-compatibility business rule so live rooms created before a schema tightening do not break mid-lobby for players joining or updating readiness; every newly added or modified non-bot seat is strictly validated by `isValidSeatMemberRule`, and abandoned lobbies naturally expire.
+5. **`UI-02` (Robolectric decode skip):** `decodeSubsampled` intentionally short-circuits under Robolectric because Robolectric's JVM shadow `BitmapFactory` lacks native WebP/subsampling fidelity and no Android emulator/ADB is available in CI; all header inspection (`webpHeaderHasAlpha`), bucketing, `inSampleSize`, and `RGB_565` decisions are unit-tested on pure JVM, while Android runtime decoding is exercised on real devices.
+
+### 16.3 Complete 17-Finding Resolution Matrix
+
+#### Build, CI/CD, Release & Docs (`BUILD-01` .. `BUILD-04`)
+
+| ID | Priority | Status | Resolution & Verification |
+| :--- | :---: | :--- | :--- |
+| **`BUILD-01`** | **P1** | **DEFERRED REPO-ADMIN** | Enrolling allowed tag-signer keys, setting `REQUIRE_SIGNED_TAGS=true` fail-closed, enabling `main`/tag protection rules, and governing unsigned legacy `v1.8.1` require repository owner permissions in GitHub Settings (`AGENTS.md` §5 also prohibits unsolicited tagging/versioning). |
+| **`BUILD-02`** | **P3** | **DEFERRED PROCESS** | Git history is not rewritten without owner consent; future agent/owner commits should stay scoped by concern (as demonstrated by focused commit `191a143`). |
+| **`BUILD-03`** | **P3** | **FIXED & VERIFIED** | Recorded the `6128a7d` `AsyncDrawableImage.kt:147` `ResourceType` lint regression, its fix in signed commit `191a143`, and the green CI (`52388275206`) & signed Release `v1.8.2` (`52392718508`) run IDs in §16.1–16.2 and updated the Archive Notice. |
+| **`BUILD-04`** | **P3** | **DEFERRED REPO-ADMIN / BACKLOG** | Tag-scoped release notes, `CHANGELOG.md`, `workflow_dispatch` tag validation, and pruning historical ~3.09 GB release binaries remain repository-owner administrative backlog. |
+
+#### Security, Privacy & Multiplayer (`SEC-01`)
+
+| ID | Priority | Status | Resolution & Verification |
+| :--- | :---: | :--- | :--- |
+| **`SEC-01`** | **P3** | **FIXED / BUSINESS LOGIC** | Added **Test #42** in `firestore.test.js` exhaustively validating **all 35 canonical templates** from `DailyMissionCatalog.all` against `isCanonicalMissionSlotMeta` in 7×5 batches plus tampered target (`risk_conquer_12_territories`) and inflated coinReward (`shelem_fulfill_4_contracts`) rejections (**42/42 PASS**). Documented intentional legacy `LOBBY` grandfathering in §16.2. |
+
+#### Game Engines & Gameplay Correctness (`GAME-01` .. `GAME-05`)
+
+| ID | Priority | Status | Resolution & Verification |
+| :--- | :---: | :--- | :--- |
+| **`GAME-01`** | **P3** | **FIXED & VERIFIED** | Replaced the last stale `val step2Threshold: Int = 7` / nonexistent `PowerGridRules.step2TriggerCities` snippet at `docs/power-grid-design.md:737` with `PowerGridRules.step2Threshold(playerCount)` and the official `10 / 7 / 7 / 6 / 5` table comment. |
+| **`GAME-02`** | **P3** | **FIXED & VERIFIED** | Replaced per-city overlapping circles in `PowerGridGermanyBoardCanvas.kt` with a single closed convex-hull `Path` per inactive `RegionLayout` (eliminating compounded alpha and territory gaps while reusing cached `regionLayouts`). Added multi-map active-region contiguity assertions (USA, Germany, France across 2–6 players) and direct `PowerGridSessionViewModel.computeSafeFallbackBotAction` tests on France (`nuclearAuctionDiscount = 1`) + `auction_fever` (`auctionDiscount = 1`) verifying exact `minBidFor` selection (`P11` at cash `9`) vs `PassAuction` (at cash `8`) in `ReviewAuditRegressionTest`. Verified `PowerGridScreenshotTest` + full suite green. |
+| **`GAME-03`** | **P2** | **FIXED & VERIFIED** | Updated `DowItemActionSheetParts.kt` (`dowItemUseCopy` for `DowPlayEffect.DRAW_ITEM`) so `raxxon_pill` / `raxxon_pill_*` items set `needsSurvivor = true` with bilingual EN/FA exposure-roll instructions, and updated `DowItemActionSheet.kt` non-picker fallback from `onPlay(null)` to `onPlay(actingSurvivor?.takeIf { !it.isDead }?.instanceId)`. Added regression assertion in `ReviewAuditRegressionTest` verifying `dowItemUseCopy(pillDef)` requires explicit survivor selection. |
+| **`GAME-04`** | **P3** | **FIXED & VERIFIED** | Updated `DowEngine.handleRequestCard` bot auto-response branch (`DowEngine.kt:2484–2491`) to allocate `val requestRolls = mutableListOf<DowDiceRoll>()`, pass it into `giveRequestedCard(...)`, and return `rolls = requestRolls` and `gameEnded = resolved.isOver()`. Added bot auto-response `REQUEST_CARD` regression test in `ReviewAuditRegressionTest` confirming both Raxxon deck draw and exact `requesterSurvivor` exposure roll propagation. |
+| **`GAME-05`** | **P3** | **DEFERRED MULTI-PR** | Monopoly PayEach multi-creditor property auction/fee ledger refinement and broader cross-game fuzz matrices remain deferred to dedicated per-game PRs. |
+
+#### UI / UX, Accessibility, Performance, Size & Architecture (`UI-01` .. `UI-03`, `SIZE-01`, `ARCH-01` .. `ARCH-03`)
+
+| ID | Priority | Status | Resolution & Verification |
+| :--- | :---: | :--- | :--- |
+| **`UI-01`** | **P3** | **FIXED & VERIFIED** | Migrated all **4 remaining** synchronous `painterResource(` token decodes (`DowMapTokenArt.kt` ×2, `DowSurvivorConditionArt.kt` ×2 — `512×512` WebP assets displayed at `≤20dp`) to `AsyncDrawableImage` with exact `targetWidthDp`/`targetHeightDp` and transparent placeholders, bringing repo-wide `painterResource(` calls from **4 -> 0**. Verified `DowSurvivorConditionArtReviewTest` preserves `"Bleeding wound token"` / `"Frostbite token"` semantics. |
+| **`UI-02`** | **P3** | **BUSINESS LOGIC / PLATFORM CONSTRAINT** | Pure-JVM RIFF/VP8X/VP8L header, bucketing, subsampling, and `RGB_565` decisions are unit-tested; Robolectric runtime decode skip remains an intentional CI constraint (no emulator/ADB available) documented in §16.2. Device-level instrumented bitmap smoke testing belongs in a device-farm/physical-device step. |
+| **`UI-03`** | **P3** | **FIXED & VERIFIED** | Corrected §15's control count from `23` to **`24`** `heightIn(min = 48.dp)` replacements across 12 files in §16.2 (zero interactive sub-48dp controls remain; 7 unguarded non-zero `letterSpacing` sites are ASCII/debug-only). |
+| **`SIZE-01`** | **P3** | **DEFERRED BACKLOG** | Legacy launcher PNG conversion/subsetting, physical-device R8 bitmap smoke verification, and release mapping artifact retention policy remain low-risk polish backlog. |
+| **`ARCH-01`** | **P2** | **DEFERRED MULTI-PR** | Removing 33 unreferenced public symbols and 13 production-dead test-only screens/symbols remains scoped to dedicated incremental UI-cleanup PRs with test migration. |
+| **`ARCH-02`** | **P2** | **DEFERRED MULTI-PR** | Splitting >1,000-line engines/ViewModels and consolidating per-game string tables and card-game shells remains tracked as incremental per-module DRY/KISS PRs. |
+| **`ARCH-03`** | **P3** | **DEFERRED MULTI-PR** | Extracting shared GitHub Actions composite/reusable workflows, pinning wrapper SHA-256 checksums, and enabling Dependabot remain on the CI-maintenance backlog. |
+

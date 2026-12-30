@@ -734,7 +734,7 @@ data class PowerGridMatchState(
     val activeRegionIds: Set<String>,
     val playerCount: Int,
     val maxPlantsPerPlayer: Int,
-    val step2Threshold: Int = 7, // Resolved per player count by PowerGridRules.step2TriggerCities: 10 / 7 / 7 / 6 / 5 for 2–6 players
+    val step2Threshold: Int = PowerGridRules.step2Threshold(playerCount), // Official table: 10 / 7 / 7 / 6 / 5 for 2–6 players
     val endTriggerCities: Int = 17,
     val seats: List<PowerGridPlayer>,
     val turnOrder: List<String>, // current round; first = first player

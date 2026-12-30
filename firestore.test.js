@@ -5632,3 +5632,97 @@ test("41. Pass-14 Hardening (SEC-01, SEC-02, SEC-04): LOBBY non-bot UID membersh
   await assertSucceeds(okBatch.commit());
 });
 
+test("Pass 16 SEC-01: all 35 canonical DailyMissionCatalog templates are accepted by Firestore rules and tampered metadata is rejected", async () => {
+  const ALL_35_TEMPLATES = [
+    { templateId: "gh_play_any_game", gameId: "all_games", objectiveType: "PLAY_MATCH", target: 1, coinReward: 75 },
+    { templateId: "gh_play_2_any_games", gameId: "all_games", objectiveType: "PLAY_MATCH", target: 2, coinReward: 120 },
+    { templateId: "gh_win_any_game", gameId: "all_games", objectiveType: "WIN_MATCH", target: 1, coinReward: 175 },
+    { templateId: "ct_claim_5_lots", gameId: "chinatown_1965", objectiveType: "CLAIM_PLOTS", target: 5, coinReward: 60 },
+    { templateId: "ct_build_4_shops", gameId: "chinatown_1965", objectiveType: "BUILD_SHOPS", target: 4, coinReward: 70 },
+    { templateId: "ct_collect_2_income", gameId: "chinatown_1965", objectiveType: "COLLECT_INCOME_ROUNDS", target: 2, coinReward: 65 },
+    { templateId: "ct_tutorial_refresh", gameId: "chinatown_1965", objectiveType: "COMPLETE_TUTORIAL", target: 1, coinReward: 50 },
+    { templateId: "ct_close_2_trades", gameId: "chinatown_1965", objectiveType: "CLOSE_TRADES", target: 2, coinReward: 95 },
+    { templateId: "ct_spend_50k_trades", gameId: "chinatown_1965", objectiveType: "SPEND_TRADE_CASH", target: 50000, coinReward: 100 },
+    { templateId: "ct_build_7_shops", gameId: "chinatown_1965", objectiveType: "BUILD_SHOPS", target: 7, coinReward: 110 },
+    { templateId: "ct_play_1_match", gameId: "chinatown_1965", objectiveType: "PLAY_MATCH", target: 1, coinReward: 115 },
+    { templateId: "ct_win_1_match", gameId: "chinatown_1965", objectiveType: "WIN_MATCH", target: 1, coinReward: 160 },
+    { templateId: "ct_complete_1_monopoly", gameId: "chinatown_1965", objectiveType: "COMPLETE_MONOPOLY", target: 1, coinReward: 140 },
+    { templateId: "ct_close_4_trades", gameId: "chinatown_1965", objectiveType: "CLOSE_TRADES", target: 4, coinReward: 150 },
+    { templateId: "risk_conquer_5_territories", gameId: "risk_world", objectiveType: "CONQUER_TERRITORIES", target: 5, coinReward: 65 },
+    { templateId: "risk_win_3_battles", gameId: "risk_world", objectiveType: "WIN_BATTLES", target: 3, coinReward: 60 },
+    { templateId: "risk_trade_1_card_set", gameId: "risk_world", objectiveType: "TRADE_WAR_CARDS", target: 1, coinReward: 95 },
+    { templateId: "risk_claim_1_continent", gameId: "risk_world", objectiveType: "CLAIM_CONTINENT", target: 1, coinReward: 115 },
+    { templateId: "risk_conquer_12_territories", gameId: "risk_world", objectiveType: "CONQUER_TERRITORIES", target: 12, coinReward: 145 },
+    { templateId: "risk_win_1_match", gameId: "risk_world", objectiveType: "WIN_MATCH", target: 1, coinReward: 170 },
+    { templateId: "mars_play_5_projects", gameId: "terraforming_mars", objectiveType: "MARS_PLAY_PROJECTS", target: 5, coinReward: 65 },
+    { templateId: "mars_raise_terraform_5", gameId: "terraforming_mars", objectiveType: "MARS_RAISE_TERRAFORM", target: 5, coinReward: 70 },
+    { templateId: "mars_claim_1_milestone", gameId: "terraforming_mars", objectiveType: "MARS_CLAIM_MILESTONE", target: 1, coinReward: 105 },
+    { templateId: "mars_play_1_match", gameId: "terraforming_mars", objectiveType: "PLAY_MATCH", target: 1, coinReward: 115 },
+    { templateId: "mars_win_1_match", gameId: "terraforming_mars", objectiveType: "WIN_MATCH", target: 1, coinReward: 175 },
+    { templateId: "dow_eliminate_4_zombies", gameId: "dead_of_winter", objectiveType: "DOW_ELIMINATE_ZOMBIES", target: 4, coinReward: 65 },
+    { templateId: "dow_scavenge_4_supplies", gameId: "dead_of_winter", objectiveType: "DOW_SCAVENGE_SUPPLIES", target: 4, coinReward: 60 },
+    { templateId: "dow_contribute_3_crisis", gameId: "dead_of_winter", objectiveType: "DOW_CONTRIBUTE_CRISIS", target: 3, coinReward: 100 },
+    { templateId: "dow_play_1_match", gameId: "dead_of_winter", objectiveType: "PLAY_MATCH", target: 1, coinReward: 115 },
+    { templateId: "dow_win_1_match", gameId: "dead_of_winter", objectiveType: "WIN_MATCH", target: 1, coinReward: 175 },
+    { templateId: "shelem_win_6_tricks", gameId: "shelem_classic", objectiveType: "SHELEM_WIN_TRICKS", target: 6, coinReward: 60 },
+    { templateId: "shelem_play_1_match", gameId: "shelem_classic", objectiveType: "PLAY_MATCH", target: 1, coinReward: 70 },
+    { templateId: "shelem_fulfill_2_contracts", gameId: "shelem_classic", objectiveType: "SHELEM_FULFILL_CONTRACT", target: 2, coinReward: 105 },
+    { templateId: "shelem_fulfill_4_contracts", gameId: "shelem_classic", objectiveType: "SHELEM_FULFILL_CONTRACT", target: 4, coinReward: 155 },
+    { templateId: "shelem_win_1_match", gameId: "shelem_classic", objectiveType: "WIN_MATCH", target: 1, coinReward: 170 },
+  ];
+
+  // Validate all 35 templates in 7 batches of 5 slots each
+  for (let batchIdx = 0; batchIdx < ALL_35_TEMPLATES.length; batchIdx += 5) {
+    const uid = `u_tpl_batch_${batchIdx / 5}`;
+    const db = testEnv.authenticatedContext(uid).firestore();
+    const walletRef = db.collection("users").doc(uid).collection("dailyMissions").doc("current");
+    const missions = ALL_35_TEMPLATES.slice(batchIdx, batchIdx + 5).map((t) => ({
+      ...t,
+      progress: 0,
+      claimed: false,
+    }));
+    await assertSucceeds(
+      walletRef.set(makeInitialMissionsPayload(uid, { guildCoins: 0, totalMissionsCompleted: 0, missions }))
+    );
+  }
+
+  // Tampered target or coinReward on canonical templates must be rejected
+  const badUid = "u_tpl_tampered";
+  const badWallet = testEnv.authenticatedContext(badUid).firestore().collection("users").doc(badUid).collection("dailyMissions").doc("current");
+  await assertFails(
+    badWallet.set(
+      makeInitialMissionsPayload(badUid, {
+        missions: [
+          {
+            templateId: "risk_conquer_12_territories",
+            gameId: "risk_world",
+            objectiveType: "CONQUER_TERRITORIES",
+            target: 1, // canonical is 12
+            coinReward: 145,
+            progress: 1,
+            claimed: false,
+          },
+        ],
+      })
+    )
+  );
+  await assertFails(
+    badWallet.set(
+      makeInitialMissionsPayload(badUid, {
+        missions: [
+          {
+            templateId: "shelem_fulfill_4_contracts",
+            gameId: "shelem_classic",
+            objectiveType: "SHELEM_FULFILL_CONTRACT",
+            target: 4,
+            coinReward: 160, // canonical is 155
+            progress: 0,
+            claimed: false,
+          },
+        ],
+      })
+    )
+  );
+});
+
+

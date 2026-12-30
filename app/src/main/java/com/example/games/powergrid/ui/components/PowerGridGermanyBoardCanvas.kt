@@ -480,15 +480,24 @@ fun PowerGridGermanyBoardCanvas(
                 }
 
                 val activeRegions = state.activeRegionIndices
-                // Mute inactive region territories over the painted bitmap so active playable zones stand out clearly
+                // Mute inactive region territories over the painted bitmap using each region's
+                // expanded convex hull so the parchment veil is uniform without per-city overlap seams.
                 if (activeRegions.isNotEmpty()) {
-                    graph.cities.forEach { city ->
-                        if (city.regionIndex !in activeRegions) {
-                            val center = cityLogical(city)
-                            drawCircle(
-                                color = paper.copy(alpha = 0.58f),
-                                radius = NODE_RADIUS * 4.4f,
-                                center = center,
+                    regionLayouts.forEach { layout ->
+                        if (layout.regionIndex !in activeRegions && layout.hull.size >= 3) {
+                            val hullPath = Path().apply {
+                                moveTo(layout.hull.first().x, layout.hull.first().y)
+                                layout.hull.drop(1).forEach { lineTo(it.x, it.y) }
+                                close()
+                            }
+                            drawPath(
+                                path = hullPath,
+                                color = paper.copy(alpha = 0.62f),
+                            )
+                            drawPath(
+                                path = hullPath,
+                                color = paper.copy(alpha = 0.82f),
+                                style = Stroke(width = 2.4f, join = StrokeJoin.Round),
                             )
                         }
                     }

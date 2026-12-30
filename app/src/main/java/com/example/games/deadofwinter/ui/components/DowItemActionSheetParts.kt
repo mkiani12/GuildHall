@@ -171,14 +171,26 @@ internal fun dowItemUseCopy(item: DowItemDef, strings: DowStrings): DowItemUseCo
                 "$n درمانده به گوشه مراقبت کلنی اضافه کنید، سپس کارت را دور بیندازید.",
             ),
         )
-        DowPlayEffect.DRAW_ITEM -> DowItemUseCopy(
-            icon = Icons.Default.Inventory2,
-            title = strings.t("Draw an item", "کشیدن یک کالا"),
-            explanation = strings.t(
-                "Draw 1 item from the current location's deck into your hand, then discard the card.",
-                "۱ کالا از دسته مکان فعلی به دست خود بکشید، سپس کارت را دور بیندازید.",
-            ),
-        )
+        DowPlayEffect.DRAW_ITEM -> if (item.id == "raxxon_pill" || item.id.startsWith("raxxon_pill_")) {
+            DowItemUseCopy(
+                icon = Icons.Default.Inventory2,
+                title = strings.t("Take Raxxon pill — draw + exposure", "مصرف قرص رکسون — کشیدن کارت + خطرات"),
+                explanation = strings.t(
+                    "Choose one of your living survivors to take the pill: draw 1 Raxxon card and roll the Exposure Die for that survivor.",
+                    "یکی از بازمانده‌های زنده خود را برای مصرف قرص انتخاب کنید: ۱ کارت رکسون بکشید و تاس خطرات را برای آن بازمانده بیندازید.",
+                ),
+                needsSurvivor = true,
+            )
+        } else {
+            DowItemUseCopy(
+                icon = Icons.Default.Inventory2,
+                title = strings.t("Draw an item", "کشیدن یک کالا"),
+                explanation = strings.t(
+                    "Draw 1 item from the current location's deck into your hand, then discard the card.",
+                    "۱ کالا از دسته مکان فعلی به دست خود بکشید، سپس کارت را دور بیندازید.",
+                ),
+            )
+        }
         DowPlayEffect.GAIN_ACTION_DIE -> DowItemUseCopy(
             icon = Icons.Default.Casino,
             title = strings.t("Gain an action die", "گرفتن یک تاس اقدام"),

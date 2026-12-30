@@ -2481,8 +2481,14 @@ object DowEngine {
                 s = log(s, "${target.name} declines.", "CARD")
                 DowActionOutcome(state = s, newLogEntries = s.log.takeLast(2))
             } else {
-                val resolved = giveRequestedCard(s, request, gift, null, random)
-                DowActionOutcome(state = resolved, newLogEntries = resolved.log.takeLast(3))
+                val requestRolls = mutableListOf<DowDiceRoll>()
+                val resolved = giveRequestedCard(s, request, gift, null, random, requestRolls)
+                DowActionOutcome(
+                    state = resolved,
+                    rolls = requestRolls,
+                    gameEnded = resolved.isOver(),
+                    newLogEntries = resolved.log.takeLast(3),
+                )
             }
         }
         s = s.copy(pendingCardRequest = request)

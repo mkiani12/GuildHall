@@ -2013,5 +2013,140 @@ class ReviewAuditRegressionTest {
         assertTrue("GAME-06: Switching rooms must acquire immediately", throttle.tryAcquire("ROOM2", 13_500L))
         throttle.onSubmitFailure("ROOM2")
         assertTrue("GAME-06: Failed submit must reset cooldown for immediate retry", throttle.tryAcquire("ROOM2", 13_600L))
+
+        // Pass 16 GAME-03: DowItemActionSheet must require explicit survivor selection for Raxxon pills
+        val pillDef = com.example.games.deadofwinter.data.DowItems.catalog.first { it.id.startsWith("raxxon_pill_") }
+        val pillCopy = com.example.games.deadofwinter.ui.components.dowItemUseCopy(
+            item = pillDef,
+            strings = com.example.games.deadofwinter.ui.DowStrings(isPersian = false),
+        )
+        assertNotNull("Pass 16 GAME-03: raxxon_pill must have use copy", pillCopy)
+        assertTrue("Pass 16 GAME-03: raxxon_pill must require survivor selection", pillCopy!!.needsSurvivor)
+
+        // Pass 16 GAME-04: Bot auto-response to REQUEST_CARD giving a Raxxon pill must propagate exposure roll
+        val botPlayer = dowMatch.players[1]
+        assertTrue("Test setup requires second player to be a bot", botPlayer.isBot)
+        val botPillReqState = dowMatch.copy(
+            phase = DowPhase.PLAYER_TURNS.name,
+            activeCrossroads = null,
+            activePlayerIndex = 0,
+            players = dowMatch.players.map { p ->
+                if (p.id == botPlayer.id) p.copy(hand = listOf(pillItemId, pillItemId)) else p
+            },
+        )
+        val botReqDeckBefore = botPillReqState.locations[DowBoard.RAXXON]?.itemDeck?.size ?: 0
+        val botReqOutcome = DowEngine.applyAction(
+            botPillReqState,
+            DowAction(
+                senderId = dowActive.id,
+                actionType = DowActionTypes.REQUEST_CARD,
+                survivorId = requesterSurvivor.instanceId,
+                targetPlayerId = botPlayer.id,
+            ),
+            random = Random(103L),
+        )
+        assertTrue("Pass 16 GAME-04: Bot auto-response REQUEST_CARD must succeed: ${botReqOutcome.errorMessage}", botReqOutcome.accepted)
+        val botReqDeckAfter = botReqOutcome.state.locations[DowBoard.RAXXON]?.itemDeck?.size ?: 0
+        assertEquals("Pass 16 GAME-04: Bot-gifted raxxon_pill must draw 1 card from Raxxon deck", botReqDeckBefore - 1, botReqDeckAfter)
+        assertTrue("Pass 16 GAME-04: Bot-gifted raxxon_pill must return exposure roll in outcome", botReqOutcome.rolls.isNotEmpty())
+        assertEquals(
+            "Pass 16 GAME-04: Bot-gifted raxxon_pill exposure roll must target requester survivor",
+            requesterSurvivor.instanceId,
+            botReqOutcome.rolls.first().survivorId,
+        )
+
+        // Pass 16 GAME-02: Power Grid multi-map active-region contiguity across USA & Germany (2..6P)
+        for (pgMap in listOf(
+            com.example.games.powergrid.model.PowerGridMap.USA,
+            com.example.games.powergrid.model.PowerGridMap.GERMANY,
+            com.example.games.powergrid.model.PowerGridMap.FRANCE,
+        )) {
+            val graph = com.example.games.powergrid.engine.PowerGridMapGraph.forMap(pgMap)
+            val adj = mutableMapOf<Int, MutableSet<Int>>()
+            graph.edges.forEach { e ->
+                val ra = graph.cityById[e.a]?.regionIndex ?: return@forEach
+                val rb = graph.cityById[e.b]?.regionIndex ?: return@forEach
+                if (ra != rb) {
+                    adj.getOrPut(ra) { linkedSetOf() }.add(rb)
+                    adj.getOrPut(rb) { linkedSetOf() }.add(ra)
+                }
+            }
+            for (pc in 2..6) {
+                val seats = (1..pc).map { idx ->
+                    PowerGridSeatConfig(
+                        id = "pg_$idx",
+                        name = "P$idx",
+                        isBot = idx > 1,
+                        colorHex = 0xFFE08A3CL + idx,
+                    )
+                }
+                val st = PowerGridEngine.createMatch(
+                    matchId = "pg_pass16_${pgMap.name}_$pc",
+                    seed = 100L + pc,
+                    map = pgMap,
+                    seats = seats,
+                )
+                val active = st.activeRegionIndices
+                assertTrue("Pass 16 GAME-02: Active regions must be non-empty on $pgMap ($pc P)", active.isNotEmpty())
+                val visited = mutableSetOf<Int>()
+                val queue = ArrayDeque<Int>()
+                val start = active.first()
+                visited.add(start)
+                queue.addLast(start)
+                while (queue.isNotEmpty()) {
+                    val cur = queue.removeFirst()
+                    for (nbr in adj[cur].orEmpty()) {
+                        if (nbr in active && visited.add(nbr)) queue.addLast(nbr)
+                    }
+                }
+                assertEquals(
+                    "Pass 16 GAME-02: Active regions $active must form 1 connected component on $pgMap ($pc P)",
+                    active.size,
+                    visited.size,
+                )
+            }
+        }
+
+        // Pass 16 GAME-02: Direct computeSafeFallbackBotAction test honoring nuclearAuctionDiscount + Fabled auctionDiscount
+        val franceMatch = PowerGridEngine.createMatch(
+            matchId = "pg_pass16_france_fallback",
+            seed = 77L,
+            map = com.example.games.powergrid.model.PowerGridMap.FRANCE,
+            seats = listOf(
+                PowerGridSeatConfig("f0", "Alice", isBot = false, colorHex = 0xFFE08A3CL),
+                PowerGridSeatConfig("f1", "Bot", isBot = true, colorHex = 0xFF3A7CA5L),
+            ),
+        ).copy(fabledCardId = "auction_fever")
+        val franceBot = franceMatch.players.first { it.id == "f1" }
+        // On France (nuclearAuctionDiscount=1) + auction_fever (auctionDiscount=1), P11 (URANIUM, cost 11) has minBid = 9, while P12 has minBid = 11.
+        val discountedStateExact = franceMatch.copy(
+            round = 1,
+            phase = PowerGridPhase.AUCTION,
+            auction = null,
+            marketCurrent = listOf("P12", "P11"),
+            players = franceMatch.players.map { if (it.id == franceBot.id) it.copy(money = 9, plants = emptyList()) else it },
+        )
+        val fallbackExact = com.example.games.powergrid.viewmodel.PowerGridSessionViewModel.computeSafeFallbackBotAction(
+            state = discountedStateExact,
+            actor = discountedStateExact.players.first { it.id == franceBot.id },
+        )
+        assertEquals(
+            "Pass 16 GAME-02: Fallback must pick discounted nuclear plant P11 at minBid=9 when cash=9",
+            PowerGridAction.StartAuction(franceBot.id, "P11"),
+            fallbackExact,
+        )
+        val discountedStateShort = discountedStateExact.copy(
+            players = discountedStateExact.players.map { if (it.id == franceBot.id) it.copy(money = 8) else it },
+        )
+        val fallbackShort = com.example.games.powergrid.viewmodel.PowerGridSessionViewModel.computeSafeFallbackBotAction(
+            state = discountedStateShort,
+            actor = discountedStateShort.players.first { it.id == franceBot.id },
+        )
+        assertEquals(
+            "Pass 16 GAME-02: Fallback must return PassAuction when cash (8) < discounted minBid (9)",
+            PowerGridAction.PassAuction(franceBot.id),
+            fallbackShort,
+        )
     }
 }
+

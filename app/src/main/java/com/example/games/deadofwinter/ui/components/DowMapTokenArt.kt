@@ -3,15 +3,14 @@ package com.example.games.deadofwinter.ui.components
 import com.example.core.theme.DeadOfWinterArtPalette
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import com.example.R
+import com.example.core.ui.AsyncDrawableImage
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -81,10 +80,13 @@ fun DowZombieTokenArt(
         DowZombieArtVariant.RAVENOUS_BITER -> R.drawable.img_dow_token_zombie_ravenous_biter
         DowZombieArtVariant.HOLLOW_RUNNER -> R.drawable.img_dow_token_zombie_hollow_runner
     }
-    Image(
-        painter = painterResource(res),
+    AsyncDrawableImage(
+        resId = res,
         contentDescription = description,
         contentScale = ContentScale.Crop,
+        placeholderColor = Color.Transparent,
+        targetWidthDp = size,
+        targetHeightDp = size,
         modifier = modifier
             .size(size)
             .clip(CircleShape),
@@ -96,10 +98,13 @@ fun DowBarricadeTokenArt(
     modifier: Modifier = Modifier,
     size: Dp = 16.dp,
 ) {
-    Image(
-        painter = painterResource(R.drawable.img_dow_token_barricade),
+    AsyncDrawableImage(
+        resId = R.drawable.img_dow_token_barricade,
         contentDescription = "Barricade token",
         contentScale = ContentScale.Crop,
+        placeholderColor = Color.Transparent,
+        targetWidthDp = size,
+        targetHeightDp = size,
         modifier = modifier
             .size(size)
             .clip(CircleShape),
