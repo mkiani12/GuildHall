@@ -16,7 +16,7 @@ import com.example.core.ui.AsyncDrawableImage
  * Tabletop punchboard artwork for Dead of Winter's on-map hazard tokens.
  *
  * Each token renders a pre-generated circular punchboard drawable via [AsyncDrawableImage],
- * keeping map-scale tokens (10dp–22dp) and 64dp review sheets consistent and off the UI thread.
+ * keeping map-scale tokens (3.5dp–22dp) and 48dp–64dp review sheets consistent and off the UI thread.
  */
 enum class DowZombieArtVariant { FROZEN_STALKER, RAVENOUS_BITER, HOLLOW_RUNNER }
 

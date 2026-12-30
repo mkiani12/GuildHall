@@ -99,38 +99,14 @@ jobs:
           echo "CI APK signing mode=${SIGNING_MODE} · certificate SHA-256: ${CERT_SHA256}"
           echo "KEYSTORE_PATH=${WORKSPACE_DIR}/my-upload-key.jks" >> "$GITHUB_ENV"
 
-      - name: Run GuildHall Compliance Gate (fail-fast)
-        run: >-
-          "$GRADLE_CMD" :app:testDebugUnitTest
-          --tests "com.example.ContributingGuideComplianceTest"
-          -Dorg.gradle.jvmargs="$GRADLE_JVM_ARGS"
-          -Dorg.gradle.workers.max="$GRADLE_MAX_WORKERS"
-          --console=plain
-          --stacktrace
-
-      - name: Run unit tests
-        timeout-minutes: 15
-        run: >-
-          "$GRADLE_CMD" :app:testDebugUnitTest
-          -Dorg.gradle.jvmargs="$GRADLE_JVM_ARGS"
-          -Dorg.gradle.workers.max="$GRADLE_MAX_WORKERS"
-          --console=plain
-          --stacktrace
-
-      - name: Materialize Firebase config for release build
-        shell: bash
-        env:
-          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
-        run: |
-          # Only after unit tests: the Robolectric suite expects to run without
-          # Firebase config (see ExampleRobolectricTest) and hangs when live
-          # Firebase services initialize during the test gate.
-          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 -d > app/google-services.json
-            echo "Wrote app/google-services.json"
-          else
-            echo "GOOGLE_SERVICES_JSON_BASE64 not set; building without Firebase config."
-          fi
+      - name: Run compliance gate, unit tests & prepare Firebase config
+        timeout-minutes: 20
+        uses: ./.github/actions/run-android-tests-and-firebase
+        with:
+          run-compliance-gate: "true"
+          upload-unit-test-report: "true"
+          google-services-json-base64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          require-firebase-config: "false"
 
       - name: Build Signed Ready-to-Install Release APK
         run: >-
@@ -154,36 +130,11 @@ jobs:
           fi
           "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
 
-      - name: Run Android Lint (release variant)
-        run: >-
-          "$GRADLE_CMD" :app:lintRelease
-          -Dorg.gradle.jvmargs="$GRADLE_JVM_ARGS"
-          -Dorg.gradle.workers.max="$GRADLE_MAX_WORKERS"
-
-      - name: Upload unit test report
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - name: Run Android Lint & upload reports
+        uses: ./.github/actions/run-android-lint-and-upload
         with:
-          name: unit-test-report
-          path: app/build/reports/tests/testDebugUnitTest/
-          if-no-files-found: ignore
-
-      - name: Upload lint report
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: android-lint-report
-          path: app/build/reports/lint-results-release.html
-          if-no-files-found: ignore
-
-      - name: Upload R8 mapping file
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: release-r8-mapping
-          path: app/build/outputs/mapping/release/mapping.txt
-          if-no-files-found: ignore
-          retention-days: 14
+          mapping-artifact-name: release-r8-mapping
+          mapping-retention-days: "14"
 
       - name: Upload Ready-to-Install APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

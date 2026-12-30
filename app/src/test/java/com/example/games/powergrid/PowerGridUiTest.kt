@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -656,15 +657,82 @@ class PowerGridUiTest {
             veiledInactiveCount >= inactiveCities.size / 2,
         )
 
-        // Verify zero double-compounded overlap alpha anywhere on the canvas.
+        // Verify zero double-compounded overlap alpha anywhere on the canvas (every pixel).
         var maxAlpha = 0
-        for (y in 0 until height step 5) {
-            for (x in 0 until width step 5) {
+        for (y in 0 until height) {
+            for (x in 0 until width) {
                 val a = android.graphics.Color.alpha(bitmap.getPixel(x, y))
                 assertTrue("Veil must never double-darken overlapping regions (found alpha=$a at $x,$y)", a == 0 || a == 120)
                 if (a > maxAlpha) maxAlpha = a
             }
         }
         assertEquals(120, maxAlpha)
+
+        // Also draw the production 2.4px Round-join stroke pass and verify active city centers remain un-tinted.
+        val strokePaint = Paint().apply {
+            color = android.graphics.Color.argb(180, 180, 190, 200)
+            style = Paint.Style.STROKE
+            strokeWidth = 2.4f
+            strokeJoin = Paint.Join.ROUND
+            isAntiAlias = false
+        }
+        canvas.drawPath(veilPath.asAndroidPath(), strokePaint)
+        for (city in activeCities) {
+            val px = (40f + city.x * 920f).toInt().coerceIn(0, width - 1)
+            val py = (40f + city.y * 620f).toInt().coerceIn(0, height - 1)
+            val alpha = android.graphics.Color.alpha(bitmap.getPixel(px, py))
+            assertEquals(
+                "Active city ${city.name} (region ${city.regionIndex}) must not be tinted by veil stroke",
+                0,
+                alpha,
+            )
+        }
+    }
+
+    @Test
+    fun fabledBannerAndOperatingNoteHideStaleCardWhenFabledModuleDisabled() {
+        val base = PowerGridEngine.createMatch(
+            matchId = "pg_fabled_ui_gate",
+            seed = 42L,
+            map = PowerGridMap.GERMANY,
+            modules = setOf(PowerGridModule.FABLED),
+            seats = listOf(
+                PowerGridSeatConfig("p0", "Alice", 0, 0xFFE08A3C, isBot = false),
+                PowerGridSeatConfig("p1", "Bob", 1, 0xFF3C9AA3, isBot = true),
+            ),
+            fabledCardId = "copper_boom",
+        )
+        val staleDisabledState = base.copy(modules = emptySet(), fabledCardId = "copper_boom")
+        val fabledCard = PowerGridPlantCatalog.fabledCardById("copper_boom")!!
+        val strings = com.example.games.powergrid.ui.PowerGridStrings(isPersian = false)
+        val cardTitle = strings.fabledCard(fabledCard)
+        val activeStateHolder = androidx.compose.runtime.mutableStateOf(staleDisabledState)
+
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = true) {
+                androidx.compose.foundation.layout.Column {
+                    com.example.games.powergrid.ui.components.PowerGridFabledBanner(
+                        state = activeStateHolder.value,
+                        strings = strings,
+                    )
+                    com.example.games.powergrid.ui.components.PowerGridOperatingNotePanel(
+                        state = activeStateHolder.value,
+                        strings = strings,
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // When FABLED module is disabled, neither the banner nor the operating note may show stale fabledCardId.
+        composeTestRule.onNodeWithTag("powergrid_fabled_banner").assertDoesNotExist()
+        composeTestRule.onNodeWithText(cardTitle, substring = true).assertDoesNotExist()
+
+        // Re-enabling FABLED module immediately restores both banner and operating note text.
+        activeStateHolder.value = base
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("powergrid_fabled_banner").assertIsDisplayed()
+        assertTrue(composeTestRule.onAllNodesWithText(cardTitle, substring = true).fetchSemanticsNodes().size >= 2)
     }
 }
+

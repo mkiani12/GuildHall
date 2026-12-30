@@ -2236,12 +2236,18 @@ class ReviewAuditRegressionTest {
             .map { it.replace("\u0000", "|").trim() }
             .toSet()
 
-        // 3. firestore.test.js ALL_35_TEMPLATES table
+        // 3. firestore.test.js ALL_35_TEMPLATES table (scoped strictly to the array declaration)
         val testJsText = testJsFile.readText()
+        val arrayBlockMatch = Regex(
+            """const\s+ALL_35_TEMPLATES\s*=\s*\[(.*?)\];""",
+            setOf(RegexOption.DOT_MATCHES_ALL),
+        ).find(testJsText)
+        assertNotNull("Could not locate const ALL_35_TEMPLATES = [...]; block in firestore.test.js", arrayBlockMatch)
         val jsEntryRegex = Regex(
-            """\{\s*templateId:\s*"([^"]+)",\s*gameId:\s*"([^"]+)",\s*objectiveType:\s*"([^"]+)",\s*target:\s*(\d+),\s*coinReward:\s*(\d+)\s*\}""",
+            """\{\s*templateId:\s*"([^"]+)",\s*gameId:\s*"([^"]+)",\s*objectiveType:\s*"([^"]+)",\s*target:\s*(\d+),\s*coinReward:\s*(\d+)\s*,?\s*\}""",
+            setOf(RegexOption.DOT_MATCHES_ALL),
         )
-        val jsTuples = jsEntryRegex.findAll(testJsText)
+        val jsTuples = jsEntryRegex.findAll(arrayBlockMatch!!.groupValues[1])
             .map { m -> "${m.groupValues[1]}|${m.groupValues[2]}|${m.groupValues[3]}|${m.groupValues[4]}|${m.groupValues[5]}" }
             .toSet()
 
@@ -2252,27 +2258,39 @@ class ReviewAuditRegressionTest {
     @Test
     fun pass17Game04And05DowAntidoteTargetingAndRaxxonCopy() {
         val antidote = DowItems.catalog.first { it.playEffect == DowPlayEffect.REMOVE_DESPAIR }
-        val medicine = DowItems.catalog.first { it.playEffect == DowPlayEffect.HEAL_WOUND }
+        val medicine = DowItems.catalog.first { it.playEffect == DowPlayEffect.HEAL_WOUND && it.effectValue == 1 }
+        val serum = DowItems.catalog.first { it.id.startsWith("serum_") && it.playEffect == DowPlayEffect.HEAL_WOUND }
         val raxxonLog = DowItems.catalog.first { it.id.startsWith("raxxon_log_") }
 
         val stringsEn = com.example.games.deadofwinter.ui.DowStrings(isPersian = false)
         val stringsFa = com.example.games.deadofwinter.ui.DowStrings(isPersian = true)
 
-        // GAME-04 UI metadata: REMOVE_DESPAIR requires explicit survivor selection
+        // GAME-04 / GAME-06 UI metadata: REMOVE_DESPAIR & HEAL_WOUND require explicit survivor selection and align card text
         val antidoteCopyEn = com.example.games.deadofwinter.ui.components.dowItemUseCopy(antidote, stringsEn)
         assertNotNull(antidoteCopyEn)
         assertTrue("GAME-04: REMOVE_DESPAIR must require survivor selection", antidoteCopyEn!!.needsSurvivor)
         assertTrue(antidoteCopyEn.explanation.contains("despair", ignoreCase = true))
+        assertTrue("GAME-06: Antidote description must align with any of your survivors", antidote.text.contains("one of your survivors", ignoreCase = true))
+        assertTrue("GAME-06: Medicine description must align with any of your survivors", medicine.text.contains("one of your survivors", ignoreCase = true))
 
-        // GAME-05 UI copy: raxxon_log explicitly states it draws from the Raxxon deck in EN and FA
+        // GAME-03 UI metadata: Raxxon Serum (effectValue = 2) communicates up to 2 wounds/frostbite
+        assertEquals(2, serum.effectValue)
+        val serumCopyEn = com.example.games.deadofwinter.ui.components.dowItemUseCopy(serum, stringsEn)
+        val serumCopyFa = com.example.games.deadofwinter.ui.components.dowItemUseCopy(serum, stringsFa)
+        assertNotNull(serumCopyEn)
+        assertNotNull(serumCopyFa)
+        assertTrue("GAME-03: Serum EN copy must mention 2 wounds/frostbite", serumCopyEn!!.explanation.contains("2"))
+        assertTrue("GAME-03: Serum FA copy must mention 2 wounds/frostbite", serumCopyFa!!.explanation.contains("۲"))
+
+        // GAME-05 / GAME-06 UI copy: raxxon_log explicitly states it draws from the Raxxon deck in EN and unified FA spelling (راکسون)
         val raxxonCopyEn = com.example.games.deadofwinter.ui.components.dowItemUseCopy(raxxonLog, stringsEn)
         val raxxonCopyFa = com.example.games.deadofwinter.ui.components.dowItemUseCopy(raxxonLog, stringsFa)
         assertNotNull(raxxonCopyEn)
         assertNotNull(raxxonCopyFa)
         assertTrue("GAME-05: EN copy must mention Raxxon deck", raxxonCopyEn!!.explanation.contains("Raxxon", ignoreCase = true))
-        assertTrue("GAME-05: FA copy must mention Raxxon deck", raxxonCopyFa!!.explanation.contains("رکسون"))
+        assertTrue("GAME-06: FA copy must use canonical راکسون spelling", raxxonCopyFa!!.explanation.contains("راکسون"))
 
-        // GAME-04 Engine: REMOVE_DESPAIR & HEAL_WOUND honor exact targetSurvivorId and fall back past dead/unaffected targets
+        // GAME-03 / GAME-04 Engine: pre-validation rejects all-healthy play without wasting card; explicit targeting & Serum multi-heal work
         val base = DowEngine.createNewMatch(
             seats = listOf(
                 LobbySeat("p1", "Aria", 0, host = true),
@@ -2283,16 +2301,16 @@ class ReviewAuditRegressionTest {
             sessionId = "dow_pass17_game04",
         )
         val p1 = base.players.first()
-        val s0 = p1.survivors[0].copy(despair = 0, wounds = 0, frostbite = 0, isDead = false)
-        val s1 = p1.survivors[1].copy(despair = 2, wounds = 1, frostbite = 0, isDead = false)
-        val setupState = base.copy(
+        val extraHealthy = p1.survivors.drop(2).map { it.copy(despair = 0, wounds = 0, frostbite = 0, isDead = false) }
+        val allHealthyState = base.copy(
             phase = DowPhase.PLAYER_TURNS.name,
             activeCrossroads = null,
             activePlayerIndex = 0,
+            colony = base.colony.copy(waste = emptyList()),
             players = base.players.map { p ->
                 if (p.id == p1.id) {
                     p.copy(
-                        survivors = listOf(s0, s1) + p.survivors.drop(2).map { it.copy(despair = 0, wounds = 0, frostbite = 0) },
+                        survivors = p.survivors.map { it.copy(despair = 0, wounds = 0, frostbite = 0, isDead = false) },
                         hand = listOf(antidote.id, medicine.id),
                     )
                 } else {
@@ -2300,31 +2318,82 @@ class ReviewAuditRegressionTest {
                 }
             },
         )
+        val wastedAntidote = DowEngine.applyAction(
+            allHealthyState,
+            DowAction(senderId = p1.id, actionType = DowActionTypes.PLAY_ITEM, itemId = antidote.id),
+            Random(9L),
+        )
+        assertFalse("GAME-04: Antidote must be rejected when no survivor has despair", wastedAntidote.accepted)
+        assertTrue("GAME-04: Rejected Antidote must remain in hand", antidote.id in wastedAntidote.state.players.first().hand)
+        assertEquals("GAME-04: Rejected Antidote must not add waste", 0, wastedAntidote.state.colony.waste.size)
 
-        // Passing unaffected s0 as targetSurvivorId must NOT consume the card on s0; falls back to afflicted living s1
-        val antidoteFallback = DowEngine.applyAction(
+        val wastedMedicine = DowEngine.applyAction(
+            allHealthyState,
+            DowAction(senderId = p1.id, actionType = DowActionTypes.PLAY_ITEM, itemId = medicine.id),
+            Random(10L),
+        )
+        assertFalse("GAME-04: Medicine must be rejected when no survivor has wounds/frostbite", wastedMedicine.accepted)
+        assertTrue("GAME-04: Rejected Medicine must remain in hand", medicine.id in wastedMedicine.state.players.first().hand)
+        assertEquals("GAME-04: Rejected Medicine must not add waste", 0, wastedMedicine.state.colony.waste.size)
+
+        // Setup 3 living survivors: s0 healthy, s1 afflicted (1 despair, 1 wound), s2 afflicted (2 despair, 1 frostbite + 1 wound)
+        val s0 = p1.survivors[0].copy(despair = 0, wounds = 0, frostbite = 0, isDead = false)
+        val s1 = p1.survivors[1].copy(despair = 1, wounds = 1, frostbite = 0, isDead = false)
+        val s2 = (extraHealthy.firstOrNull() ?: s1.copy(instanceId = "surv_extra_s2"))
+            .copy(despair = 2, wounds = 1, frostbite = 1, isDead = false)
+        val setupState = base.copy(
+            phase = DowPhase.PLAYER_TURNS.name,
+            activeCrossroads = null,
+            activePlayerIndex = 0,
+            players = base.players.map { p ->
+                if (p.id == p1.id) {
+                    p.copy(
+                        survivors = listOf(s0, s1, s2) + extraHealthy.drop(1),
+                        hand = listOf(antidote.id, antidote.id, medicine.id, serum.id),
+                    )
+                } else {
+                    p
+                }
+            },
+        )
+
+        // 1. Explicit afflicted targetSurvivorId (s2) removes despair from s2 and leaves s1 untouched
+        val explicitAntidote = DowEngine.applyAction(
             setupState,
-            DowAction(
-                senderId = p1.id,
-                actionType = DowActionTypes.PLAY_ITEM,
-                itemId = antidote.id,
-                targetSurvivorId = s0.instanceId,
-            ),
+            DowAction(senderId = p1.id, actionType = DowActionTypes.PLAY_ITEM, itemId = antidote.id, targetSurvivorId = s2.instanceId),
             Random(11L),
         )
-        assertTrue(antidoteFallback.errorMessage, antidoteFallback.accepted)
-        assertEquals(1, antidoteFallback.state.players.first().survivors.first { it.instanceId == s1.instanceId }.despair)
+        assertTrue(explicitAntidote.errorMessage, explicitAntidote.accepted)
+        assertEquals(1, explicitAntidote.state.players.first().survivors.first { it.instanceId == s1.instanceId }.despair)
+        assertEquals(1, explicitAntidote.state.players.first().survivors.first { it.instanceId == s2.instanceId }.despair)
 
-        // Explicit afflicted targetSurvivorId removes despair from s1 and medicine heals s1
-        val medicineOutcome = DowEngine.applyAction(
-            antidoteFallback.state,
-            DowAction(
-                senderId = p1.id,
-                actionType = DowActionTypes.PLAY_ITEM,
-                itemId = medicine.id,
-                targetSurvivorId = s0.instanceId,
-            ),
+        // 2. Passing unaffected s0 as targetSurvivorId falls back past s0 to first afflicted living survivor (s1)
+        val fallbackAntidote = DowEngine.applyAction(
+            explicitAntidote.state,
+            DowAction(senderId = p1.id, actionType = DowActionTypes.PLAY_ITEM, itemId = antidote.id, targetSurvivorId = s0.instanceId),
             Random(12L),
+        )
+        assertTrue(fallbackAntidote.errorMessage, fallbackAntidote.accepted)
+        assertEquals(0, fallbackAntidote.state.players.first().survivors.first { it.instanceId == s1.instanceId }.despair)
+
+        // 3. Raxxon Serum (effectValue = 2) explicitly targeting s2 heals BOTH frostbite (1) and wound (1) in one play
+        val woundsBefore = fallbackAntidote.state.players.first().stats.woundsHealed
+        val serumOutcome = DowEngine.applyAction(
+            fallbackAntidote.state,
+            DowAction(senderId = p1.id, actionType = DowActionTypes.PLAY_ITEM, itemId = serum.id, targetSurvivorId = s2.instanceId),
+            Random(13L),
+        )
+        assertTrue(serumOutcome.errorMessage, serumOutcome.accepted)
+        val s2AfterSerum = serumOutcome.state.players.first().survivors.first { it.instanceId == s2.instanceId }
+        assertEquals("GAME-03: Serum must clear frostbite first", 0, s2AfterSerum.frostbite)
+        assertEquals("GAME-03: Serum (value=2) must also clear wound", 0, s2AfterSerum.wounds)
+        assertEquals("GAME-03: woundsHealed must increment by exact healed count (2)", woundsBefore + 2, serumOutcome.state.players.first().stats.woundsHealed)
+
+        // 4. Medicine fallback past healthy s0 heals remaining wounded s1
+        val medicineOutcome = DowEngine.applyAction(
+            serumOutcome.state,
+            DowAction(senderId = p1.id, actionType = DowActionTypes.PLAY_ITEM, itemId = medicine.id, targetSurvivorId = s0.instanceId),
+            Random(14L),
         )
         assertTrue(medicineOutcome.errorMessage, medicineOutcome.accepted)
         assertEquals(0, medicineOutcome.state.players.first().survivors.first { it.instanceId == s1.instanceId }.wounds)
@@ -2361,8 +2430,12 @@ class ReviewAuditRegressionTest {
         assertTrue(buildOutcome.error ?: "buildCity failed", buildOutcome.ok)
         assertEquals(3, buildOutcome.state.step)
         assertTrue(
-            "GAME-03: BuildCity Step 3 transition must append STEP log entry",
-            buildOutcome.state.log.any { it.tone == com.example.games.powergrid.model.PowerGridLogTone.STEP && it.messageEn.contains("Step 3", ignoreCase = true) },
+            "GAME-01/03: BuildCity Step 3 transition must append bilingual STEP log entry (EN + FA)",
+            buildOutcome.state.log.any {
+                it.tone == com.example.games.powergrid.model.PowerGridLogTone.STEP &&
+                    it.messageEn.contains("Step 3", ignoreCase = true) &&
+                    it.messageFa.contains("مرحله ۳")
+            },
         )
 
         // 2. Step 3 triggered via Bureaucracy deck draw emits a bilingual STEP log entry
@@ -2382,23 +2455,64 @@ class ReviewAuditRegressionTest {
         assertTrue(bureauOutcome.error ?: "bureaucracy Step 3 failed", bureauOutcome.ok)
         assertEquals(3, bureauOutcome.state.step)
         assertTrue(
-            "GAME-03: Bureaucracy Step 3 draw must append STEP log entry",
-            bureauOutcome.state.log.any { it.tone == com.example.games.powergrid.model.PowerGridLogTone.STEP && it.messageEn.contains("Step 3", ignoreCase = true) },
+            "GAME-01/03: Bureaucracy Step 3 draw must append bilingual STEP log entry (EN + FA)",
+            bureauOutcome.state.log.any {
+                it.tone == com.example.games.powergrid.model.PowerGridLogTone.STEP &&
+                    it.messageEn.contains("Step 3", ignoreCase = true) &&
+                    it.messageFa.contains("مرحله ۳")
+            },
         )
 
-        // 3. Disconnected active-region network: city in inactive region cannot be built
+        // 3a. Disconnected active-region fallback & network isolation:
+        // On Japan (two disconnected island networks: 0={0,1,2} 12 cities, 1={3,4} 8 cities),
+        // 2P region selection bridges components to meet the 17-city end-game minimum, while cross-network building requires startNewNetwork=true.
+        val japanMatch = PowerGridEngine.createMatch("pg_pass18_japan", seed = 77L, map = PowerGridMap.JAPAN, seats = seats)
+        val japanGraph = PowerGridMapGraph.forMap(PowerGridMap.JAPAN)
+        val japanActiveCities = japanGraph.cities.filter { it.regionIndex in japanMatch.activeRegionIndices }
+        assertTrue("GAME-01: Japan 2P must bridge disconnected components to reach >= 17 cities", japanActiveCities.size >= 17)
+        val net0City = japanGraph.cities.first { it.networkId == 0 && it.regionIndex in japanMatch.activeRegionIndices }
+        val net1City = japanGraph.cities.first { it.networkId == 1 && it.regionIndex in japanMatch.activeRegionIndices }
+        val japanBuildState = japanMatch.copy(
+            phase = PowerGridPhase.BUILD_NETWORK,
+            turnOrder = listOf("p1", "p0"),
+            phasePlayerIndex = 0,
+            players = japanMatch.players.map { p -> if (p.id == "p0") p.copy(money = 100, cities = setOf(net0City.id)) else p },
+        )
+        val crossNetWithoutFlag = PowerGridEngine.applyAction(japanBuildState, PowerGridAction.BuildCity("p0", net1City.id, startNewNetwork = false))
+        assertFalse("GAME-01: Cross-network build without startNewNetwork must be rejected", crossNetWithoutFlag.ok)
+        val crossNetWithFlag = PowerGridEngine.applyAction(japanBuildState, PowerGridAction.BuildCity("p0", net1City.id, startNewNetwork = true))
+        assertTrue(crossNetWithFlag.error ?: "Japan startNewNetwork failed", crossNetWithFlag.ok)
+        assertEquals("GAME-01: Second network must charge 15 base + 10 slot = 25 Elektro", 75, crossNetWithFlag.state.playerById("p0")!!.money)
+
+        // 3b. Disconnected active-region route rejection on single-network map (North=0 + South=5 with middle regions inactive)
+        val northCity = germanyGraph.cities.first { it.regionIndex == 0 }
+        val southCity = germanyGraph.cities.first { it.regionIndex == 5 }
+        val splitGermanyState = step2BuildState.copy(
+            activeRegionIndices = setOf(0, 5),
+            players = step2BuildState.players.map { p -> if (p.id == "p0") p.copy(cities = setOf(northCity.id)) else p },
+        )
+        val splitBuild = PowerGridEngine.applyAction(splitGermanyState, PowerGridAction.BuildCity("p0", southCity.id))
+        assertFalse("GAME-01: Building across disconnected active regions must be rejected", splitBuild.ok)
         val inactiveCity = germanyGraph.cities.first { it.regionIndex !in base.activeRegionIndices }
         val invalidBuild = PowerGridEngine.applyAction(step2BuildState, PowerGridAction.BuildCity("p0", inactiveCity.id))
-        assertFalse("GAME-03: Building in inactive region must be rejected", invalidBuild.ok)
+        assertFalse("GAME-01/03: Building in inactive region must be rejected", invalidBuild.ok)
 
-        // 4. Pending discard guard blocks StartAuction until player discards down to 2P cap (4 plants)
-        val fivePlants = listOf("P03", "P04", "P05", "P06", "P07").map { PowerGridOwnedPlant(plantId = it) }
-        val pendingDiscardState = base.copy(
+        // 4. Pending discard guard blocks StartAuction AND rejects insufficient discards when remaining.size > maxAllowed (e.g., 6 -> 5 in 2P where max is 4)
+        val sixPlants = listOf("P03", "P04", "P05", "P06", "P07", "P08").map { PowerGridOwnedPlant(plantId = it) }
+        val sixPlantDiscardState = base.copy(
             phase = PowerGridPhase.AUCTION,
             turnOrder = listOf("p0", "p1"),
             phasePlayerIndex = 0,
             auction = null,
             pendingDiscardPlayerId = "p0",
+            players = base.players.map { p -> if (p.id == "p0") p.copy(plants = sixPlants) else p },
+        )
+        val insufficientDiscard = PowerGridEngine.applyAction(sixPlantDiscardState, PowerGridAction.DiscardPlant("p0", "P03"))
+        assertFalse("GAME-01: Discard leaving remaining.size (5) > maxAllowed (4) must be rejected", insufficientDiscard.ok)
+        assertEquals("p0", insufficientDiscard.state.pendingDiscardPlayerId)
+
+        val fivePlants = listOf("P03", "P04", "P05", "P06", "P07").map { PowerGridOwnedPlant(plantId = it) }
+        val pendingDiscardState = sixPlantDiscardState.copy(
             players = base.players.map { p -> if (p.id == "p0") p.copy(plants = fivePlants) else p },
         )
         val blockedAuction = PowerGridEngine.applyAction(

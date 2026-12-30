@@ -1,22 +1,13 @@
 package com.example.games.deadofwinter.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -64,8 +55,6 @@ private const val FX_OUT_MS = 160
 private const val FX_HOLD_MS = 800L
 private const val FX_STATIC_HOLD_MS = 900L
 private const val FX_SLIDE_DP = 12f
-private const val FX_BANNER_IN_MS = 180
-private const val FX_BANNER_OUT_MS = 140
 
 private fun fxGlyph(kind: DowBoardFxKind): DowBoardGlyphKind = when (kind) {
     DowBoardFxKind.MORALE -> DowBoardGlyphKind.HEART
@@ -188,88 +177,4 @@ fun DowBoardEventFxLayer(
             }
         }
     }
-}
-
-/**
- * Gold-ruled crossroads announcement at the top center. It fades and settles from above with the
- * card title; it owns no pointer input, so the board underneath stays live. The tag exists only
- * while the banner is on screen.
- */
-@Composable
-fun DowBoardCrossroadsBanner(
-    textEn: String,
-    textFa: String,
-    strings: DowStrings,
-    visible: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val gold = DeadOfWinterPalette.ExposureDieGold
-    val title = localizedLabel(strings, textEn, textFa)
-
-    Box(modifier = modifier, contentAlignment = Alignment.TopCenter) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn(tween(FX_BANNER_IN_MS)) +
-                slideInVertically(
-                    animationSpec = tween(FX_BANNER_IN_MS, easing = FastOutSlowInEasing),
-                    initialOffsetY = { -it / 2 },
-                ),
-            exit = fadeOut(tween(FX_BANNER_OUT_MS)) +
-                slideOutVertically(
-                    animationSpec = tween(FX_BANNER_OUT_MS, easing = FastOutSlowInEasing),
-                    targetOffsetY = { -it / 2 },
-                ),
-        ) {
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = DeadOfWinterPalette.FrostTableNight.copy(alpha = 0.92f),
-                border = BorderStroke(1.2.dp, gold.copy(alpha = 0.8f)),
-                shadowElevation = 10.dp,
-                modifier = Modifier
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                    .testTag("dow_board_crossroads_banner")
-                    .semantics(mergeDescendants = true) {},
-            ) {
-                Column {
-                    GoldRule(gold)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    ) {
-                        Canvas(modifier = Modifier.size(16.dp)) {
-                            drawBoardGlyph(DowBoardGlyphKind.RADIO, gold)
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text(
-                                text = strings.crossroads,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = gold,
-                            )
-                            Text(
-                                text = title,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = DeadOfWinterPalette.SnowdriftPaper,
-                                maxLines = 2,
-                            )
-                        }
-                    }
-                    GoldRule(gold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun GoldRule(gold: Color) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(1.dp)
-            .background(gold.copy(alpha = 0.7f)),
-    )
 }

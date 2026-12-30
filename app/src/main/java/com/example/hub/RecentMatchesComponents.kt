@@ -71,51 +71,6 @@ import java.text.DateFormat
 import java.util.Date
 
 /**
- * Compact gilded lacquer pill for cycling global theme mode:
- * Auto (Match Device) -> Dark -> Light -> Auto.
- */
-@Composable
-fun ThemeModeTogglePill(
-    themeMode: AppThemeMode,
-    onCycleThemeMode: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val strings = LocalAppStrings.current
-    val (icon, label) = when (themeMode) {
-        AppThemeMode.SYSTEM -> Icons.Default.BrightnessAuto to strings.themeAutoLabel
-        AppThemeMode.DARK -> Icons.Default.DarkMode to strings.themeDarkLabel
-        AppThemeMode.LIGHT -> Icons.Default.LightMode to strings.themeLightLabel
-    }
-
-    Surface(
-        onClick = onCycleThemeMode,
-        shape = RoundedCornerShape(20.dp),
-        color = MahoganyInk.copy(alpha = 0.92f),
-        border = BorderStroke(1.2.dp, BurnishedGold),
-        modifier = modifier.testTag("theme_mode_toggle_pill"),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = strings.themeToggleContentDescription,
-                tint = BurnishedGoldBright,
-                modifier = Modifier.size(15.dp),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = IvoryCardSurface,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-    }
-}
-
-/**
  * 3-option segmented appearance selector (Auto / Light / Dark) for Profile & Settings studio.
  */
 @Composable

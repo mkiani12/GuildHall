@@ -105,6 +105,11 @@ private data class LabelBox(val left: Float, val top: Float, val right: Float, v
     }
 }
 
+private val BOARD_RESERVED_RECTS: List<LabelBox> = listOf(
+    LabelBox(18f, 16f, 304f, 94f),
+    LabelBox(894f, 8f, 996f, 100f),
+)
+
 private fun cityLogical(city: PowerGridCity): Offset =
     Offset(MAP_LEFT + city.x * MAP_W, MAP_TOP + city.y * MAP_H)
 
@@ -187,7 +192,7 @@ internal fun buildInactiveRegionVeilPathForMap(
     graph: PowerGridMapGraph,
     activeRegions: Set<Int>,
 ): Path? {
-    val layouts = computeRegionLayouts(graph, PowerGridStrings(false), emptyList())
+    val layouts = computeRegionLayouts(graph, PowerGridStrings(false), BOARD_RESERVED_RECTS)
     return buildInactiveRegionVeilPath(layouts, activeRegions)
 }
 
@@ -362,16 +367,14 @@ fun PowerGridGermanyBoardCanvas(
         }
     }
 
-    val titleRect = LabelBox(18f, 16f, 304f, 94f)
-    val compassRect = LabelBox(894f, 8f, 996f, 100f)
     val regionLayouts = remember(graph, strings.isPersian) {
-        computeRegionLayouts(graph, strings, listOf(titleRect, compassRect))
+        computeRegionLayouts(graph, strings, BOARD_RESERVED_RECTS)
     }
     val inactiveVeilPath = remember(regionLayouts, state.activeRegionIndices) {
         buildInactiveRegionVeilPath(regionLayouts, state.activeRegionIndices)
     }
     val cityLabels = remember(graph, regionLayouts) {
-        computeCityLabelCenters(graph, regionLayouts, listOf(titleRect, compassRect))
+        computeCityLabelCenters(graph, regionLayouts, BOARD_RESERVED_RECTS)
     }
 
     fun baseScale(width: Float, height: Float): Float = min(width / SHEET_W, height / SHEET_H)

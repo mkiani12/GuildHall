@@ -148,4 +148,153 @@ class DowItemActionSheetTest {
         composeTestRule.onNodeWithTag("dow_item_action_use").assertIsNotEnabled()
         composeTestRule.onNodeWithText("None of your living survivors have despair.").assertIsDisplayed()
     }
+
+    @Test
+    fun medicineFiltersToWoundedOrFrostbittenSurvivorsAndAllowsSelection() {
+        val medicine = DowItems.catalog.first { it.playEffect == DowPlayEffect.HEAL_WOUND && it.effectValue == 1 }
+        val base = baseState()
+        val p1 = base.players.first()
+        val healthySurv = p1.survivors[0].copy(wounds = 0, frostbite = 0)
+        val frostbittenSurv = p1.survivors[1].copy(wounds = 0, frostbite = 1)
+        val stateWithFrostbite = base.copy(
+            players = base.players.map { p ->
+                if (p.id == p1.id) {
+                    p.copy(
+                        survivors = listOf(healthySurv, frostbittenSurv) + p.survivors.drop(2).map { it.copy(wounds = 0, frostbite = 0) },
+                        hand = listOf(medicine.id),
+                    )
+                } else {
+                    p
+                }
+            },
+        )
+        val viewer = stateWithFrostbite.players.first()
+
+        var chosenTarget: String? = null
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = true) {
+                DowItemActionSheet(
+                    item = medicine,
+                    state = stateWithFrostbite,
+                    viewer = viewer,
+                    actingSurvivor = viewer.survivors.first(),
+                    crisis = stateWithFrostbite.currentCrisis(),
+                    isMyTurn = true,
+                    selectedForCrisis = false,
+                    strings = DowStrings(isPersian = false),
+                    onDismiss = {},
+                    onPlay = { targetId -> chosenTarget = targetId },
+                    onMoveWithFuel = { _, _ -> },
+                    onEquip = {},
+                    onContributeToCrisis = {},
+                    onToggleSelection = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("dow_item_action_use").assertIsEnabled().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("dow_item_target_${healthySurv.instanceId}").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("dow_item_target_${frostbittenSurv.instanceId}")
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(frostbittenSurv.instanceId, chosenTarget)
+    }
+
+    @Test
+    fun medicineDisablesUseWhenAllLivingSurvivorsAreHealthy() {
+        val medicine = DowItems.catalog.first { it.playEffect == DowPlayEffect.HEAL_WOUND && it.effectValue == 1 }
+        val base = baseState()
+        val p1 = base.players.first()
+        val healthyState = base.copy(
+            players = base.players.map { p ->
+                if (p.id == p1.id) {
+                    p.copy(
+                        survivors = p.survivors.map { it.copy(wounds = 0, frostbite = 0) },
+                        hand = listOf(medicine.id),
+                    )
+                } else {
+                    p
+                }
+            },
+        )
+        val viewer = healthyState.players.first()
+
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = true) {
+                DowItemActionSheet(
+                    item = medicine,
+                    state = healthyState,
+                    viewer = viewer,
+                    actingSurvivor = viewer.survivors.first(),
+                    crisis = healthyState.currentCrisis(),
+                    isMyTurn = true,
+                    selectedForCrisis = false,
+                    strings = DowStrings(isPersian = false),
+                    onDismiss = {},
+                    onPlay = {},
+                    onMoveWithFuel = { _, _ -> },
+                    onEquip = {},
+                    onContributeToCrisis = {},
+                    onToggleSelection = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("dow_item_action_use").assertIsNotEnabled()
+        composeTestRule.onNodeWithText("None of your living survivors have wounds or frostbite.").assertIsDisplayed()
+    }
+
+    @Test
+    fun raxxonPillPromptsForLivingSurvivorSelection() {
+        val pill = DowItems.catalog.first { it.id.startsWith("raxxon_pill_") }
+        val base = baseState()
+        val p1 = base.players.first()
+        val targetSurv = p1.survivors[1]
+        val stateWithPill = base.copy(
+            players = base.players.map { p ->
+                if (p.id == p1.id) p.copy(hand = listOf(pill.id)) else p
+            },
+        )
+        val viewer = stateWithPill.players.first()
+
+        var chosenTarget: String? = null
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = true) {
+                DowItemActionSheet(
+                    item = pill,
+                    state = stateWithPill,
+                    viewer = viewer,
+                    actingSurvivor = viewer.survivors.first(),
+                    crisis = stateWithPill.currentCrisis(),
+                    isMyTurn = true,
+                    selectedForCrisis = false,
+                    strings = DowStrings(isPersian = false),
+                    onDismiss = {},
+                    onPlay = { targetId -> chosenTarget = targetId },
+                    onMoveWithFuel = { _, _ -> },
+                    onEquip = {},
+                    onContributeToCrisis = {},
+                    onToggleSelection = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("dow_item_action_use").assertIsEnabled().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("dow_item_target_${targetSurv.instanceId}")
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(targetSurv.instanceId, chosenTarget)
+    }
 }
+

@@ -693,9 +693,12 @@ fun PowerGridFabledBanner(
     strings: PowerGridStrings,
     modifier: Modifier = Modifier,
 ) {
+    if (com.example.games.powergrid.model.PowerGridModule.FABLED !in state.modules) return
     val card = remember(state.fabledCardId) { PowerGridPlantCatalog.fabledCardById(state.fabledCardId) } ?: return
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("powergrid_fabled_banner"),
         shape = RoundedCornerShape(12.dp),
         color = PowerGridTokens.Brass.copy(alpha = 0.14f),
         border = BorderStroke(1.dp, PowerGridTokens.Brass.copy(alpha = 0.6f)),

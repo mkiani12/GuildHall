@@ -1,0 +1,39 @@
+name: Run Android Release Lint & Upload Reports
+description: Runs :app:lintRelease and uploads the HTML lint report and release R8 mapping file
+inputs:
+  mapping-artifact-name:
+    description: Artifact name for the release R8 mapping.txt file
+    required: false
+    default: "release-r8-mapping"
+  mapping-retention-days:
+    description: Retention days for the R8 mapping artifact
+    required: false
+    default: "14"
+
+runs:
+  using: composite
+  steps:
+    - name: Run Android Lint (release variant)
+      shell: bash
+      run: >-
+        "$GRADLE_CMD" :app:lintRelease
+        -Dorg.gradle.jvmargs="$GRADLE_JVM_ARGS"
+        -Dorg.gradle.workers.max="$GRADLE_MAX_WORKERS"
+        --stacktrace
+
+    - name: Upload lint report
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: android-lint-report
+        path: app/build/reports/lint-results-release.html
+        if-no-files-found: ignore
+
+    - name: Upload R8 mapping file
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: ${{ inputs.mapping-artifact-name }}
+        path: app/build/outputs/mapping/release/mapping.txt
+        if-no-files-found: ignore
+        retention-days: ${{ inputs.mapping-retention-days }}

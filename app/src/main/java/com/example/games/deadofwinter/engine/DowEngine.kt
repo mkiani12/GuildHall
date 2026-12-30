@@ -1372,6 +1372,17 @@ object DowEngine {
         }
         val sanitizedAction = if (requiresLocalSurvivor) action.copy(locationId = resolvedLocationId) else action
 
+        if (item.playEffect == DowPlayEffect.HEAL_WOUND &&
+            player.survivors.none { !it.isDead && (it.wounds > 0 || it.frostbite > 0) }
+        ) {
+            return reject(state, "None of your living survivors have wounds or frostbite.")
+        }
+        if (item.playEffect == DowPlayEffect.REMOVE_DESPAIR &&
+            player.survivors.none { !it.isDead && it.despair > 0 }
+        ) {
+            return reject(state, "None of your living survivors have despair.")
+        }
+
         player = player.copy(
             hand = player.hand - itemId,
             stats = player.stats.copy(itemsPlayed = player.stats.itemsPlayed + 1),
@@ -1443,13 +1454,26 @@ object DowEngine {
                     ?.takeIf { !it.isDead && (it.wounds > 0 || it.frostbite > 0) }
                     ?: player.survivors.firstOrNull { !it.isDead && (it.wounds > 0 || it.frostbite > 0) }
                 if (target != null) {
-                    s = updateSurvivor(s, player.id, target.instanceId) {
-                        if (it.frostbite > 0) it.copy(frostbite = it.frostbite - 1) else it.copy(wounds = (it.wounds - 1).coerceAtLeast(0))
+                    val healBudget = item.effectValue.coerceAtLeast(1)
+                    var healedCount = 0
+                    s = updateSurvivor(s, player.id, target.instanceId) { sv ->
+                        val frostHealed = minOf(sv.frostbite, healBudget)
+                        val remainingBudget = healBudget - frostHealed
+                        val woundsHealedNow = minOf(sv.wounds, remainingBudget)
+                        healedCount = frostHealed + woundsHealedNow
+                        sv.copy(
+                            frostbite = (sv.frostbite - frostHealed).coerceAtLeast(0),
+                            wounds = (sv.wounds - woundsHealedNow).coerceAtLeast(0),
+                        )
                     }
-                    s = replacePlayer(
-                        s,
-                        s.playerById(player.id)!!.let { p -> p.copy(stats = p.stats.copy(woundsHealed = p.stats.woundsHealed + 1)) },
-                    )
+                    if (healedCount > 0) {
+                        s = replacePlayer(
+                            s,
+                            s.playerById(player.id)!!.let { p ->
+                                p.copy(stats = p.stats.copy(woundsHealed = p.stats.woundsHealed + healedCount))
+                            },
+                        )
+                    }
                 }
             }
             DowPlayEffect.REMOVE_DESPAIR -> {

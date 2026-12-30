@@ -222,32 +222,6 @@ fun OpponentEdgeCardFan(
 }
 
 /**
- * Computes the screen-edge center coordinate [Offset] where an [OpponentEdgeCardFan] should be
- * placed so it hugs the exact screen border right behind/beside its opponent's seat plaque.
- */
-fun computeEdgeFanCenter(
-    edgeSide: OpponentEdgeSide,
-    seatCenterX: Float,
-    seatCenterY: Float,
-    stageW: Float,
-    stageH: Float,
-    fanPeekPx: Float,
-): Offset = when (edgeSide) {
-    OpponentEdgeSide.LEFT -> Offset(
-        x = fanPeekPx * 0.36f,
-        y = seatCenterY.coerceIn(fanPeekPx * 2.0f, (stageH - fanPeekPx * 2.0f).coerceAtLeast(fanPeekPx * 2.0f)),
-    )
-    OpponentEdgeSide.RIGHT -> Offset(
-        x = stageW - fanPeekPx * 0.36f,
-        y = seatCenterY.coerceIn(fanPeekPx * 2.0f, (stageH - fanPeekPx * 2.0f).coerceAtLeast(fanPeekPx * 2.0f)),
-    )
-    OpponentEdgeSide.TOP, OpponentEdgeSide.TOP_LEFT, OpponentEdgeSide.TOP_RIGHT -> Offset(
-        x = seatCenterX.coerceIn(fanPeekPx * 2.2f, (stageW - fanPeekPx * 2.2f).coerceAtLeast(fanPeekPx * 2.2f)),
-        y = fanPeekPx * 0.36f,
-    )
-}
-
-/**
  * Self-positioned wrapper around [OpponentEdgeCardFan] that hugs the exact top, left, or right
  * border of a card-table stage tucked cleanly behind the opponent's compact seat plaque.
  */

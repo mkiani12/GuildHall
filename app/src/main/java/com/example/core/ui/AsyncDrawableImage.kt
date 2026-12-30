@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -31,6 +32,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import com.example.core.theme.MahoganyInk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -100,8 +102,27 @@ internal object AsyncDrawableBitmapCache {
         android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
     }
 
-    @Volatile
-    internal var allowSyncTestDecodeInRobolectric: Boolean = false
+    private val syncTestDecodeThreadLocal: ThreadLocal<Boolean> = ThreadLocal.withInitial { false }
+
+    internal var allowSyncTestDecodeInRobolectric: Boolean
+        get() = syncTestDecodeThreadLocal.get() == true
+        set(value) {
+            if (value) {
+                syncTestDecodeThreadLocal.set(true)
+            } else {
+                syncTestDecodeThreadLocal.remove()
+            }
+        }
+
+    internal inline fun <T> withSyncTestDecodeInRobolectric(block: () -> T): T {
+        val previous = allowSyncTestDecodeInRobolectric
+        allowSyncTestDecodeInRobolectric = true
+        return try {
+            block()
+        } finally {
+            allowSyncTestDecodeInRobolectric = previous
+        }
+    }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val decodeDispatcher = Dispatchers.IO.limitedParallelism(2)
@@ -236,10 +257,16 @@ fun AsyncDrawableImage(
     }
 
     if (targetWidthDp != null && targetHeightDp != null) {
-        val reqWidthPx = with(density) { AsyncDrawableBitmapCache.bucketPx(targetWidthDp.toPx().roundToInt()) }
-        val reqHeightPx = with(density) { AsyncDrawableBitmapCache.bucketPx(targetHeightDp.toPx().roundToInt()) }
+        var measuredSize by remember { mutableStateOf(IntSize.Zero) }
+        val targetWidthPx = with(density) { targetWidthDp.toPx().roundToInt() }
+        val targetHeightPx = with(density) { targetHeightDp.toPx().roundToInt() }
+        val clampedWidthPx = if (measuredSize.width > 0) minOf(targetWidthPx, measuredSize.width) else targetWidthPx
+        val clampedHeightPx = if (measuredSize.height > 0) minOf(targetHeightPx, measuredSize.height) else targetHeightPx
+        val reqWidthPx = AsyncDrawableBitmapCache.bucketPx(clampedWidthPx)
+        val reqHeightPx = AsyncDrawableBitmapCache.bucketPx(clampedHeightPx)
         Box(
             modifier = modifier
+                .onSizeChanged { measuredSize = it }
                 .background(placeholderColor)
                 .then(semanticsModifier),
         ) {

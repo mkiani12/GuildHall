@@ -1,0 +1,71 @@
+name: Run Android Unit Tests & Prepare Firebase Config
+description: Runs optional compliance gate, full Android JVM/Robolectric unit test suite, optional unit test report upload, and post-test Firebase config materialization
+inputs:
+  run-compliance-gate:
+    description: Whether to run ContributingGuideComplianceTest fail-fast before the full suite
+    required: false
+    default: "false"
+  upload-unit-test-report:
+    description: Whether to upload app/build/reports/tests/testDebugUnitTest/ even on failure
+    required: false
+    default: "false"
+  google-services-json-base64:
+    description: Base64-encoded app/google-services.json secret
+    required: false
+    default: ""
+  require-firebase-config:
+    description: Fail when neither secret nor existing app/google-services.json is available
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Run GuildHall Compliance Gate (fail-fast)
+      if: inputs.run-compliance-gate == 'true'
+      shell: bash
+      run: >-
+        "$GRADLE_CMD" :app:testDebugUnitTest
+        --tests "com.example.ContributingGuideComplianceTest"
+        -Dorg.gradle.jvmargs="$GRADLE_JVM_ARGS"
+        -Dorg.gradle.workers.max="$GRADLE_MAX_WORKERS"
+        --console=plain
+        --stacktrace
+
+    - name: Run unit test gate
+      shell: bash
+      run: >-
+        "$GRADLE_CMD" :app:testDebugUnitTest
+        -Dorg.gradle.jvmargs="$GRADLE_JVM_ARGS"
+        -Dorg.gradle.workers.max="$GRADLE_MAX_WORKERS"
+        --console=plain
+        --stacktrace
+
+    - name: Upload unit test report
+      if: always() && inputs.upload-unit-test-report == 'true'
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: unit-test-report
+        path: app/build/reports/tests/testDebugUnitTest/
+        if-no-files-found: ignore
+
+    - name: Materialize Firebase config for release build
+      shell: bash
+      env:
+        GOOGLE_SERVICES_JSON_BASE64: ${{ inputs.google-services-json-base64 }}
+        REQUIRE_FIREBASE_CONFIG: ${{ inputs.require-firebase-config }}
+      run: |
+        # Only after unit tests: the Robolectric suite expects to run without
+        # Firebase config (see ExampleRobolectricTest) and hangs when live
+        # Firebase services initialize during the test gate.
+        if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 -d > app/google-services.json
+          echo "Wrote app/google-services.json"
+        elif [ -s app/google-services.json ]; then
+          echo "Using existing app/google-services.json"
+        elif [ "$REQUIRE_FIREBASE_CONFIG" = "true" ]; then
+          echo "::error::GOOGLE_SERVICES_JSON_BASE64 secret is required for release builds (app/google-services.json is missing)." >&2
+          exit 1
+        else
+          echo "GOOGLE_SERVICES_JSON_BASE64 not set; building without Firebase config."
+        fi

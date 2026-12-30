@@ -269,14 +269,18 @@ fun DowItemActionSheet(
                         )
                     }
                 } else {
-                    val useTargets = if (item.playEffect == DowPlayEffect.REMOVE_DESPAIR) {
-                        living.filter { it.despair > 0 }
-                    } else {
-                        living
+                    val useTargets = when (item.playEffect) {
+                        DowPlayEffect.HEAL_WOUND -> living.filter { it.wounds > 0 || it.frostbite > 0 }
+                        DowPlayEffect.REMOVE_DESPAIR -> living.filter { it.despair > 0 }
+                        else -> living
                     }
                     val disabledReason = when {
                         !isMyTurn -> notYourTurn
                         useCopy.needsSurvivor && living.isEmpty() -> noLivingSurvivor
+                        item.playEffect == DowPlayEffect.HEAL_WOUND && useTargets.isEmpty() -> strings.t(
+                            "None of your living survivors have wounds or frostbite.",
+                            "هیچ‌یک از بازمانده‌های زنده شما زخم یا سرمازدگی ندارد.",
+                        )
                         item.playEffect == DowPlayEffect.REMOVE_DESPAIR && useTargets.isEmpty() -> strings.t(
                             "None of your living survivors have despair.",
                             "هیچ‌یک از بازمانده‌های زنده شما نشانه ناامیدی ندارد.",
@@ -375,10 +379,12 @@ fun DowItemActionSheet(
             )
 
             if (picker != null) {
-                val pickerSurvivors = if (picker == DowItemSheetPicker.USE && item.playEffect == DowPlayEffect.REMOVE_DESPAIR) {
-                    living.filter { it.despair > 0 }
-                } else {
-                    living
+                val pickerSurvivors = when {
+                    picker == DowItemSheetPicker.USE && item.playEffect == DowPlayEffect.HEAL_WOUND ->
+                        living.filter { it.wounds > 0 || it.frostbite > 0 }
+                    picker == DowItemSheetPicker.USE && item.playEffect == DowPlayEffect.REMOVE_DESPAIR ->
+                        living.filter { it.despair > 0 }
+                    else -> living
                 }
                 DowItemTargetPicker(
                     living = pickerSurvivors,

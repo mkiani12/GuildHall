@@ -7,16 +7,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
-- **Dead of Winter**: Require choosing a living survivor with despair when playing Antidote (`REMOVE_DESPAIR`) instead of silently targeting any survivor; guard `HEAL_WOUND` and `REMOVE_DESPAIR` against invalid/dead/unaffected targets in `DowEngine`; clarify `raxxon_log` draw copy to explicitly reference the Raxxon deck.
-- **Power Grid**: Render the inactive-region veil in a single boolean-unioned path (`Union(inactive) - Union(active)`) so overlapping regions never double-darken or tint active cities; gate all Fabled Expansion rule effects behind `PowerGridModule.FABLED in state.modules`; emit bilingual `PowerGridLogTone.STEP` logs on Step 3 transitions.
-- **Monopoly**: Handle multi-creditor `PayEach` bankruptcy liquidations cleanly by returning Get Out of Jail Free cards to their decks, distributing liquidation proceeds across remaining creditors, logging `FEE_SETTLEMENT` ledger entries, and keeping `rentCollected` strictly for rent payments.
-- **UI & Image Loading**: Bypass `BoxWithConstraints` subcomposition in `AsyncDrawableImage` when explicit `targetWidthDp`/`targetHeightDp` are supplied, add a Robolectric-only opt-in sync-decode flag for screenshot review tests with distinct-pixel assertions, and remove 40 stale `painterResource` imports.
+- **Dead of Winter**: Require choosing a living afflicted survivor when playing Medicine (`HEAL_WOUND`) or Antidote (`REMOVE_DESPAIR`) cards and reject plays before consuming the card when no living survivor has wounds, frostbite, or despair; honor `Raxxon Serum`'s 2-wound heal budget; align Medicine/Antidote card copy to player-owned survivors; clarify `raxxon_log` copy to reference the Raxxon deck with consistent Persian spelling (`راکسون`).
+- **Power Grid**: Render the inactive-region veil in a single boolean-unioned path (`Union(inactive) - Union(active)`) sharing production reserved map rects; gate all Fabled Expansion engine, network, and UI banner/panel code behind `PowerGridModule.FABLED in state.modules`; emit bilingual EN/FA `PowerGridLogTone.STEP` logs on Step 3 transitions.
+- **Monopoly**: Handle multi-creditor `PayEach` bankruptcy liquidations cleanly by returning Get Out of Jail Free cards to their origin decks, distributing liquidation proceeds pro-rata across remaining creditors, emitting `FEE_SETTLEMENT` ledger entries across all non-rent payouts (`PayEach`, queued `CollectFromEach`, non-rent settlements, and mortgage transfer fees), and keeping `rentCollected` strictly for rent payments.
+- **UI & Image Loading**: Bypass `BoxWithConstraints` subcomposition in `AsyncDrawableImage` when explicit `targetWidthDp`/`targetHeightDp` are supplied while clamping to measured layout bounds via `onSizeChanged`; isolate Robolectric opt-in sync decode via `ThreadLocal` with tiny- and large-token pixel assertions; remove all 40 stale `painterResource` imports.
 
 ### Changed
-- **Code Hygiene**: Removed 6 verified zero-caller public composables and ~2,225 lines of unreachable private procedural Canvas token fallback code from Dead of Winter art files.
-- **CI/CD & Supply Chain**: Extracted shared `.github/actions/run-firestore-rules` and `.github/actions/setup-android-build` composite actions used by both `android-ci.yml` and `release.yml`, pinned `distributionSha256Sum` in `gradle-wrapper.properties`, and added `.github/dependabot.yml`.
+- **Code Hygiene**: Removed 11 verified zero-caller public symbols (`MissionRewardHistoryDialog`, `DowCrossroadsDialog`, `DowExileVoteDialog`, `RecentMatchesDashboardCard`, `GuildHallSettingsScreen`, `GitHubUpdateAvailableDialog`, `DowBoardCrossroadsBanner`, `RiskBattleLogSheet`, `DailyMissionsDashboardSection` with its private-only helpers, `computeEdgeFanCenter`, and `ThemeModeTogglePill`) plus 2,288 deleted lines (net 2,277) of unreachable private procedural Canvas token fallback code from Dead of Winter art files (`DowMapTokenArt.kt` and `DowSurvivorConditionArt.kt`).
+- **CI/CD & Supply Chain**: Extracted four shared composite actions (`.github/actions/run-firestore-rules`, `setup-android-build`, `run-android-tests-and-firebase`, and `run-android-lint-and-upload`) shared by both `android-ci.yml` and `release.yml`, pinned `distributionSha256Sum` in `gradle-wrapper.properties`, and tuned `.github/dependabot.yml` with pinned-toolchain ignore rules and minor/patch grouping.
 
-## [1.8.1] - 2026-04-16
+## [1.8.2] - 2026-12-28
+
+### Fixed
+- Resolved Android Release Lint `ResourceType` error in `AsyncDrawableImage.kt` and migrated the final four synchronous `painterResource(` token decodes to `AsyncDrawableImage` (0 `painterResource` calls remaining).
+- Added exhaustive 35-template Firestore security rules validation (`firestore.test.js` Test #42), Power Grid multi-map active-region contiguity and fallback bot auction checks, and Dead of Winter `raxxon_pill` survivor selection and bot `REQUEST_CARD` exposure roll propagation.
+
+## [1.8.1] - 2026-12-22
 
 ### Added
 - 12-game tabletop suite (`catan`, `chinatown`, `deadofwinter`, `haftkhabis`, `hearts`, `hokm`, `mars`, `monopoly`, `powergrid`, `risk`, `shelem`, `wingspan`) with Pass-and-Play, Offline Nearby Connections, and Firestore Online multiplayer modes.

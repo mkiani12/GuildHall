@@ -64,8 +64,7 @@ class DowSurvivorConditionArtReviewTest {
 
     @Test
     fun contactSheetRendersConditionArtAtAllSizes() {
-        AsyncDrawableBitmapCache.allowSyncTestDecodeInRobolectric = true
-        try {
+        AsyncDrawableBitmapCache.withSyncTestDecodeInRobolectric {
             composeTestRule.setContent {
                 GuildHallTheme(darkTheme = true) {
                     ConditionArtReviewSheet(sheetTag)
@@ -93,21 +92,23 @@ class DowSurvivorConditionArtReviewTest {
             val view = composeTestRule.activity.window.decorView
             val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bitmap))
-            for (tag in listOf("bleed_48", "frostbite_48")) {
+            for (tag in listOf("bleed_48", "frostbite_48", "bleed_16", "frostbite_16")) {
                 val rect = composeTestRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow
                 val distinctColors = HashSet<Int>()
                 val x0 = rect.left.toInt().coerceIn(0, bitmap.width - 1)
                 val x1 = rect.right.toInt().coerceIn(x0 + 1, bitmap.width)
                 val y0 = rect.top.toInt().coerceIn(0, bitmap.height - 1)
                 val y1 = rect.bottom.toInt().coerceIn(y0 + 1, bitmap.height)
-                for (y in y0 until y1 step 2) {
-                    for (x in x0 until x1 step 2) {
+                val step = if (tag.endsWith("_16")) 1 else 2
+                for (y in y0 until y1 step step) {
+                    for (x in x0 until x1 step step) {
                         distinctColors.add(bitmap.getPixel(x, y))
                     }
                 }
+                val minColors = if (tag.endsWith("_16")) 6 else 10
                 assertTrue(
-                    "Expected rendered condition token bitmap art for $tag (>=10 distinct colors), got ${distinctColors.size}",
-                    distinctColors.size >= 10,
+                    "Expected rendered condition token bitmap art for $tag (>=$minColors distinct colors), got ${distinctColors.size}",
+                    distinctColors.size >= minColors,
                 )
             }
             val outDir = File(System.getProperty("user.dir"), "build/screenshots").apply { mkdirs() }
@@ -117,8 +118,6 @@ class DowSurvivorConditionArtReviewTest {
             }
             assertTrue("Screenshot was not written: ${outFile.absolutePath}", outFile.exists() && outFile.length() > 0)
             println("DOW_CONDITION_ART_REVIEW screenshot=${outFile.absolutePath} size=${view.width}x${view.height}")
-        } finally {
-            AsyncDrawableBitmapCache.allowSyncTestDecodeInRobolectric = false
         }
     }
 }

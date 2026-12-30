@@ -705,7 +705,18 @@ object MonopolyEngine {
                     }
                 }
                 if (totalCollected > 0) {
+                    val collectorName = next.playerById(playerId)?.name ?: "Player"
                     next = updatePlayer(next, playerId) { it.copy(cash = it.cash + totalCollected) }
+                    next = appendTransaction(
+                        state = next,
+                        kind = MonopolyTransactionKind.FEE_SETTLEMENT,
+                        actorId = playerId,
+                        amount = totalCollected,
+                        summaryEn = "$collectorName collected $$totalCollected from players",
+                        summaryFa = "$collectorName مبلغ $totalCollected دلار از بازیکنان دریافت کرد",
+                        detailEn = spec.titleEn,
+                        detailFa = spec.titleFa,
+                    )
                 }
                 if (shortfallDebtors.isEmpty()) {
                     next.copy(phase = postPhase.name)
@@ -730,9 +741,22 @@ object MonopolyEngine {
                 val totalDue = others.size * effect.amount
                 val currentCash = next.playerById(playerId)?.cash ?: 0
                 if (currentCash >= totalDue) {
+                    val payerName = next.playerById(playerId)?.name ?: "Player"
                     next = updatePlayer(next, playerId) { it.copy(cash = it.cash - totalDue) }
                     for (other in others) {
                         next = updatePlayer(next, other.id) { it.copy(cash = it.cash + effect.amount) }
+                    }
+                    if (totalDue > 0) {
+                        next = appendTransaction(
+                            state = next,
+                            kind = MonopolyTransactionKind.FEE_SETTLEMENT,
+                            actorId = playerId,
+                            amount = totalDue,
+                            summaryEn = "$payerName paid $${effect.amount} to each player",
+                            summaryFa = "$payerName مبلغ ${effect.amount} دلار به هر بازیکن پرداخت کرد",
+                            detailEn = spec.titleEn,
+                            detailFa = spec.titleFa,
+                        )
                     }
                     next.copy(phase = postPhase.name)
                 } else {
@@ -1491,6 +1515,17 @@ object MonopolyEngine {
                 next = updatePlayer(next, nextDebtorId) { it.copy(cash = it.cash - debt.amount) }
                 next = updatePlayer(next, creditorId) { it.copy(cash = it.cash + debt.amount) }
                 val creditorName = next.playerById(creditorId)?.name ?: "Player"
+                next = appendTransaction(
+                    state = next,
+                    kind = MonopolyTransactionKind.FEE_SETTLEMENT,
+                    actorId = nextDebtorId,
+                    counterpartyId = creditorId,
+                    amount = debt.amount,
+                    summaryEn = "${debtor.name} paid $${debt.amount} to $creditorName",
+                    summaryFa = "${debtor.name} مبلغ ${debt.amount} دلار به $creditorName پرداخت کرد",
+                    detailEn = debt.reasonEn,
+                    detailFa = debt.reasonFa,
+                )
                 next = appendLog(
                     next,
                     en = "${debtor.name} paid $${debt.amount} to $creditorName (${debt.reasonEn}).",
@@ -1618,6 +1653,20 @@ object MonopolyEngine {
                     getOutOfJailCards = it.getOutOfJailCards + debtor.getOutOfJailCards,
                     jailCardDecks = it.jailCardDecks + debtor.jailCardDecks,
                     rentCollected = if (debt.isRentDebt) it.rentCollected + liquidatedCash else it.rentCollected,
+                )
+            }
+            if (!debt.isRentDebt && liquidatedCash > 0) {
+                val creditorName = next.playerById(creditorId)?.name ?: "Creditor"
+                next = appendTransaction(
+                    state = next,
+                    kind = MonopolyTransactionKind.FEE_SETTLEMENT,
+                    actorId = playerId,
+                    counterpartyId = creditorId,
+                    amount = liquidatedCash,
+                    summaryEn = "${debtor.name} bankruptcy settled $$liquidatedCash to $creditorName",
+                    summaryFa = "تسویه ورشکستگی ${debtor.name} به مبلغ $liquidatedCash دلار به $creditorName",
+                    detailEn = debt.reasonEn,
+                    detailFa = debt.reasonFa,
                 )
             }
             if (paidTransferFee > 0) {

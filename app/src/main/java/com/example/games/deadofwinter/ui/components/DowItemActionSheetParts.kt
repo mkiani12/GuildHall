@@ -108,11 +108,22 @@ internal fun dowItemUseCopy(item: DowItemDef, strings: DowStrings): DowItemUseCo
         }
         DowPlayEffect.HEAL_WOUND -> DowItemUseCopy(
             icon = Icons.Default.Favorite,
-            title = strings.t("Heal a wound", "درمان یک زخم"),
-            explanation = strings.t(
-                "Choose one of your living survivors, remove 1 wound (or 1 frostbite first if present), then discard the card.",
-                "یکی از بازمانده‌های زنده خود را انتخاب کنید، ۱ زخم (یا ابتدا ۱ سرمازدگی در صورت وجود) را بردارید، سپس کارت را دور بیندازید.",
-            ),
+            title = if (value > 1) {
+                strings.t("Heal up to $n wounds", "درمان تا $n زخم")
+            } else {
+                strings.t("Heal a wound", "درمان یک زخم")
+            },
+            explanation = if (value > 1) {
+                strings.t(
+                    "Choose one of your wounded or frostbitten living survivors to remove up to $n wounds/frostbite (frostbite first), then discard the card.",
+                    "یکی از بازمانده‌های زنده زخمی یا سرمازده خود را انتخاب کنید تا حداکثر $n زخم یا سرمازدگی (ابتدا سرمازدگی) برداشته شود، سپس کارت را دور بیندازید.",
+                )
+            } else {
+                strings.t(
+                    "Choose one of your wounded or frostbitten living survivors, remove 1 wound (or 1 frostbite first if present), then discard the card.",
+                    "یکی از بازمانده‌های زنده زخمی یا سرمازده خود را انتخاب کنید، ۱ زخم (یا ابتدا ۱ سرمازدگی در صورت وجود) را بردارید، سپس کارت را دور بیندازید.",
+                )
+            },
             needsSurvivor = true,
         )
         DowPlayEffect.REMOVE_DESPAIR -> DowItemUseCopy(
@@ -175,20 +186,20 @@ internal fun dowItemUseCopy(item: DowItemDef, strings: DowStrings): DowItemUseCo
         DowPlayEffect.DRAW_ITEM -> if (item.id == "raxxon_pill" || item.id.startsWith("raxxon_pill_")) {
             DowItemUseCopy(
                 icon = Icons.Default.Inventory2,
-                title = strings.t("Take Raxxon pill — draw + exposure", "مصرف قرص رکسون — کشیدن کارت + خطرات"),
+                title = strings.t("Take Raxxon pill — draw + exposure", "مصرف قرص راکسون — کشیدن کارت + خطرات"),
                 explanation = strings.t(
                     "Choose one of your living survivors to take the pill: draw 1 Raxxon card and roll the Exposure Die for that survivor.",
-                    "یکی از بازمانده‌های زنده خود را برای مصرف قرص انتخاب کنید: ۱ کارت رکسون بکشید و تاس خطرات را برای آن بازمانده بیندازید.",
+                    "یکی از بازمانده‌های زنده خود را برای مصرف قرص انتخاب کنید: ۱ کارت راکسون بکشید و تاس خطرات را برای آن بازمانده بیندازید.",
                 ),
                 needsSurvivor = true,
             )
         } else if (item.id == "raxxon_log" || item.id.startsWith("raxxon_")) {
             DowItemUseCopy(
                 icon = Icons.Default.Inventory2,
-                title = strings.t("Draw from Raxxon", "کشیدن از دسته رکسون"),
+                title = strings.t("Draw from Raxxon", "کشیدن از دسته راکسون"),
                 explanation = strings.t(
                     "Draw 1 item from the Raxxon deck into your hand, then discard this card.",
-                    "۱ کالا از دسته رکسون به دست خود بکشید، سپس این کارت را دور بیندازید.",
+                    "۱ کالا از دسته راکسون به دست خود بکشید، سپس این کارت را دور بیندازید.",
                 ),
             )
         } else {

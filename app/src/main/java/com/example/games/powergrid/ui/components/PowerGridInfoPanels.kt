@@ -161,7 +161,11 @@ fun PowerGridOperatingNotePanel(
     modifier: Modifier = Modifier,
 ) {
     val step2Threshold = PowerGridRules.step2Threshold(state.players.size)
-    val fabled = PowerGridPlantCatalog.fabledCardById(state.fabledCardId)
+    val fabled = if (PowerGridModule.FABLED in state.modules) {
+        PowerGridPlantCatalog.fabledCardById(state.fabledCardId)
+    } else {
+        null
+    }
     PowerGridPanelSurface(modifier = modifier, accent = PowerGridTokens.Copper) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             PowerGridSectionLabel(
