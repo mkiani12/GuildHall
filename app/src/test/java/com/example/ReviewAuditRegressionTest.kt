@@ -2236,23 +2236,66 @@ class ReviewAuditRegressionTest {
             .map { it.replace("\u0000", "|").trim() }
             .toSet()
 
-        // 3. firestore.test.js ALL_35_TEMPLATES table (scoped strictly to the array declaration)
+        // 3. firestore.test.js ALL_35_TEMPLATES table (balanced bracket + string/comment aware extractor, SEC-01)
         val testJsText = testJsFile.readText()
-        val arrayBlockMatch = Regex(
-            """const\s+ALL_35_TEMPLATES\s*=\s*\[(.*?)\];""",
-            setOf(RegexOption.DOT_MATCHES_ALL),
-        ).find(testJsText)
-        assertNotNull("Could not locate const ALL_35_TEMPLATES = [...]; block in firestore.test.js", arrayBlockMatch)
+        val arrayBody = extractJsArrayLiteralBody(testJsText, "ALL_35_TEMPLATES")
+        assertNotNull("Could not locate const ALL_35_TEMPLATES = [...]; block in firestore.test.js", arrayBody)
         val jsEntryRegex = Regex(
             """\{\s*templateId:\s*"([^"]+)",\s*gameId:\s*"([^"]+)",\s*objectiveType:\s*"([^"]+)",\s*target:\s*(\d+),\s*coinReward:\s*(\d+)\s*,?\s*\}""",
             setOf(RegexOption.DOT_MATCHES_ALL),
         )
-        val jsTuples = jsEntryRegex.findAll(arrayBlockMatch!!.groupValues[1])
+        val jsTuples = jsEntryRegex.findAll(arrayBody!!)
             .map { m -> "${m.groupValues[1]}|${m.groupValues[2]}|${m.groupValues[3]}|${m.groupValues[4]}|${m.groupValues[5]}" }
             .toSet()
 
         assertEquals("SEC-01: firestore.rules mission catalog must match Kotlin DailyMissionCatalog 100%", kotlinTuples, rulesTuples)
         assertEquals("SEC-01: firestore.test.js ALL_35_TEMPLATES must match Kotlin DailyMissionCatalog 100%", kotlinTuples, jsTuples)
+    }
+
+    private fun extractJsArrayLiteralBody(source: String, declarationName: String): String? {
+        val declMatch = Regex("""const\s+$declarationName\s*=\s*\[""").find(source) ?: return null
+        val openBracket = declMatch.range.last
+        var depth = 0
+        var i = openBracket
+        var quote: Char? = null
+        while (i < source.length) {
+            val c = source[i]
+            val next = source.getOrNull(i + 1)
+            if (quote != null) {
+                if (c == '\\') {
+                    i += 2
+                    continue
+                }
+                if (c == quote) {
+                    quote = null
+                }
+                i++
+                continue
+            }
+            if (c == '/' && next == '/') {
+                i += 2
+                while (i < source.length && source[i] != '\n') i++
+                continue
+            }
+            if (c == '/' && next == '*') {
+                i += 2
+                while (i + 1 < source.length && !(source[i] == '*' && source[i + 1] == '/')) i++
+                i += 2
+                continue
+            }
+            when (c) {
+                '\'', '"', '`' -> quote = c
+                '[' -> depth++
+                ']' -> {
+                    depth--
+                    if (depth == 0) {
+                        return source.substring(openBracket + 1, i)
+                    }
+                }
+            }
+            i++
+        }
+        return null
     }
 
     @Test
@@ -2272,6 +2315,23 @@ class ReviewAuditRegressionTest {
         assertTrue(antidoteCopyEn.explanation.contains("despair", ignoreCase = true))
         assertTrue("GAME-06: Antidote description must align with any of your survivors", antidote.text.contains("one of your survivors", ignoreCase = true))
         assertTrue("GAME-06: Medicine description must align with any of your survivors", medicine.text.contains("one of your survivors", ignoreCase = true))
+
+        // GAME-02 (Pass 19): Every HEAL_WOUND / REMOVE_DESPAIR catalog item (including Trauma Field Pack) aligns EN/FA copy and frostbite-aware use-sheet titles
+        val allAfflictionItems = DowItems.catalog.filter {
+            it.playEffect == DowPlayEffect.HEAL_WOUND || it.playEffect == DowPlayEffect.REMOVE_DESPAIR
+        }
+        assertTrue("Expected at least 5 affliction-healing item copies in catalog", allAfflictionItems.size >= 5)
+        for (item in allAfflictionItems) {
+            assertTrue("GAME-02: ${item.id} EN text must target one of your survivors", item.text.contains("one of your survivors", ignoreCase = true))
+            assertFalse("GAME-02: ${item.id} EN text must not claim 'at your location'", item.text.contains("at your location", ignoreCase = true))
+            assertTrue("GAME-02: ${item.id} FA text must target یکی از بازمانده‌های خود", item.textFa.contains("یکی از بازمانده‌های خود"))
+            if (item.playEffect == DowPlayEffect.HEAL_WOUND) {
+                val enCopy = com.example.games.deadofwinter.ui.components.dowItemUseCopy(item, stringsEn)!!
+                val faCopy = com.example.games.deadofwinter.ui.components.dowItemUseCopy(item, stringsFa)!!
+                assertTrue("GAME-02: ${item.id} EN sheet title must mention frostbite", enCopy.title.contains("frostbite", ignoreCase = true))
+                assertTrue("GAME-02: ${item.id} FA sheet title must mention سرمازدگی", faCopy.title.contains("سرمازدگی"))
+            }
+        }
 
         // GAME-03 UI metadata: Raxxon Serum (effectValue = 2) communicates up to 2 wounds/frostbite
         assertEquals(2, serum.effectValue)
@@ -2524,6 +2584,71 @@ class ReviewAuditRegressionTest {
         assertTrue(discardRes.error ?: "discard failed", discardRes.ok)
         assertNull(discardRes.state.pendingDiscardPlayerId)
         assertEquals(4, discardRes.state.playerById("p0")!!.plants.size)
+    }
+
+    @Test
+    fun pass19Game06PowerGridBureaucracyFabledReplenishmentGating() {
+        val seats = listOf(
+            PowerGridSeatConfig(id = "f0", name = "Alice", avatarId = 0, colorHex = 0xFFE53935, isBot = false),
+            PowerGridSeatConfig(id = "f1", name = "Bob", avatarId = 1, colorHex = 0xFF1E88E5, isBot = false),
+        )
+        val base = PowerGridEngine.createMatch(
+            matchId = "pg_pass19_fabled_refill",
+            seed = 616L,
+            map = PowerGridMap.GERMANY,
+            modules = emptySet(),
+            seats = seats,
+        )
+        // Drain coal slots so replenishment has full headroom (none capped out).
+        val drainedSlots = base.resourceSlots + (
+            PowerGridResource.COAL to (base.resourceSlots[PowerGridResource.COAL]?.mapValues { 0 } ?: emptyMap())
+        )
+        val bureaucracyBase = base.copy(
+            step = 1,
+            phase = PowerGridPhase.BUREAUCRACY,
+            turnOrder = listOf("f0", "f1"),
+            phasePlayerIndex = 1,
+            resourceSlots = drainedSlots,
+            players = base.players.map { it.copy(cities = emptySet(), plants = emptyList()) },
+        )
+
+        fun totalCoal(state: com.example.games.powergrid.model.PowerGridMatchState): Int =
+            state.resourceSlots[PowerGridResource.COAL]?.values?.sum() ?: 0
+
+        val baselineRes = PowerGridEngine.applyAction(
+            bureaucracyBase.copy(modules = emptySet(), fabledCardId = null),
+            PowerGridAction.ResolveBureaucracy("f1"),
+        )
+        assertTrue(baselineRes.error ?: "baseline bureaucracy failed", baselineRes.ok)
+        val baselineCoal = totalCoal(baselineRes.state)
+        assertTrue("Expected positive baseline Coal replenishment", baselineCoal > 0)
+
+        // Stale coal_windfall with FABLED disabled must have zero effect on Coal replenishment
+        val staleDisabledRes = PowerGridEngine.applyAction(
+            bureaucracyBase.copy(modules = emptySet(), fabledCardId = "coal_windfall"),
+            PowerGridAction.ResolveBureaucracy("f1"),
+        )
+        assertTrue(staleDisabledRes.error ?: "stale disabled bureaucracy failed", staleDisabledRes.ok)
+        assertEquals(
+            "GAME-06: Stale fabledCardId must NOT alter Bureaucracy replenishment when FABLED is disabled",
+            baselineCoal,
+            totalCoal(staleDisabledRes.state),
+        )
+
+        // Enabled FABLED with coal_windfall (+1 coal per round) adds exactly 1 extra Coal unit
+        val enabledRes = PowerGridEngine.applyAction(
+            bureaucracyBase.copy(
+                modules = setOf(com.example.games.powergrid.model.PowerGridModule.FABLED),
+                fabledCardId = "coal_windfall",
+            ),
+            PowerGridAction.ResolveBureaucracy("f1"),
+        )
+        assertTrue(enabledRes.error ?: "enabled bureaucracy failed", enabledRes.ok)
+        assertEquals(
+            "GAME-06: Enabled FABLED coal_windfall must add +1 Coal during Bureaucracy replenishment",
+            baselineCoal + 1,
+            totalCoal(enabledRes.state),
+        )
     }
 }
 

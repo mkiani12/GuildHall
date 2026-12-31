@@ -78,7 +78,7 @@ fun abilityFamilyAccent(family: DowAbilityFamily): Color = when (family) {
     DowAbilityFamily.OTHER -> DeadOfWinterPalette.SnowdriftPaper
 }
 
-fun abilityFamilyLabel(family: DowAbilityFamily, strings: DowStrings): String = when (family) {
+private fun abilityFamilyLabel(family: DowAbilityFamily, strings: DowStrings): String = when (family) {
     DowAbilityFamily.STRIKE -> strings.t("Strike", "ضربه")
     DowAbilityFamily.MEND -> strings.t("Mend", "مداوا")
     DowAbilityFamily.SCAVENGE -> strings.t("Scavenge", "تهیه")

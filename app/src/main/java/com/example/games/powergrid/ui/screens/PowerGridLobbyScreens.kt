@@ -379,7 +379,9 @@ fun PowerGridSetupScreen(
             add(localized.seatsSummary(uiState.seats.size))
             val botText = localized.botSummary(botLevels)
             if (botText.isNotBlank()) add(botText)
-            PowerGridPlantCatalog.fabledCardById(uiState.selectedFabledCardId)?.let { add(localized.fabledCard(it)) }
+            if (PowerGridModule.FABLED in uiState.modules) {
+                PowerGridPlantCatalog.fabledCardById(uiState.selectedFabledCardId)?.let { add(localized.fabledCard(it)) }
+            }
         }
     }
 

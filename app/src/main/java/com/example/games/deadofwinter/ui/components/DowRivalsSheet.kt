@@ -63,46 +63,6 @@ import com.example.games.deadofwinter.model.DowPlayerState
 import com.example.games.deadofwinter.ui.DowStrings
 
 /**
- * Compact launcher for the read-only Rivals dossier.
- *
- * Uses a 48dp accessible touch target around the 40dp circular badge so it stays visually crisp
- * on the HUD rail while meeting Material 3 touch-target accessibility requirements.
- */
-@Composable
-fun DowRivalsLauncherButton(
-    strings: DowStrings,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val haptics = rememberBoardHaptics()
-    IconButton(
-        onClick = {
-            haptics.cardTap()
-            onClick()
-        },
-        modifier = modifier
-            .size(48.dp)
-            .testTag("dow_rivals_btn"),
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-            border = BorderStroke(1.dp, BurnishedGold.copy(alpha = 0.65f)),
-            modifier = Modifier.size(40.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Default.Groups,
-                    contentDescription = strings.rivalsOpen,
-                    tint = BurnishedGoldBright,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
-        }
-    }
-}
-
-/**
  * Read-only "Rivals" dossier modelled on Terraforming Mars' rivals intel dialog.
  *
  * Privacy contract:

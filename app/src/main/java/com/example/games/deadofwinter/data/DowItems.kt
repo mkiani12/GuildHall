@@ -287,8 +287,8 @@ object DowItems {
         Template(
             "scav_trauma_field_pack", "Trauma Field Pack", "بسته ترومای میدانی", DowSet.BASE, DowItemKind.MEDICINE,
             listOf(DowSymbol.MEDICINE), DowPlayEffect.HEAL_WOUND, 2,
-            textEn = "Play to heal up to 2 wounds on a survivor at your location.",
-            textFa = "بازی کنید تا حداکثر ۲ زخم یک بازمانده را درمان کنید.",
+            textEn = "Play to remove up to 2 wound or frostbite tokens from one of your survivors.",
+            textFa = "بازی کنید تا حداکثر ۲ نشانه زخم یا سرمازدگی را از یکی از بازمانده‌های خود بردارید.",
             counts = mapOf("SCAVENGER" to 2),
         ),
         Template(

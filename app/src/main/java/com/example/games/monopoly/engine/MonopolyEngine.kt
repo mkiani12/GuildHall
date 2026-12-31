@@ -1473,8 +1473,20 @@ object MonopolyEngine {
                     detailFa = debt.reasonFa,
                 )
             }
-        } else if (next.config.freeParkingJackpotEnabled) {
-            next = next.copy(freeParkingPot = next.freeParkingPot + effectiveAmount)
+        } else {
+            if (next.config.freeParkingJackpotEnabled) {
+                next = next.copy(freeParkingPot = next.freeParkingPot + effectiveAmount)
+            }
+            next = appendTransaction(
+                state = next,
+                kind = MonopolyTransactionKind.FEE_SETTLEMENT,
+                actorId = playerId,
+                amount = effectiveAmount,
+                summaryEn = "${debtor.name} paid $$effectiveAmount to Bank (${debt.reasonEn})",
+                summaryFa = "${debtor.name} مبلغ $effectiveAmount دلار به بانک پرداخت کرد (${debt.reasonFa})",
+                detailEn = debt.reasonEn,
+                detailFa = debt.reasonFa,
+            )
         }
         next = next.copy(
             pendingDebt = null,
@@ -1569,7 +1581,11 @@ object MonopolyEngine {
             debt.amount
         }
         if (debtor.cash >= effectiveDebtAmount || calculateLiquidationValue(state, playerId) >= effectiveDebtAmount) return state
-        val creditorId = debt.creditorId
+        val creditorId = debt.creditorId ?: if (debt.payEachOtherAmount > 0 && payEachOthers.size == 1) {
+            payEachOthers.first().id
+        } else {
+            null
+        }
 
         val updatedProps = state.properties.toMutableMap()
         var bankHouses = state.bankHousesRemaining
@@ -1737,6 +1753,18 @@ object MonopolyEngine {
                 actorId = playerId,
             )
         } else {
+            if (liquidatedCash > 0) {
+                next = appendTransaction(
+                    state = next,
+                    kind = MonopolyTransactionKind.FEE_SETTLEMENT,
+                    actorId = playerId,
+                    amount = liquidatedCash,
+                    summaryEn = "${debtor.name} bankruptcy surrendered $$liquidatedCash to Bank",
+                    summaryFa = "ورشکستگی ${debtor.name} مبلغ $liquidatedCash دلار به بانک تسلیم شد",
+                    detailEn = debt.reasonEn,
+                    detailFa = debt.reasonFa,
+                )
+            }
             next = appendLog(
                 next,
                 en = "${debtor.name} declared bankruptcy to the Bank!",
@@ -1893,6 +1921,19 @@ object MonopolyEngine {
                 }
             } else if (addToFreeParking && next.config.freeParkingJackpotEnabled) {
                 next = next.copy(freeParkingPot = next.freeParkingPot + amount)
+            }
+            if (creditorId == null || !isRent) {
+                next = appendTransaction(
+                    state = next,
+                    kind = MonopolyTransactionKind.FEE_SETTLEMENT,
+                    actorId = debtorId,
+                    counterpartyId = creditorId,
+                    amount = amount,
+                    summaryEn = "${debtor.name} paid $$amount ($reasonEn)",
+                    summaryFa = "${debtor.name} مبلغ $amount دلار پرداخت کرد ($reasonFa)",
+                    detailEn = reasonEn,
+                    detailFa = reasonFa,
+                )
             }
             next = next.copy(phase = returnPhase.name)
             return appendLog(

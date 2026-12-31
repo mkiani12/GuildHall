@@ -64,14 +64,6 @@ val ClanColors = listOf(
     Color(0xFF6A2C70), // 4: Orchid Plum
 )
 
-val ClanNames = listOf(
-    "Crimson",
-    "Jade",
-    "Cobalt",
-    "Gold",
-    "Plum",
-)
-
 fun clanColor(colorIndex: Int): Color {
     return ClanColors[colorIndex.coerceIn(0, ClanColors.lastIndex)]
 }

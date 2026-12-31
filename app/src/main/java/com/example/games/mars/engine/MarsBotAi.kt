@@ -18,8 +18,6 @@ import com.example.games.mars.model.MarsResourceType
 import com.example.games.mars.model.MarsStandardProject
 import com.example.games.mars.model.MarsTileType
 
-typealias MarsSmartBotEngine = MarsBotAi
-
 /**
  * Strategic AI opponent for Terraforming Mars.
  * Evaluates corporation synergy, card ROI, draft picks, optimal Tharsis hex positioning,

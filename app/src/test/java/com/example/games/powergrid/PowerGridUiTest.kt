@@ -43,6 +43,7 @@ import com.example.games.powergrid.viewmodel.PowerGridSessionViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -51,9 +52,12 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.toArgb
+import com.example.core.theme.PowerGridPalette
 import com.example.games.powergrid.engine.PowerGridMapGraph
 import com.example.games.powergrid.model.PowerGridOwnedPlant
 import com.example.games.powergrid.ui.components.buildInactiveRegionVeilPathForMap
+import com.example.games.powergrid.viewmodel.PowerGridUiState
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -614,8 +618,17 @@ class PowerGridUiTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun inactiveRegionVeilPathExcludesActiveRegionCenters() {
-        val graph = PowerGridMapGraph.forMap(PowerGridMap.GERMANY)
-        val activeRegions = setOf(0, 1, 2)
+        val match = PowerGridEngine.createMatch(
+            matchId = "pg_veil_engine_regions",
+            seed = 77L,
+            map = PowerGridMap.GERMANY,
+            seats = listOf(
+                PowerGridSeatConfig("v0", "Alice", 0, 0xFFE08A3C, isBot = false),
+                PowerGridSeatConfig("v1", "Bob", 1, 0xFF3C9AA3, isBot = true),
+            ),
+        )
+        val graph = PowerGridMapGraph.forMap(match.map)
+        val activeRegions = match.activeRegionIndices
         val veilPath = buildInactiveRegionVeilPathForMap(graph, activeRegions)
         assertNotNull("Expected non-null veil path when inactive regions exist", veilPath)
 
@@ -624,8 +637,10 @@ class PowerGridUiTest {
         val height = 700
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
+        val fillColor = PowerGridPalette.MapPaper.copy(alpha = 0.62f).toArgb()
+        val expectedFillAlpha = android.graphics.Color.alpha(fillColor)
         val paint = Paint().apply {
-            color = android.graphics.Color.argb(120, 16, 24, 32)
+            color = fillColor
             style = Paint.Style.FILL
             isAntiAlias = false
         }
@@ -650,27 +665,28 @@ class PowerGridUiTest {
         val veiledInactiveCount = inactiveCities.count { city ->
             val px = (40f + city.x * 920f).toInt().coerceIn(0, width - 1)
             val py = (40f + city.y * 620f).toInt().coerceIn(0, height - 1)
-            android.graphics.Color.alpha(bitmap.getPixel(px, py)) == 120
+            android.graphics.Color.alpha(bitmap.getPixel(px, py)) == expectedFillAlpha
         }
         assertTrue(
             "Expected majority of inactive cities to be covered by single-pass veil (got $veiledInactiveCount/${inactiveCities.size})",
             veiledInactiveCount >= inactiveCities.size / 2,
         )
 
-        // Verify zero double-compounded overlap alpha anywhere on the canvas (every pixel).
+        // Verify zero double-compounded overlap alpha anywhere on the canvas (every pixel, step 1).
         var maxAlpha = 0
         for (y in 0 until height) {
             for (x in 0 until width) {
                 val a = android.graphics.Color.alpha(bitmap.getPixel(x, y))
-                assertTrue("Veil must never double-darken overlapping regions (found alpha=$a at $x,$y)", a == 0 || a == 120)
+                assertTrue("Veil must never double-darken overlapping regions (found alpha=$a at $x,$y)", a == 0 || a == expectedFillAlpha)
                 if (a > maxAlpha) maxAlpha = a
             }
         }
-        assertEquals(120, maxAlpha)
+        assertEquals(expectedFillAlpha, maxAlpha)
 
-        // Also draw the production 2.4px Round-join stroke pass and verify active city centers remain un-tinted.
+        // Draw the exact production 2.4px Round-join Paper(0.82f) stroke pass and verify active city centers remain un-tinted.
+        val strokeColor = PowerGridPalette.MapPaper.copy(alpha = 0.82f).toArgb()
         val strokePaint = Paint().apply {
-            color = android.graphics.Color.argb(180, 180, 190, 200)
+            color = strokeColor
             style = Paint.Style.STROKE
             strokeWidth = 2.4f
             strokeJoin = Paint.Join.ROUND
@@ -682,7 +698,7 @@ class PowerGridUiTest {
             val py = (40f + city.y * 620f).toInt().coerceIn(0, height - 1)
             val alpha = android.graphics.Color.alpha(bitmap.getPixel(px, py))
             assertEquals(
-                "Active city ${city.name} (region ${city.regionIndex}) must not be tinted by veil stroke",
+                "Active city ${city.name} (region ${city.regionIndex}) must not be tinted by production veil stroke",
                 0,
                 alpha,
             )
@@ -733,6 +749,68 @@ class PowerGridUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("powergrid_fabled_banner").assertIsDisplayed()
         assertTrue(composeTestRule.onAllNodesWithText(cardTitle, substring = true).fetchSemanticsNodes().size >= 2)
+    }
+
+    @Test
+    fun lobbySummaryAndResumeClearStaleFabledCardWhenFabledDisabled() {
+        val context: android.content.Context = ApplicationProvider.getApplicationContext()
+        val store = ActiveMatchPersistenceStore(context)
+        val staleSaved = PowerGridEngine.createMatch(
+            matchId = "saved_pg_stale_fabled",
+            seed = 808L,
+            map = PowerGridMap.GERMANY,
+            modules = emptySet(),
+            seats = listOf(
+                PowerGridSeatConfig("h1", "Alice", 0, 0xFFE08A3C, isBot = false),
+                PowerGridSeatConfig("h2", "Bob", 1, 0xFF3C9AA3, isBot = true),
+            ),
+        ).copy(fabledCardId = "copper_boom")
+        store.saveLocalMatch(
+            SavedLocalMatchRecord(
+                summary = ActiveMatchPersistenceStore.buildPowerGridSummary(staleSaved, viewingPlayerId = "h1"),
+                stateJson = PowerGridStateCodec.encodeState(staleSaved, revision = 2),
+            ),
+        )
+
+        val viewModel = newViewModel()
+        assertTrue(viewModel.resumeSavedLocalMatch())
+        assertNull("GAME-05: resumeSavedLocalMatch must clear stale fabledCardId when FABLED is disabled", viewModel.uiState.value.selectedFabledCardId)
+
+        // Direct setFabledCardId while FABLED is disabled must also remain null
+        viewModel.setFabledCardId("copper_boom")
+        assertNull("GAME-05: setFabledCardId must ignore card ID while FABLED is disabled", viewModel.uiState.value.selectedFabledCardId)
+        store.clearLocalMatch(GameCatalog.POWERGRID_ID)
+
+        // Lobby summary pills must not render stale selectedFabledCardId when FABLED module is disabled
+        val staleLobbyUi = PowerGridUiState(
+            modules = emptySet(),
+            selectedFabledCardId = "copper_boom",
+        )
+        val fabledCard = PowerGridPlantCatalog.fabledCardById("copper_boom")!!
+        val titleEn = com.example.games.powergrid.ui.PowerGridStrings(false).fabledCard(fabledCard)
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = true) {
+                PowerGridSetupScreen(
+                    uiState = staleLobbyUi,
+                    onSelectMapPack = {},
+                    onSelectMap = {},
+                    onToggleModule = {},
+                    onSelectAllModules = {},
+                    onClearModules = {},
+                    onSetFabledCardId = {},
+                    onSetPlayerCount = {},
+                    onUpdateSeatName = { _, _ -> },
+                    onToggleSeatBot = {},
+                    onCycleSeatBotDifficulty = {},
+                    onSetSeatBotLevel = { _, _ -> },
+                    onStartMatch = {},
+                    onOpenTutorial = {},
+                    onBack = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(titleEn, substring = true).assertDoesNotExist()
     }
 }
 

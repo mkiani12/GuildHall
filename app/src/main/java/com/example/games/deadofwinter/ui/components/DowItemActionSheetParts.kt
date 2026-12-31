@@ -109,9 +109,9 @@ internal fun dowItemUseCopy(item: DowItemDef, strings: DowStrings): DowItemUseCo
         DowPlayEffect.HEAL_WOUND -> DowItemUseCopy(
             icon = Icons.Default.Favorite,
             title = if (value > 1) {
-                strings.t("Heal up to $n wounds", "درمان تا $n زخم")
+                strings.t("Heal up to $n wounds / frostbite", "درمان تا $n زخم یا سرمازدگی")
             } else {
-                strings.t("Heal a wound", "درمان یک زخم")
+                strings.t("Heal a wound / frostbite", "درمان زخم یا سرمازدگی")
             },
             explanation = if (value > 1) {
                 strings.t(

@@ -194,8 +194,9 @@ internal object AsyncDrawableBitmapCache {
         @DrawableRes resId: Int,
         reqWidthPx: Int,
         reqHeightPx: Int,
+        allowSyncTestDecode: Boolean = allowSyncTestDecodeInRobolectric,
     ): ImageBitmap? {
-        if (isRobolectricRuntime && !allowSyncTestDecodeInRobolectric) return null
+        if (isRobolectricRuntime && !allowSyncTestDecode) return null
         return runCatching {
             val boundsOpts = BitmapFactory.Options().apply {
                 inJustDecodeBounds = true
@@ -257,11 +258,12 @@ fun AsyncDrawableImage(
     }
 
     if (targetWidthDp != null && targetHeightDp != null) {
-        var measuredSize by remember { mutableStateOf(IntSize.Zero) }
+        var measuredSize by remember(resId, targetWidthDp, targetHeightDp) { mutableStateOf(IntSize.Zero) }
         val targetWidthPx = with(density) { targetWidthDp.toPx().roundToInt() }
         val targetHeightPx = with(density) { targetHeightDp.toPx().roundToInt() }
-        val clampedWidthPx = if (measuredSize.width > 0) minOf(targetWidthPx, measuredSize.width) else targetWidthPx
-        val clampedHeightPx = if (measuredSize.height > 0) minOf(targetHeightPx, measuredSize.height) else targetHeightPx
+        val hasMeasured = measuredSize.width > 0 && measuredSize.height > 0
+        val clampedWidthPx = if (hasMeasured) minOf(targetWidthPx, measuredSize.width) else targetWidthPx
+        val clampedHeightPx = if (hasMeasured) minOf(targetHeightPx, measuredSize.height) else targetHeightPx
         val reqWidthPx = AsyncDrawableBitmapCache.bucketPx(clampedWidthPx)
         val reqHeightPx = AsyncDrawableBitmapCache.bucketPx(clampedHeightPx)
         Box(
@@ -278,6 +280,7 @@ fun AsyncDrawableImage(
                 alignment = alignment,
                 placeholderColor = placeholderColor,
                 resources = context.resources,
+                readyToDecode = hasMeasured || AsyncDrawableBitmapCache.shouldUseSyncDecodeInTests(),
             )
         }
     } else {
@@ -326,6 +329,7 @@ private fun AsyncDrawableImageContent(
     alignment: Alignment,
     placeholderColor: Color,
     resources: Resources,
+    readyToDecode: Boolean = true,
 ) {
     val cacheKey = remember(resId, reqWidthPx, reqHeightPx) {
         DrawableBitmapCacheKey(resId, reqWidthPx, reqHeightPx)
@@ -338,6 +342,7 @@ private fun AsyncDrawableImageContent(
                     resId = resId,
                     reqWidthPx = reqWidthPx,
                     reqHeightPx = reqHeightPx,
+                    allowSyncTestDecode = true,
                 )?.also { AsyncDrawableBitmapCache.put(cacheKey, it) }
             } else {
                 null
@@ -345,7 +350,9 @@ private fun AsyncDrawableImageContent(
         mutableStateOf(initial)
     }
 
-    LaunchedEffect(cacheKey) {
+    LaunchedEffect(cacheKey, readyToDecode) {
+        if (!readyToDecode) return@LaunchedEffect
+        val allowSyncTestDecode = AsyncDrawableBitmapCache.allowSyncTestDecodeInRobolectric
         if (bitmap == null && !AsyncDrawableBitmapCache.shouldSkipAsyncDecodeInTests()) {
             val decoded = withContext(AsyncDrawableBitmapCache.ioDispatcher()) {
                 AsyncDrawableBitmapCache.get(cacheKey)
@@ -354,6 +361,7 @@ private fun AsyncDrawableImageContent(
                         resId = resId,
                         reqWidthPx = reqWidthPx,
                         reqHeightPx = reqHeightPx,
+                        allowSyncTestDecode = allowSyncTestDecode,
                     )?.also { AsyncDrawableBitmapCache.put(cacheKey, it) }
             }
             if (decoded != null) {
@@ -397,9 +405,22 @@ fun rememberAsyncDrawableBitmap(
         DrawableBitmapCacheKey(resId, bucketW, bucketH)
     }
     var bitmap by remember(cacheKey) {
-        mutableStateOf(AsyncDrawableBitmapCache.get(cacheKey))
+        val initial = AsyncDrawableBitmapCache.get(cacheKey)
+            ?: if (AsyncDrawableBitmapCache.shouldUseSyncDecodeInTests()) {
+                AsyncDrawableBitmapCache.decodeSubsampled(
+                    resources = context.resources,
+                    resId = resId,
+                    reqWidthPx = bucketW,
+                    reqHeightPx = bucketH,
+                    allowSyncTestDecode = true,
+                )?.also { AsyncDrawableBitmapCache.put(cacheKey, it) }
+            } else {
+                null
+            }
+        mutableStateOf(initial)
     }
     LaunchedEffect(cacheKey) {
+        val allowSyncTestDecode = AsyncDrawableBitmapCache.allowSyncTestDecodeInRobolectric
         if (bitmap == null && !AsyncDrawableBitmapCache.shouldSkipAsyncDecodeInTests()) {
             val decoded = withContext(AsyncDrawableBitmapCache.ioDispatcher()) {
                 AsyncDrawableBitmapCache.get(cacheKey)
@@ -408,6 +429,7 @@ fun rememberAsyncDrawableBitmap(
                         resId = resId,
                         reqWidthPx = bucketW,
                         reqHeightPx = bucketH,
+                        allowSyncTestDecode = allowSyncTestDecode,
                     )?.also { AsyncDrawableBitmapCache.put(cacheKey, it) }
             }
             if (decoded != null) {

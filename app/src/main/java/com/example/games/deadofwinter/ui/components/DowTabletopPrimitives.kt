@@ -372,14 +372,3 @@ fun DowEntranceSocketRow(
         }
     }
 }
-
-@Composable
-fun DowNoiseBadge(noise: Int, strings: DowStrings) {
-    if (noise <= 0) return
-    DowTokenPill(
-        icon = Icons.AutoMirrored.Filled.VolumeUp,
-        valueText = strings.number(noise),
-        tint = DeadOfWinterPalette.NoiseAmber,
-        contentDescription = strings.noise,
-    )
-}

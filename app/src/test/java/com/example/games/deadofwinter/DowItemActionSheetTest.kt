@@ -17,7 +17,13 @@ import com.example.games.deadofwinter.model.DowPhase
 import com.example.games.deadofwinter.model.DowPlayEffect
 import com.example.games.deadofwinter.ui.DowStrings
 import com.example.games.deadofwinter.ui.components.DowItemActionSheet
+import com.example.core.ui.AsyncDrawableBitmapCache
+import com.example.core.ui.rememberAsyncDrawableBitmap
+import com.example.R
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -295,6 +301,98 @@ class DowItemActionSheetTest {
         composeTestRule.waitForIdle()
 
         assertEquals(targetSurv.instanceId, chosenTarget)
+    }
+
+    @Test
+    fun traumaFieldPackShowsFrostbiteAwareTitleFiltersAfflictedAndSelectsTarget() {
+        val pack = DowItems.catalog.first { it.id.startsWith("scav_trauma_field_pack_") }
+        val base = baseState()
+        val p1 = base.players.first()
+        val healthySurv = p1.survivors[0].copy(wounds = 0, frostbite = 0)
+        val afflictedSurv = p1.survivors[1].copy(wounds = 1, frostbite = 1)
+        val stateWithPack = base.copy(
+            players = base.players.map { p ->
+                if (p.id == p1.id) {
+                    p.copy(
+                        survivors = listOf(healthySurv, afflictedSurv) + p.survivors.drop(2).map { it.copy(wounds = 0, frostbite = 0) },
+                        hand = listOf(pack.id),
+                    )
+                } else {
+                    p
+                }
+            },
+        )
+        val viewer = stateWithPack.players.first()
+
+        var chosenTarget: String? = null
+        composeTestRule.setContent {
+            GuildHallTheme(darkTheme = true) {
+                DowItemActionSheet(
+                    item = pack,
+                    state = stateWithPack,
+                    viewer = viewer,
+                    actingSurvivor = viewer.survivors.first(),
+                    crisis = stateWithPack.currentCrisis(),
+                    isMyTurn = true,
+                    selectedForCrisis = false,
+                    strings = DowStrings(isPersian = false),
+                    onDismiss = {},
+                    onPlay = { targetId -> chosenTarget = targetId },
+                    onMoveWithFuel = { _, _ -> },
+                    onEquip = {},
+                    onContributeToCrisis = {},
+                    onToggleSelection = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Heal up to 2 wounds / frostbite").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("dow_item_action_use").assertIsEnabled().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("dow_item_target_${healthySurv.instanceId}").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("dow_item_target_${afflictedSurv.instanceId}")
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(afflictedSurv.instanceId, chosenTarget)
+    }
+
+    @Test
+    fun asyncDrawableBitmapRespectsSyncTestDecodeAcrossIoDispatcher() {
+        val resources = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().resources
+        // Direct withContext(ioDispatcher) call with explicit captured allowSyncTestDecode succeeds on worker thread.
+        val ioDecoded = AsyncDrawableBitmapCache.withSyncTestDecodeInRobolectric {
+            val capturedFlag = AsyncDrawableBitmapCache.allowSyncTestDecodeInRobolectric
+            runBlocking {
+                withContext(AsyncDrawableBitmapCache.ioDispatcher()) {
+                    AsyncDrawableBitmapCache.decodeSubsampled(
+                        resources = resources,
+                        resId = R.drawable.img_catan_icon,
+                        reqWidthPx = 128,
+                        reqHeightPx = 128,
+                        allowSyncTestDecode = capturedFlag,
+                    )
+                }
+            }
+        }
+        assertNotNull("UI-01: Captured allowSyncTestDecode must enable decode on IO dispatcher worker thread", ioDecoded)
+
+        // rememberAsyncDrawableBitmap resolves non-null ImageBitmap inside withSyncTestDecodeInRobolectric.
+        var remembered: androidx.compose.ui.graphics.ImageBitmap? = null
+        AsyncDrawableBitmapCache.withSyncTestDecodeInRobolectric {
+            composeTestRule.setContent {
+                remembered = rememberAsyncDrawableBitmap(
+                    resId = R.drawable.img_dead_of_winter_hero,
+                    reqWidthPx = 128,
+                    reqHeightPx = 128,
+                )
+            }
+            composeTestRule.waitForIdle()
+        }
+        assertNotNull("UI-01: rememberAsyncDrawableBitmap must decode under withSyncTestDecodeInRobolectric", remembered)
     }
 }
 

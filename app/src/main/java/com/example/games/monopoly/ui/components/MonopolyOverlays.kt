@@ -319,44 +319,6 @@ fun MonopolyAuctionOverlay(
     }
 }
 
-/**
- * Compact Chance / Community Chest drawn-card banner displayed non-blockingly over the board corner.
- */
-@Composable
-fun MonopolyDrawnCardBanner(
-    card: MonopolyDrawnCard,
-    isPersian: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val isChance = card.deckEnum() == MonopolyCardDeck.CHANCE
-    val accent = if (isChance) MonopolyPalette.ChanceAmber else MonopolyPalette.CommunityChestTeal
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = DarkLacquerSurface,
-        border = BorderStroke(1.6.dp, accent),
-        shadowElevation = 8.dp,
-        modifier = modifier.testTag("monopoly_drawn_card_banner"),
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Text(
-                text = if (isChance) {
-                    if (isPersian) "? شانس · ${card.title(true)}" else "? CHANCE · ${card.title(false)}"
-                } else {
-                    if (isPersian) "✦ صندوق همگانی · ${card.title(true)}" else "✦ COMMUNITY CHEST · ${card.title(false)}"
-                },
-                color = BurnishedGoldBright,
-                fontWeight = FontWeight.Black,
-                fontSize = 11.5.sp,
-            )
-            Text(
-                text = card.body(isPersian),
-                color = WarmIvoryText,
-                fontSize = 11.sp,
-            )
-        }
-    }
-}
-
 @Composable
 fun MonopolyPassDeviceCurtain(
     nextPlayerName: String,

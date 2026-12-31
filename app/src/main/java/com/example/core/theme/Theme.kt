@@ -124,10 +124,3 @@ fun GuildHallTheme(
         )
     }
 }
-
-@Composable
-fun ChinatownTheme(
-    isPersian: Boolean = false,
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    content: @Composable () -> Unit,
-) = GuildHallTheme(isPersian = isPersian, darkTheme = darkTheme, content = content)

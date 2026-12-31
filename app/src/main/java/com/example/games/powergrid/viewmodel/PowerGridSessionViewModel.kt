@@ -252,7 +252,9 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
     }
 
     fun setFabledCardId(id: String?) {
-        _uiState.update { it.copy(selectedFabledCardId = id) }
+        _uiState.update { state ->
+            state.copy(selectedFabledCardId = id?.takeIf { PowerGridModule.FABLED in state.modules })
+        }
     }
 
     fun setNearbyVoiceChatEnabled(enabled: Boolean) {
@@ -390,7 +392,7 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
                 selectedMap = decoded.state.map,
                 selectedMapPack = decoded.state.map.pack,
                 modules = decoded.state.modules,
-                selectedFabledCardId = decoded.state.fabledCardId,
+                selectedFabledCardId = decoded.state.fabledCardId?.takeIf { PowerGridModule.FABLED in decoded.state.modules },
                 seats = if (restoredSeats.isNotEmpty()) restoredSeats else it.seats,
             )
         }
@@ -722,7 +724,7 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
                 selectedMap = state.map,
                 selectedMapPack = state.map.pack,
                 modules = state.modules,
-                selectedFabledCardId = state.fabledCardId,
+                selectedFabledCardId = state.fabledCardId?.takeIf { PowerGridModule.FABLED in state.modules },
                 disconnectedRecords = emptyMap(),
                 activeOnlineRoomCode = null,
                 activeOnlineHostUid = null,
@@ -1049,7 +1051,7 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
                 selectedMap = onlineMap,
                 selectedMapPack = onlineMap.pack,
                 modules = onlineModules,
-                selectedFabledCardId = onlineFabledCardId,
+                selectedFabledCardId = onlineFabledCardId?.takeIf { PowerGridModule.FABLED in onlineModules },
             )
         }
         viewModelScope.launch {
