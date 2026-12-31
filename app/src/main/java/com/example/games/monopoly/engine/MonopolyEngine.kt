@@ -273,6 +273,16 @@ object MonopolyEngine {
         if (next.config.freeParkingJackpotEnabled) {
             next = next.copy(freeParkingPot = next.freeParkingPot + MonopolyBoardData.JAIL_BAIL)
         }
+        next = appendTransaction(
+            state = next,
+            kind = MonopolyTransactionKind.FEE_SETTLEMENT,
+            actorId = playerId,
+            amount = MonopolyBoardData.JAIL_BAIL,
+            summaryEn = "${active.name} paid $${MonopolyBoardData.JAIL_BAIL} Jail bail",
+            summaryFa = "${active.name} مبلغ ۵۰ دلار وثیقه زندان پرداخت کرد",
+            detailEn = "Jail Bail",
+            detailFa = "وثیقه زندان",
+        )
         next = bumpRevision(next)
         return appendLog(
             next,
@@ -380,6 +390,16 @@ object MonopolyEngine {
                         if (next.config.freeParkingJackpotEnabled) {
                             next = next.copy(freeParkingPot = next.freeParkingPot + MonopolyBoardData.JAIL_BAIL)
                         }
+                        next = appendTransaction(
+                            state = next,
+                            kind = MonopolyTransactionKind.FEE_SETTLEMENT,
+                            actorId = playerId,
+                            amount = MonopolyBoardData.JAIL_BAIL,
+                            summaryEn = "${active.name} paid mandatory $${MonopolyBoardData.JAIL_BAIL} Jail bail",
+                            summaryFa = "${active.name} مبلغ ۵۰ دلار وثیقه اجباری زندان پرداخت کرد",
+                            detailEn = "Mandatory Jail Bail",
+                            detailFa = "وثیقه اجباری زندان",
+                        )
                         next = appendLog(
                             next,
                             en = "${active.name} paid mandatory $50 bail on 3rd turn and moved $sum.",

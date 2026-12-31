@@ -77,23 +77,23 @@ app/src/main/java/com/example/
 │   ├── AdvanceCreateRoomDialog.kt            # Game-aware online room creation dialog
 │   ├── RecentMatchesComponents.kt            # Game-aware match history rows & theme cards
 │   └── RoomChatComponents.kt                 # Real-time online room chat drawer & quick callouts
-└── games/                                    # 12 self-contained game modules (zero cross-game imports)
-    ├── catan/                                # Catan Classic
-    ├── chinatown/                            # Chinatown 1965
+└── games/                                    # 12 self-contained game modules (zero cross-game imports; marketing names shown—GameCatalog.titleEn omits "Classic"/"1965"/":")
+    ├── catan/                                # Catan Classic (catalog titleEn: "Catan")
+    ├── chinatown/                            # Chinatown 1965 (catalog titleEn: "Chinatown")
     ├── deadofwinter/                         # Dead of Winter
     ├── haftkhabis/                           # Haft Khabis
     ├── hearts/                               # Hearts
     ├── hokm/                                 # Hokm
     ├── mars/                                 # Terraforming Mars
-    ├── monopoly/                             # Monopoly Classic
+    ├── monopoly/                             # Monopoly Classic (catalog titleEn: "Monopoly")
     ├── powergrid/                            # Power Grid
-    ├── risk/                                 # Risk: Global Conquest
+    ├── risk/                                 # Risk: Global Conquest (catalog titleEn: "Risk")
     ├── shelem/                               # Shelem
     └── wingspan/                             # Wingspan
 ```
 
 Root configuration & governance files:
-- `firebase-blueprint.json` — Firestore schema covering `onlineRooms/{roomId}` (`privateSeats/{seatUid}`, `actions`, `messages`, `voicePackets`), `users/{userId}` (`matchHistory`, `blockedUsers`, `dailyMissions`, `missionRewards`, `dailyCoinClaims`, `coinTransactions`, `onlineMatchReceipts`, `callPrivacy`, `callExceptions`), `playerProfiles/{profileUid}`, `leaderboard/{profileUid}`, `friendships/{friendshipId}`, `roomInvites/{inviteId}`, and `directCalls/{callId}` (`voicePackets`).
+- `firebase-blueprint.json` — Firestore schema covering `onlineRooms/{roomId}` (`privateSeats/{seatUid}`, `privateVoice/{recipientUid}/packets/{packetId}`, `actions`, `messages`, `voicePackets`), `users/{userId}` (`matchHistory`, `blockedUsers`, `dailyMissions`, `missionRewards`, `dailyCoinClaims`, `coinTransactions`, `onlineMatchReceipts`, `callPrivacy`, `callExceptions`), `playerProfiles/{profileUid}`, `leaderboard/{profileUid}`, `friendships/{friendshipId}`, `roomInvites/{inviteId}`, and `directCalls/{callId}` (`voicePackets`).
 - `firestore.rules` — Zero-trust Firestore security rules validating all 12 `gameId`s, auth UIDs, private per-seat access (`privateSeats/{seatUid}`), deterministic `friendshipPairId`s, verified match receipts, and room membership.
 - `firestore.test.js` — Node emulator test suite validating Firestore security rules across all 12 games and security invariants.
 - `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.agent/skills/`, `.claude/skills/` — Engineering rules and specialized agent workflows.

@@ -15,6 +15,7 @@ import com.example.core.i18n.AppLanguage
 import com.example.core.update.GitHubReleaseInfo
 import com.example.core.update.GitHubUpdateManager
 import com.example.core.update.UpdateCheckState
+import com.example.core.multiplayer.DisconnectGraceCore
 import com.example.core.multiplayer.firebase.BlockedUserRecord
 import com.example.core.multiplayer.firebase.CallExceptionRecord
 import com.example.core.multiplayer.firebase.CallExceptionRule
@@ -5171,7 +5172,7 @@ class GameSessionViewModel(application: Application) : AndroidViewModel(applicat
                 working = ChinatownDisconnectSupport.processExpiredDisconnects(
                     state = working,
                     nowMs = nowMs,
-                    gracePeriodMs = 90_000L,
+                    gracePeriodMs = DisconnectGraceCore.RECONNECT_GRACE_MS,
                 )
                 if (working.revision != current.revision) {
                     _uiState.update { it.copy(gameState = working) }

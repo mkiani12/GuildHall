@@ -121,8 +121,6 @@ enum class GuildMusicTrack(
     }
 }
 
-typealias ChinatownSoundManager = GuildSoundManager
-
 val LocalSoundManager = staticCompositionLocalOf<GuildSoundManager?> { null }
 
 /**

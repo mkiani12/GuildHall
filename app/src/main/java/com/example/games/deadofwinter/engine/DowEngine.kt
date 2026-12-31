@@ -4743,7 +4743,15 @@ object DowEngine {
         )
         s = s.copy(crossroadsHistory = (s.crossroadsHistory + resolutionRecord).takeLast(40))
         option.effects.forEach { effect ->
-            s = applyCrossroadsEffect(s, player, survivor, effect, random, triggerLocationId = active.triggerLocationId)
+            s = applyCrossroadsEffect(
+                state = s,
+                player = player,
+                survivor = survivor,
+                effect = effect,
+                random = random,
+                triggerLocationId = active.triggerLocationId,
+                cardId = card.id,
+            )
         }
         val rolls = s.eventFeed
         s = s.copy(eventFeed = emptyList())
@@ -4762,6 +4770,7 @@ object DowEngine {
         effect: DowEffectDef,
         random: Random,
         triggerLocationId: String? = null,
+        cardId: String? = null,
     ): DowGameState {
         var s = state
         val locationId = triggerLocationId ?: survivor?.locationId ?: DowBoard.COLONY_ID
@@ -4846,8 +4855,21 @@ object DowEngine {
             }
             DowEffectType.REMOVE_WASTE -> s = s.copy(colony = s.colony.copy(waste = s.colony.waste.drop(effect.value)))
             DowEffectType.REMOVE_DESPAIR -> {
-                val target = player.livingSurvivors().firstOrNull { it.despair > 0 }
-                if (target != null) s = updateSurvivor(s, player.id, target.instanceId) { it.copy(despair = (it.despair - effect.value).coerceAtLeast(0)) }
+                val requiredLocationId = when (cardId) {
+                    "welcome_home" -> DowBoard.COLONY_ID
+                    "dying_wish" -> locationId
+                    else -> null
+                }
+                val target = if (requiredLocationId != null) {
+                    player.livingSurvivors().firstOrNull { it.locationId == requiredLocationId && it.despair > 0 }
+                } else {
+                    player.livingSurvivors().firstOrNull { it.despair > 0 }
+                }
+                if (target != null) {
+                    s = updateSurvivor(s, player.id, target.instanceId) {
+                        it.copy(despair = (it.despair - effect.value).coerceAtLeast(0))
+                    }
+                }
             }
             DowEffectType.EXILE_TARGET -> {
                 if (!s.isCoop() && !s.settings.isPrisonersDilemma() && !player.isExiled && !player.isEliminated && s.pendingExile == null) {

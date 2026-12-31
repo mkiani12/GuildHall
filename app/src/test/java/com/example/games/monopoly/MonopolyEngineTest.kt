@@ -781,5 +781,54 @@ class MonopolyEngineTest {
             settledBank.transactions.any { it.kindEnum() == MonopolyTransactionKind.FEE_SETTLEMENT && it.actorId == "p1" && it.counterpartyId == null && it.amount == 100 },
         )
     }
+
+    @Test
+    fun `Voluntary payJailBail and mandatory 3rd-turn jail bail emit FEE_SETTLEMENT`() {
+        val base = MonopolyEngine.createMatch(
+            seats = twoPlayerSeats(),
+            config = MonopolyMatchConfig(freeParkingJackpotEnabled = true),
+            seed = 107L,
+        )
+        // 1. Voluntary payJailBail emits FEE_SETTLEMENT and credits Free Parking pot
+        val jailedState = base.copy(
+            phase = MonopolyPhase.ROLL_DICE.name,
+            activePlayerIndex = 0,
+            players = base.players.map {
+                if (it.id == "p1") it.copy(position = 10, inJail = true, jailTurns = 0, cash = 500) else it
+            },
+        )
+        val afterVoluntaryBail = MonopolyEngine.payJailBail(jailedState, "p1")
+        assertFalse(afterVoluntaryBail.playerById("p1")!!.inJail)
+        assertEquals(450, afterVoluntaryBail.playerById("p1")!!.cash)
+        assertEquals(MonopolyBoardData.JAIL_BAIL, afterVoluntaryBail.freeParkingPot)
+        assertTrue(
+            "GAME-01: Voluntary payJailBail must emit FEE_SETTLEMENT",
+            afterVoluntaryBail.transactions.any {
+                it.kindEnum() == MonopolyTransactionKind.FEE_SETTLEMENT &&
+                    it.actorId == "p1" &&
+                    it.counterpartyId == null &&
+                    it.amount == MonopolyBoardData.JAIL_BAIL
+            },
+        )
+
+        // 2. Mandatory 3rd-turn jail bail in rollDice emits FEE_SETTLEMENT and credits Free Parking pot
+        val thirdTurnJailed = jailedState.copy(
+            players = jailedState.players.map {
+                if (it.id == "p1") it.copy(jailTurns = 2) else it
+            },
+        )
+        val afterMandatoryBail = MonopolyEngine.rollDice(thirdTurnJailed, "p1", forcedDie1 = 1, forcedDie2 = 2)
+        assertFalse(afterMandatoryBail.playerById("p1")!!.inJail)
+        assertEquals(MonopolyBoardData.JAIL_BAIL, afterMandatoryBail.freeParkingPot)
+        assertTrue(
+            "GAME-01: Mandatory 3rd-turn jail bail must emit FEE_SETTLEMENT",
+            afterMandatoryBail.transactions.any {
+                it.kindEnum() == MonopolyTransactionKind.FEE_SETTLEMENT &&
+                    it.actorId == "p1" &&
+                    it.counterpartyId == null &&
+                    it.amount == MonopolyBoardData.JAIL_BAIL
+            },
+        )
+    }
 }
 

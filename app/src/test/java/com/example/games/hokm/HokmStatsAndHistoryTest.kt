@@ -33,7 +33,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "w412dp-h915dp-xhdpi")
+@Config(sdk = [36], qualifiers = "w412dp-h915dp-xhdpi")
 class HokmStatsAndHistoryTest {
 
     @get:Rule

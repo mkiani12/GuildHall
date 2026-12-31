@@ -124,7 +124,7 @@ class GamePreparationMapDockTest {
     }
 
     @Test
-    @Config(qualifiers = "w850dp-h392dp-land")
+    @Config(sdk = [36], qualifiers = "w850dp-h392dp-land")
     fun colorDraftDockShowsActivePickerTakenOwnerAndPickOrderRail() {
         val seats = listOf(
             LobbySeat("p1", "Commander", 0, host = true, avatarId = 0, isBot = false),
@@ -190,7 +190,7 @@ class GamePreparationMapDockTest {
     }
 
     @Test
-    @Config(qualifiers = "w850dp-h392dp-land")
+    @Config(sdk = [36], qualifiers = "w850dp-h392dp-land")
     fun multiHumanDraftKeepsJustPickedGreenAsYourColorDuringHandoff() {
         val seats = listOf(
             LobbySeat("p1", "Commander", 0, host = true, avatarId = 0, isBot = false),
@@ -240,7 +240,7 @@ class GamePreparationMapDockTest {
     }
 
     @Test
-    @Config(qualifiers = "w850dp-h392dp-land")
+    @Config(sdk = [36], qualifiers = "w850dp-h392dp-land")
     fun orderRevealShowsSelfColorSummaryAndYouMarkers() {
         val seats = listOf(
             LobbySeat("p1", "Commander", 0, host = true, avatarId = 0, isBot = false),
@@ -279,7 +279,7 @@ class GamePreparationMapDockTest {
     }
 
     @Test
-    @Config(qualifiers = "w850dp-h392dp-land")
+    @Config(sdk = [36], qualifiers = "w850dp-h392dp-land")
     fun diceRollDockCanScrollToRevealAllSixCommanders() {
         val seats = listOf(
             LobbySeat("p1", "Guild Player", 0, host = true, avatarId = 0, isBot = false),

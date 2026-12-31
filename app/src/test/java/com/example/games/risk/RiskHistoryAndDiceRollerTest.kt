@@ -705,7 +705,7 @@ class RiskHistoryAndDiceRollerTest {
     }
 
     @Test
-    @Config(qualifiers = "w800dp-h1400dp")
+    @Config(sdk = [36], qualifiers = "w800dp-h1400dp")
     fun objectivesBoardDisplaysOtherPlayersSummaryAndPlacesClosestObjectivesAtTop() {
         val strings = RiskStringBundle(isPersian = false)
         val base = RiskEngine.createNewMatch(

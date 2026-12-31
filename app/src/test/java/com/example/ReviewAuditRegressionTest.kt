@@ -2250,28 +2250,83 @@ class ReviewAuditRegressionTest {
 
         assertEquals("SEC-01: firestore.rules mission catalog must match Kotlin DailyMissionCatalog 100%", kotlinTuples, rulesTuples)
         assertEquals("SEC-01: firestore.test.js ALL_35_TEMPLATES must match Kotlin DailyMissionCatalog 100%", kotlinTuples, jsTuples)
+
+        // SEC-01 lexer self-test: ignore commented-out fake declaration and regex literals containing ']'
+        val syntheticJs = """
+            // const ALL_35_TEMPLATES = [{ fake: 1 }];
+            /* const ALL_35_TEMPLATES = [{ fake: 2 }]; */
+            const decoys = "const ALL_35_TEMPLATES = [fake];";
+            const ALL_35_TEMPLATES = [
+                { re: /foo]bar/, label: "ok]" },
+            ];
+        """.trimIndent()
+        val extracted = extractJsArrayLiteralBody(syntheticJs, "ALL_35_TEMPLATES")
+        assertNotNull("SEC-01: Lexer must skip comments/strings before matching declaration", extracted)
+        assertTrue("SEC-01: Lexer must skip ']' inside JS regex literals and strings", extracted!!.contains("""label: "ok]""""))
+        assertFalse("SEC-01: Lexer must not match commented-out declarations", extracted.contains("fake"))
     }
 
     private fun extractJsArrayLiteralBody(source: String, declarationName: String): String? {
-        val declMatch = Regex("""const\s+$declarationName\s*=\s*\[""").find(source) ?: return null
-        val openBracket = declMatch.range.last
-        var depth = 0
-        var i = openBracket
-        var quote: Char? = null
+        val declRegex = Regex("""const\s+$declarationName\s*=\s*\[""")
+        val regexLeadKeywords = setOf(
+            "return", "case", "throw", "in", "of", "typeof", "void", "delete", "new", "else", "do", "yield", "await",
+        )
+        var i = 0
+        var prevNonWsChar: Char? = null
+        var prevWord = ""
+        var openBracket = -1
+
+        fun canStartRegex(): Boolean {
+            if (prevWord in regexLeadKeywords) return true
+            val p = prevNonWsChar ?: return true
+            return p in "([{:;,=!?&|^~+-*%<>"
+        }
+
+        fun skipRegexLiteral(startIndex: Int): Int {
+            var j = startIndex + 1
+            var inCharClass = false
+            while (j < source.length) {
+                val ch = source[j]
+                if (ch == '\\') {
+                    j += 2
+                    continue
+                }
+                if (ch == '[') {
+                    inCharClass = true
+                } else if (ch == ']') {
+                    inCharClass = false
+                } else if (ch == '/' && !inCharClass) {
+                    j++
+                    while (j < source.length && source[j].isLetter()) j++
+                    return j
+                } else if (ch == '\n') {
+                    return startIndex + 1
+                }
+                j++
+            }
+            return j
+        }
+
+        fun skipStringLiteral(startIndex: Int, quoteChar: Char): Int {
+            var j = startIndex + 1
+            while (j < source.length) {
+                val ch = source[j]
+                if (ch == '\\') {
+                    j += 2
+                    continue
+                }
+                if (ch == quoteChar) {
+                    return j + 1
+                }
+                j++
+            }
+            return j
+        }
+
+        // Phase 1: locate `const <declarationName> = [` outside comments, strings, and regex literals.
         while (i < source.length) {
             val c = source[i]
             val next = source.getOrNull(i + 1)
-            if (quote != null) {
-                if (c == '\\') {
-                    i += 2
-                    continue
-                }
-                if (c == quote) {
-                    quote = null
-                }
-                i++
-                continue
-            }
             if (c == '/' && next == '/') {
                 i += 2
                 while (i < source.length && source[i] != '\n') i++
@@ -2283,17 +2338,102 @@ class ReviewAuditRegressionTest {
                 i += 2
                 continue
             }
+            if (c == '\'' || c == '"' || c == '`') {
+                i = skipStringLiteral(i, c)
+                prevNonWsChar = c
+                prevWord = ""
+                continue
+            }
+            if (c == '/' && canStartRegex()) {
+                i = skipRegexLiteral(i)
+                prevNonWsChar = '/'
+                prevWord = ""
+                continue
+            }
+            if (c == 'c' && (i == 0 || !source[i - 1].isLetterOrDigit() && source[i - 1] != '_' && source[i - 1] != '$')) {
+                val match = declRegex.matchAt(source, i)
+                if (match != null) {
+                    openBracket = match.range.last
+                    break
+                }
+            }
+            if (c.isLetterOrDigit() || c == '_' || c == '$') {
+                val start = i
+                while (i < source.length && (source[i].isLetterOrDigit() || source[i] == '_' || source[i] == '$')) i++
+                prevWord = source.substring(start, i)
+                prevNonWsChar = source[i - 1]
+                continue
+            }
+            if (!c.isWhitespace()) {
+                prevNonWsChar = c
+                prevWord = ""
+            }
+            i++
+        }
+        if (openBracket < 0) return null
+
+        // Phase 2: scan balanced `[` .. `]` while skipping comments, strings, and regex literals.
+        var depth = 0
+        i = openBracket
+        prevNonWsChar = null
+        prevWord = ""
+        while (i < source.length) {
+            val c = source[i]
+            val next = source.getOrNull(i + 1)
+            if (c == '/' && next == '/') {
+                i += 2
+                while (i < source.length && source[i] != '\n') i++
+                continue
+            }
+            if (c == '/' && next == '*') {
+                i += 2
+                while (i + 1 < source.length && !(source[i] == '*' && source[i + 1] == '/')) i++
+                i += 2
+                continue
+            }
+            if (c == '\'' || c == '"' || c == '`') {
+                i = skipStringLiteral(i, c)
+                prevNonWsChar = c
+                prevWord = ""
+                continue
+            }
+            if (c == '/' && canStartRegex()) {
+                i = skipRegexLiteral(i)
+                prevNonWsChar = '/'
+                prevWord = ""
+                continue
+            }
             when (c) {
-                '\'', '"', '`' -> quote = c
-                '[' -> depth++
+                '[' -> {
+                    depth++
+                    prevNonWsChar = '['
+                    prevWord = ""
+                    i++
+                }
                 ']' -> {
                     depth--
                     if (depth == 0) {
                         return source.substring(openBracket + 1, i)
                     }
+                    prevNonWsChar = ']'
+                    prevWord = ""
+                    i++
+                }
+                else -> {
+                    if (c.isLetterOrDigit() || c == '_' || c == '$') {
+                        val start = i
+                        while (i < source.length && (source[i].isLetterOrDigit() || source[i] == '_' || source[i] == '$')) i++
+                        prevWord = source.substring(start, i)
+                        prevNonWsChar = source[i - 1]
+                    } else {
+                        if (!c.isWhitespace()) {
+                            prevNonWsChar = c
+                            prevWord = ""
+                        }
+                        i++
+                    }
                 }
             }
-            i++
         }
         return null
     }
@@ -2648,6 +2788,164 @@ class ReviewAuditRegressionTest {
             "GAME-06: Enabled FABLED coal_windfall must add +1 Coal during Bureaucracy replenishment",
             baselineCoal + 1,
             totalCoal(enabledRes.state),
+        )
+    }
+
+    @Test
+    fun pass20Game02DowCrossroadsRemoveDespairStrictLocationMatch() {
+        val base = DowEngine.createNewMatch(
+            seats = listOf(
+                LobbySeat("p1", "Aria", 0, host = true),
+                LobbySeat("p2", "Bram", 1, isBot = true),
+            ),
+            mode = GameMode.PASS_AND_PLAY,
+            settings = DowGameSettings(randomSeed = 909L, crossroadsEnabled = true),
+            sessionId = "dow_pass20_game02",
+        )
+        val p1 = base.players.first()
+        val sColony = p1.survivors[0].copy(locationId = DowBoard.COLONY_ID, despair = 1, wounds = 0, frostbite = 0, isDead = false)
+        val sGrocery = p1.survivors[1].copy(locationId = DowBoard.GROCERY, despair = 1, wounds = 0, frostbite = 0, isDead = false)
+
+        // 1. welcome_home ("at the colony"): when only Grocery survivor has despair, strict location match applies NO removal
+        val welcomeNoColonyDespair = base.copy(
+            phase = DowPhase.PLAYER_TURNS.name,
+            activePlayerIndex = 0,
+            activeCrossroads = com.example.games.deadofwinter.model.DowActiveCrossroads(
+                cardId = "welcome_home",
+                playerId = p1.id,
+                triggeredByAction = "MOVE",
+                triggerLocationId = DowBoard.COLONY_ID,
+                triggerSurvivorId = sColony.instanceId,
+            ),
+            players = base.players.map { p ->
+                if (p.id == p1.id) p.copy(survivors = listOf(sColony.copy(despair = 0), sGrocery)) else p
+            },
+        )
+        val welcomeNoMatchRes = DowEngine.applyAction(
+            welcomeNoColonyDespair,
+            DowAction(senderId = p1.id, actionType = DowActionTypes.RESOLVE_CROSSROADS, optionIndex = 0),
+            Random(21L),
+        )
+        assertTrue(welcomeNoMatchRes.errorMessage, welcomeNoMatchRes.accepted)
+        assertEquals(
+            "GAME-02: welcome_home must NOT remove despair from a non-Colony survivor when none at Colony has despair",
+            1,
+            welcomeNoMatchRes.state.players.first().survivors.first { it.instanceId == sGrocery.instanceId }.despair,
+        )
+
+        // 2. welcome_home ("at the colony"): when Colony survivor has despair, removes despair from Colony survivor only
+        val welcomeColonyMatch = welcomeNoColonyDespair.copy(
+            players = base.players.map { p ->
+                if (p.id == p1.id) p.copy(survivors = listOf(sColony, sGrocery)) else p
+            },
+        )
+        val welcomeMatchRes = DowEngine.applyAction(
+            welcomeColonyMatch,
+            DowAction(senderId = p1.id, actionType = DowActionTypes.RESOLVE_CROSSROADS, optionIndex = 0),
+            Random(22L),
+        )
+        assertTrue(welcomeMatchRes.errorMessage, welcomeMatchRes.accepted)
+        assertEquals(0, welcomeMatchRes.state.players.first().survivors.first { it.instanceId == sColony.instanceId }.despair)
+        assertEquals(1, welcomeMatchRes.state.players.first().survivors.first { it.instanceId == sGrocery.instanceId }.despair)
+
+        // 3. dying_wish ("at your location", option 1): strict match on triggerLocationId (Grocery)
+        val dyingWishNoMatch = base.copy(
+            phase = DowPhase.PLAYER_TURNS.name,
+            activePlayerIndex = 0,
+            activeCrossroads = com.example.games.deadofwinter.model.DowActiveCrossroads(
+                cardId = "dying_wish",
+                playerId = p1.id,
+                triggeredByAction = "START_TURN",
+                triggerLocationId = DowBoard.GROCERY,
+                triggerSurvivorId = sGrocery.instanceId,
+            ),
+            players = base.players.map { p ->
+                if (p.id == p1.id) p.copy(survivors = listOf(sColony, sGrocery.copy(despair = 0))) else p
+            },
+        )
+        val dyingNoMatchRes = DowEngine.applyAction(
+            dyingWishNoMatch,
+            DowAction(senderId = p1.id, actionType = DowActionTypes.RESOLVE_CROSSROADS, optionIndex = 1),
+            Random(23L),
+        )
+        assertTrue(dyingNoMatchRes.errorMessage, dyingNoMatchRes.accepted)
+        assertEquals(
+            "GAME-02: dying_wish must NOT remove despair from Colony survivor when trigger location is Grocery",
+            1,
+            dyingNoMatchRes.state.players.first().survivors.first { it.instanceId == sColony.instanceId }.despair,
+        )
+
+        val dyingWishMatch = dyingWishNoMatch.copy(
+            players = base.players.map { p ->
+                if (p.id == p1.id) p.copy(survivors = listOf(sColony, sGrocery)) else p
+            },
+        )
+        val dyingMatchRes = DowEngine.applyAction(
+            dyingWishMatch,
+            DowAction(senderId = p1.id, actionType = DowActionTypes.RESOLVE_CROSSROADS, optionIndex = 1),
+            Random(24L),
+        )
+        assertTrue(dyingMatchRes.errorMessage, dyingMatchRes.accepted)
+        assertEquals(1, dyingMatchRes.state.players.first().survivors.first { it.instanceId == sColony.instanceId }.despair)
+        assertEquals(0, dyingMatchRes.state.players.first().survivors.first { it.instanceId == sGrocery.instanceId }.despair)
+
+        // 4. intervention (unscoped "Remove 1 despair", option 0): still removes despair from any location
+        val interventionState = base.copy(
+            phase = DowPhase.PLAYER_TURNS.name,
+            activePlayerIndex = 0,
+            activeCrossroads = com.example.games.deadofwinter.model.DowActiveCrossroads(
+                cardId = "intervention",
+                playerId = p1.id,
+                triggeredByAction = "START_TURN",
+                triggerLocationId = DowBoard.COLONY_ID,
+                triggerSurvivorId = sColony.instanceId,
+            ),
+            players = base.players.map { p ->
+                if (p.id == p1.id) p.copy(survivors = listOf(sColony.copy(despair = 0), sGrocery)) else p
+            },
+        )
+        val interventionRes = DowEngine.applyAction(
+            interventionState,
+            DowAction(senderId = p1.id, actionType = DowActionTypes.RESOLVE_CROSSROADS, optionIndex = 0),
+            Random(25L),
+        )
+        assertTrue(interventionRes.errorMessage, interventionRes.accepted)
+        assertEquals(0, interventionRes.state.players.first().survivors.first { it.instanceId == sGrocery.instanceId }.despair)
+    }
+
+    @Test
+    fun pass20Game03PowerGridAuctionExitEmitsStep3Log() {
+        val seats = listOf(
+            PowerGridSeatConfig(id = "a0", name = "Alice", avatarId = 0, colorHex = 0xFFE53935, isBot = false),
+            PowerGridSeatConfig(id = "a1", name = "Bob", avatarId = 1, colorHex = 0xFF1E88E5, isBot = false),
+        )
+        val base = PowerGridEngine.createMatch("pg_pass20_auction_step3", seed = 777L, map = PowerGridMap.GERMANY, seats = seats)
+        // Auction closes on the last player's pass with pendingStep3 already armed from earlier in the auction.
+        val auctionClosingState = base.copy(
+            round = 2,
+            step = 2,
+            pendingStep3 = true,
+            phase = PowerGridPhase.AUCTION,
+            turnOrder = listOf("a0", "a1"),
+            phasePlayerIndex = 1,
+            auction = null,
+            auctionPassed = setOf("a0"),
+            auctionBought = emptySet(),
+            marketCurrent = listOf("P03", "P04", "P05", "P06"),
+            marketFuture = listOf("P07", "P08", "P09", "P10"),
+        )
+        val res = PowerGridEngine.applyAction(auctionClosingState, PowerGridAction.PassAuction("a1"))
+        assertTrue(res.error ?: "PassAuction failed", res.ok)
+        assertEquals(PowerGridPhase.BUY_RESOURCES, res.state.phase)
+        assertEquals(3, res.state.step)
+        assertFalse(res.state.pendingStep3)
+        assertTrue(
+            "GAME-03: Step 3 transition on finishAuctionPhase must emit bilingual STEP log entry (EN + FA)",
+            res.state.log.any {
+                it.tone == com.example.games.powergrid.model.PowerGridLogTone.STEP &&
+                    it.messageEn.contains("Step 3", ignoreCase = true) &&
+                    it.messageFa.contains("مرحله ۳")
+            },
         )
     }
 }

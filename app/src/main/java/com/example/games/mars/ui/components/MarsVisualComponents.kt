@@ -22,9 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -50,50 +48,7 @@ import com.example.games.mars.data.MarsCardRequirement
 import com.example.games.mars.data.MarsCorpSpec
 import com.example.games.mars.model.MarsPlayerState
 import com.example.games.mars.model.MarsResourceType
-import com.example.games.mars.model.MarsTag
-import com.example.games.mars.ui.MarsStringBundle
 import com.example.games.mars.ui.theme.MarsTokens
-
-/**
- * Official Tag Badge powered by authentic physical board-game Tag Medallion vector art.
- */
-@Composable
-fun MarsTagBadge(
-    tag: MarsTag,
-    showLabel: Boolean = false,
-    isPersian: Boolean = false,
-    strings: MarsStringBundle? = null,
-    modifier: Modifier = Modifier,
-) {
-    if (!showLabel) {
-        MarsOfficialTagMedallion(tag = tag, size = 23.dp, modifier = modifier)
-    } else {
-        val bg = MarsTokens.tagColor(tag)
-        val contentTint = if (tag == MarsTag.SCIENCE) MarsPalette.Navy_FF101824 else Color.White
-        Surface(
-            shape = RoundedCornerShape(999.dp),
-            color = bg.copy(alpha = if (tag == MarsTag.SCIENCE) 0.92f else 0.85f),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
-            modifier = modifier,
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                MarsOfficialTagMedallion(tag = tag, size = 16.dp)
-                Text(
-                    text = strings?.tagLabel(tag) ?: tag.name.lowercase().replaceFirstChar { it.uppercase() },
-                    fontFamily = MarsTokens.bodyFont(isPersian),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = contentTint,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
 
 /**
  * Formats a card's requirement gate into clear human-readable text (e.g., "Temp ≥ -18°C", "O₂ ≤ 4%", "3+ Oceans").
@@ -118,49 +73,6 @@ fun formatRequirementLabel(req: MarsCardRequirement, isPersian: Boolean): String
         if (req.requiresTwoAdjacentCitiesSlot) add(if (isPersian) "بین ۲ شهر" else "Between 2 Cities")
     }
     return parts.joinToString(" · ")
-}
-
-/**
- * Compact visual requirement pill displayed on Project Cards and Detail Sheets.
- */
-@Composable
-fun MarsRequirementChip(
-    requirement: MarsCardRequirement,
-    isMet: Boolean,
-    isPersian: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    val label = formatRequirementLabel(requirement, isPersian)
-    if (label.isEmpty()) return
-    val accent = if (isMet) MarsTokens.OxygenEmerald else MarsTokens.CopperBright
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = accent.copy(alpha = 0.16f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
-        modifier = modifier,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Icon(
-                imageVector = if (isMet) Icons.Default.Check else Icons.Default.Lock,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(10.dp),
-            )
-            Text(
-                text = label,
-                fontFamily = MarsTokens.telemetryMonoFont(),
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                color = accent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
 }
 
 /**

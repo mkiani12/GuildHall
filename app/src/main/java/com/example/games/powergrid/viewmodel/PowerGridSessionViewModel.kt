@@ -929,6 +929,7 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
                 selectedMap = decoded.state.map,
                 selectedMapPack = decoded.state.map.pack,
                 modules = decoded.state.modules,
+                selectedFabledCardId = decoded.state.fabledCardId?.takeIf { PowerGridModule.FABLED in decoded.state.modules },
             )
         }
         ensureOnlineHostRuntime(room, uid)

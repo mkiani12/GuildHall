@@ -49,7 +49,7 @@ import org.robolectric.annotation.GraphicsMode
  * thrown cards disappear under it.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "w411dp-h891dp-xhdpi")
+@Config(sdk = [36], qualifiers = "w411dp-h891dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ShelemWorkspacePhoneLayoutTest {
 

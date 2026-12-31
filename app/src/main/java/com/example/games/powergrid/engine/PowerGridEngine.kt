@@ -546,6 +546,7 @@ object PowerGridEngine {
     }
 
     private fun finishAuctionPhase(state: PowerGridMatchState): PowerGridActionResult {
+        val prevStep = state.step
         val workspace = workspaceFor(state)
         // Official Power Grid rule: discard lowest plant only when no one bought a plant (after Round 1).
         if (state.round > 1 && state.auctionBought.isEmpty()) {
@@ -576,8 +577,18 @@ object PowerGridEngine {
             step = workspace.step,
             pendingStep3 = workspace.pendingStep3,
         )
+        val withStepLog = if (prevStep < 3 && updated.step >= 3) {
+            appendLog(
+                updated,
+                "Step 3 begins: third city slots open (20 Elektro) and market shifts to 6 plants.",
+                "مرحله ۳ آغاز شد: جایگاه سوم شهرها باز شد (۲۰ الکترو) و بازار ۶ نیروگاهی شد.",
+                PowerGridLogTone.STEP,
+            )
+        } else {
+            updated
+        }
         val logged = appendLog(
-            updated,
+            withStepLog,
             "Auction closed. Buy fuel in reverse turn order.",
             "مزایده بسته شد. سوخت را به ترتیب معکوس نوبت بخرید.",
             PowerGridLogTone.AUCTION,

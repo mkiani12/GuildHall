@@ -189,12 +189,17 @@ internal object AsyncDrawableBitmapCache {
             (mimeType == "image/webp" && !hasAlpha)
     }
 
+    /**
+     * Decodes a subsampled [ImageBitmap] from [resources].
+     * Callers MUST explicitly pass [allowSyncTestDecode] captured on the invoking test/main thread
+     * before switching to [ioDispatcher], so worker threads never read a stale [ThreadLocal].
+     */
     fun decodeSubsampled(
         resources: Resources,
         @DrawableRes resId: Int,
         reqWidthPx: Int,
         reqHeightPx: Int,
-        allowSyncTestDecode: Boolean = allowSyncTestDecodeInRobolectric,
+        allowSyncTestDecode: Boolean,
     ): ImageBitmap? {
         if (isRobolectricRuntime && !allowSyncTestDecode) return null
         return runCatching {

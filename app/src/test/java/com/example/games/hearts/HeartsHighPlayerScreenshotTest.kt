@@ -56,7 +56,7 @@ import org.robolectric.annotation.GraphicsMode
  * - the last-trick dialog mirrors in-front-of-owner placement and cancellation styling.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "w412dp-h915dp-xhdpi")
+@Config(sdk = [36], qualifiers = "w412dp-h915dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HeartsHighPlayerScreenshotTest {
 

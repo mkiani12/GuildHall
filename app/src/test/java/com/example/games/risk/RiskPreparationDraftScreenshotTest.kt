@@ -36,7 +36,7 @@ import org.robolectric.annotation.GraphicsMode
  * rendered screenshot for visual review.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "w850dp-h392dp-land-xhdpi")
+@Config(sdk = [36], qualifiers = "w850dp-h392dp-land-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RiskPreparationDraftScreenshotTest {
 
@@ -166,13 +166,13 @@ class RiskPreparationDraftScreenshotTest {
     }
 
     @Test
-    @Config(qualifiers = "w412dp-h915dp-xhdpi")
+    @Config(sdk = [36], qualifiers = "w412dp-h915dp-xhdpi")
     fun renderFullscreenOverlayPortraitLight() {
         renderOverlay(darkTheme = false, name = "risk_prep_overlay_portrait_light")
     }
 
     @Test
-    @Config(qualifiers = "w840dp-h390dp-xhdpi")
+    @Config(sdk = [36], qualifiers = "w840dp-h390dp-xhdpi")
     fun renderFullscreenOverlayLandscapeDark() {
         renderOverlay(darkTheme = true, name = "risk_prep_overlay_landscape_dark")
     }

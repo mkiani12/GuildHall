@@ -36,7 +36,7 @@ import org.robolectric.annotation.Config
 import kotlin.math.abs
 
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "w412dp-h915dp-xhdpi")
+@Config(sdk = [36], qualifiers = "w412dp-h915dp-xhdpi")
 class HaftKhabisUiAndWorkspaceTest {
 
     @get:Rule

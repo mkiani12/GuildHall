@@ -436,7 +436,7 @@ class GamePreparationTest {
     }
 
     @Test
-    @Config(qualifiers = "w840dp-h390dp-land")
+    @Config(sdk = [36], qualifiers = "w840dp-h390dp-land")
     fun `risk preparation overlay renders clean landscape split across all phases and 6 colors without scrolling off screen`() {
         val rollInitial = GamePreparationEngine.createPreparation(
             gameId = GameCatalog.RISK_ID,

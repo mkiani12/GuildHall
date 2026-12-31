@@ -812,5 +812,51 @@ class PowerGridUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText(titleEn, substring = true).assertDoesNotExist()
     }
+
+    @Test
+    fun debugLoadStateAndOnlineSessionFlowsSanitizeStaleFabledCardWhenFabledDisabled() {
+        val viewModel = newViewModel()
+
+        // 1. setOnlineOptions with FABLED enabled retains card, then disabling FABLED clears it
+        viewModel.setOnlineOptions(setOf(PowerGridModule.FABLED), "copper_boom")
+        assertEquals("copper_boom", viewModel.uiState.value.selectedFabledCardId)
+        viewModel.setOnlineOptions(emptySet(), "copper_boom")
+        assertNull("GAME-04: setOnlineOptions must clear fabledCardId when FABLED is disabled", viewModel.uiState.value.selectedFabledCardId)
+
+        // 2. debugLoadState clears stale fabledCardId when FABLED is disabled, and preserves it when enabled
+        val staleDisabledMatch = PowerGridEngine.createMatch(
+            matchId = "pg_debug_stale_fabled",
+            seed = 909L,
+            map = PowerGridMap.GERMANY,
+            modules = emptySet(),
+            seats = listOf(
+                PowerGridSeatConfig("d1", "Alice", 0, 0xFFE08A3C, isBot = false),
+                PowerGridSeatConfig("d2", "Bob", 1, 0xFF3C9AA3, isBot = false),
+            ),
+        ).copy(fabledCardId = "copper_boom")
+        viewModel.debugLoadState(staleDisabledMatch)
+        assertNull("GAME-04: debugLoadState must clear stale fabledCardId when FABLED is disabled", viewModel.uiState.value.selectedFabledCardId)
+
+        val enabledMatch = staleDisabledMatch.copy(modules = setOf(PowerGridModule.FABLED), fabledCardId = "copper_boom")
+        viewModel.debugLoadState(enabledMatch)
+        assertEquals("copper_boom", viewModel.uiState.value.selectedFabledCardId)
+
+        // 3. attachToOnlineRoom clears stale selectedFabledCardId when the remote match has FABLED disabled
+        val remoteRoom = com.example.core.multiplayer.firebase.OnlineRoomSummary(
+            roomCode = "PG909",
+            gameId = GameCatalog.POWERGRID_ID,
+            hostUid = "remote_host",
+            status = "IN_PROGRESS",
+            memberUids = listOf("remote_host", "d1"),
+            roster = emptyList(),
+            rawBoardState = mapOf(
+                "stateJson" to PowerGridStateCodec.encodeState(staleDisabledMatch, revision = 3),
+                "revision" to 3L,
+            ),
+        )
+        viewModel.attachToOnlineRoom(remoteRoom)
+        assertNull("GAME-04: attachToOnlineRoom must clear stale selectedFabledCardId when FABLED is disabled", viewModel.uiState.value.selectedFabledCardId)
+        viewModel.syncOnlineRoom(null)
+    }
 }
 

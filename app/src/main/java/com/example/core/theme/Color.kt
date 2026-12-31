@@ -30,15 +30,7 @@ val MutedSepiaText = Color(0xFF6B584C)
 
 // Physical Tabletop Board Pigments
 val BoardWoodFrame = Color(0xFF2C1B15)
-val BoardWoodHighlight = Color(0xFF472C22)
-val StreetAsphalt = Color(0xFF3E3A36)
-val StreetAsphaltLight = Color(0xFF4D4842)
 val StreetCenterlineYellow = Color(0xFFD9B45A)
-val SidewalkSandstone = Color(0xFFE7DAC2)
-val SidewalkBevelShadow = Color(0xFFC0AE8E)
-val ColumbusParkGrass = Color(0xFF537B50)
-val ColumbusParkFoliage = Color(0xFF3A5E39)
-val ChathamPlazaStone = Color(0xFFC9B99B)
 
 // Dark-tabletop chrome tones
 val DarkLacquerBg = Color(0xFF160F0E)

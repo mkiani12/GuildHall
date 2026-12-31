@@ -1134,6 +1134,133 @@ class ContributingGuideComplianceTest {
         assertTrue("CatanLobbyScreens must invoke rememberBoardHaptics", catanLobby.contains("rememberBoardHaptics"))
     }
 
+    @Test
+    fun `All four card games consume shared com example core cards primitives`() {
+        val repoRoot = resolveRepoRoot()
+        val cardGames = listOf("shelem", "hokm", "hearts", "haftkhabis")
+        cardGames.forEach { slug ->
+            val gameDir = File(repoRoot, "app/src/main/java/com/example/games/$slug")
+            assertTrue("Missing card game directory: $slug", gameDir.isDirectory)
+            val importsSharedCardKit = gameDir.walkTopDown()
+                .filter { it.isFile && it.extension == "kt" }
+                .any { it.readText().contains("import com.example.core.cards.") }
+            assertTrue(
+                "GOV-01: Card game '$slug' must import shared com.example.core.cards primitives",
+                importsSharedCardKit,
+            )
+        }
+    }
+
+    @Test
+    fun `All twelve games delegate disconnect grace to DisconnectGraceCore with zero raw 90_000L literals`() {
+        val repoRoot = resolveRepoRoot()
+        val gamesRoot = File(repoRoot, "app/src/main/java/com/example/games")
+        val allGames = listOf(
+            "catan", "chinatown", "deadofwinter", "haftkhabis", "hearts", "hokm",
+            "mars", "monopoly", "powergrid", "risk", "shelem", "wingspan",
+        )
+        val rawGraceRegex = Regex("""\b90_?000L\b""")
+        val rawLiteralViolations = mutableListOf<String>()
+
+        allGames.forEach { slug ->
+            val gameDir = File(gamesRoot, slug)
+            assertTrue("Missing game directory: $slug", gameDir.isDirectory)
+            val ktFiles = gameDir.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+            val usesDisconnectCore = ktFiles.any { it.readText().contains("DisconnectGraceCore") }
+            assertTrue(
+                "GOV-01: Game '$slug' must reference com.example.core.multiplayer.DisconnectGraceCore",
+                usesDisconnectCore,
+            )
+            ktFiles.forEach { file ->
+                file.readLines().forEachIndexed { idx, line ->
+                    val codeOnly = line.substringBefore("//")
+                    if (rawGraceRegex.containsMatchIn(codeOnly)) {
+                        rawLiteralViolations += "${file.relativeTo(repoRoot)}:${idx + 1}"
+                    }
+                }
+            }
+        }
+        assertTrue(
+            "GOV-01: Raw 90_000L literals found inside games/ (use DisconnectGraceCore.RECONNECT_GRACE_MS): $rawLiteralViolations",
+            rawLiteralViolations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `All mirrored agent and claude skill definitions stay byte-for-byte identical`() {
+        val repoRoot = resolveRepoRoot()
+        val agentSkillsDir = File(repoRoot, ".agent/skills")
+        val claudeSkillsDir = File(repoRoot, ".claude/skills")
+        assertTrue(".agent/skills directory must exist", agentSkillsDir.isDirectory)
+        assertTrue(".claude/skills directory must exist", claudeSkillsDir.isDirectory)
+
+        val agentFiles = agentSkillsDir.walkTopDown()
+            .filter { it.isFile }
+            .associateBy { it.relativeTo(agentSkillsDir).path }
+        val claudeFiles = claudeSkillsDir.walkTopDown()
+            .filter { it.isFile }
+            .associateBy { it.relativeTo(claudeSkillsDir).path }
+
+        assertEquals(
+            "GOV-08: .agent/skills and .claude/skills must contain the exact same skill files",
+            agentFiles.keys,
+            claudeFiles.keys,
+        )
+        assertTrue("Expected at least 4 mirrored skills", agentFiles.size >= 4)
+        agentFiles.forEach { (relPath, agentFile) ->
+            val claudeFile = claudeFiles.getValue(relPath)
+            assertTrue(
+                "GOV-08: Skill mirror drift detected between .agent/skills/$relPath and .claude/skills/$relPath",
+                agentFile.readBytes().contentEquals(claudeFile.readBytes()),
+            )
+        }
+    }
+
+    @Test
+    fun `All Robolectric Config annotations explicitly pin sdk 36`() {
+        val repoRoot = resolveRepoRoot()
+        val testRoot = File(repoRoot, "app/src/test/java")
+        val configAnnotationStart = Regex("""@Config\s*\(""")
+        val pinnedSdk36 = Regex("""\bsdk\s*=\s*\[\s*36\s*]""")
+        val violations = mutableListOf<String>()
+
+        testRoot.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .forEach { file ->
+                val text = file.readText()
+                configAnnotationStart.findAll(text).forEach { match ->
+                    // Ignore matches inside single-line comments or string literals in this compliance test itself.
+                    val lineStart = text.lastIndexOf('\n', match.range.first).let { if (it < 0) 0 else it + 1 }
+                    val linePrefix = text.substring(lineStart, match.range.first)
+                    if (linePrefix.contains("//") || linePrefix.count { it == '"' } % 2 == 1) {
+                        return@forEach
+                    }
+                    var depth = 0
+                    var i = match.range.last
+                    while (i < text.length) {
+                        when (text[i]) {
+                            '(' -> depth++
+                            ')' -> {
+                                depth--
+                                if (depth == 0) break
+                            }
+                        }
+                        i++
+                    }
+                    val snippet = text.substring(match.range.first, (i + 1).coerceAtMost(text.length))
+                    if (!pinnedSdk36.containsMatchIn(snippet)) {
+                        val lineNum = text.substring(0, match.range.first).count { it == '\n' } + 1
+                        violations += "${file.relativeTo(repoRoot)}:$lineNum -> ${snippet.replace('\n', ' ')}"
+                    }
+                }
+            }
+
+        assertTrue(
+            "GOV-12: Every Robolectric @Config annotation must explicitly pin sdk = [36]: $violations",
+            violations.isEmpty(),
+        )
+    }
+
     private fun resolveRepoRoot(): File {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {
