@@ -6,6 +6,7 @@ import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.model.LobbySeat
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
+import com.example.games.deadofwinter.data.DowSet
 import com.example.games.deadofwinter.engine.DowEngine
 import com.example.games.deadofwinter.model.DowAction
 import com.example.games.deadofwinter.model.DowActionTypes
@@ -200,6 +201,10 @@ class DowTravelSafetyTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = DowSessionViewModel(app)
         vm.setCrossroadsEnabled(false)
+        // Huang Fen (Warring Colonies) cannot move without Fuel, and random setup can deal him
+        // as the first living survivor; exclude that set so this no-preselection travel path
+        // always tests a survivor who can make an ordinary move.
+        vm.toggleSet(DowSet.WARRING_COLONIES)
         vm.startPassAndPlayMatch(
             overrideSeats = listOf(
                 LobbySeat("p1", "Aria", 0, host = true),
