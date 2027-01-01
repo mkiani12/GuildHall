@@ -84,6 +84,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
+import com.example.games.powergrid.model.PowerGridMap
+
 private const val SHEET_W = 1000f
 private const val SHEET_H = 700f
 private const val MAP_LEFT = 40f
@@ -105,10 +107,18 @@ private data class LabelBox(val left: Float, val top: Float, val right: Float, v
     }
 }
 
-private val BOARD_RESERVED_RECTS: List<LabelBox> = listOf(
-    LabelBox(18f, 16f, 304f, 94f),
-    LabelBox(894f, 8f, 996f, 100f),
-)
+private fun reservedRectsForMap(map: PowerGridMap): List<LabelBox> = when (map) {
+    PowerGridMap.USA -> listOf(
+        LabelBox(692f, 14f, 984f, 98f), // Top-right title cartouche over Atlantic/Canada margin
+        LabelBox(18f, 578f, 146f, 686f), // Bottom-left compass rose over Pacific Ocean
+    )
+    else -> listOf(
+        LabelBox(18f, 16f, 304f, 98f), // Top-left title cartouche over North Sea
+        LabelBox(856f, 560f, 984f, 684f), // Bottom-right compass rose
+    )
+}
+
+private val BOARD_RESERVED_RECTS: List<LabelBox> = reservedRectsForMap(PowerGridMap.GERMANY)
 
 private fun cityLogical(city: PowerGridCity): Offset =
     Offset(MAP_LEFT + city.x * MAP_W, MAP_TOP + city.y * MAP_H)
@@ -317,13 +327,20 @@ fun PowerGridGermanyBoardCanvas(
     previewOption: PowerGridBuildOption? = null,
     animationsEnabled: Boolean = true,
     onCityClick: ((String) -> Unit)? = null,
+    onBoardBottomContent: (@Composable () -> Unit)? = null,
 ) {
     val graph = remember(state.map) { PowerGridMapGraph.forMap(state.map) }
     val typefaces = rememberGuildCanvasTypefaces(strings.isPersian)
+    val mapResId = remember(state.map) {
+        when (state.map) {
+            PowerGridMap.USA -> R.drawable.img_powergrid_usa_map
+            else -> R.drawable.img_powergrid_germany_map
+        }
+    }
     val mapBitmap = rememberAsyncDrawableBitmap(
-        resId = R.drawable.img_powergrid_germany_map,
-        reqWidthPx = 1280,
-        reqHeightPx = 900,
+        resId = mapResId,
+        reqWidthPx = 1400,
+        reqHeightPx = 980,
     )
     val haptics = rememberBoardHaptics()
     val inspection = LocalInspectionMode.current
@@ -367,14 +384,15 @@ fun PowerGridGermanyBoardCanvas(
         }
     }
 
-    val regionLayouts = remember(graph, strings.isPersian) {
-        computeRegionLayouts(graph, strings, BOARD_RESERVED_RECTS)
+    val reservedRects = remember(state.map) { reservedRectsForMap(state.map) }
+    val regionLayouts = remember(graph, strings.isPersian, reservedRects) {
+        computeRegionLayouts(graph, strings, reservedRects)
     }
     val inactiveVeilPath = remember(regionLayouts, state.activeRegionIndices) {
         buildInactiveRegionVeilPath(regionLayouts, state.activeRegionIndices)
     }
-    val cityLabels = remember(graph, regionLayouts) {
-        computeCityLabelCenters(graph, regionLayouts, BOARD_RESERVED_RECTS)
+    val cityLabels = remember(graph, regionLayouts, reservedRects) {
+        computeCityLabelCenters(graph, regionLayouts, reservedRects)
     }
 
     fun baseScale(width: Float, height: Float): Float = min(width / SHEET_W, height / SHEET_H)
@@ -725,20 +743,55 @@ fun PowerGridGermanyBoardCanvas(
                         center = center,
                         style = Stroke(width = if (isSelected || inPreview) 3.6f else 2.4f),
                     )
-                    // 3 sockets (10 / 15 / 20)
+                    // 3 sockets (10 / 15 / 20) with miniature shaded wooden houses for occupied slots
                     for (slot in 0 until 3) {
                         val angle = Math.toRadians((-90 + slot * 120).toDouble())
                         val sx = center.x + (NODE_RADIUS * 0.55f * cos(angle)).toFloat()
                         val sy = center.y + (NODE_RADIUS * 0.55f * sin(angle)).toFloat()
                         val owner = owners.getOrNull(slot)
-                        val socketColor = (owner?.let { PowerGridTokens.playerColor(it.colorHex) } ?: porcelainShadow).copy(alpha = nodeAlpha)
-                        drawCircle(socketColor, radius = 4.4f, center = Offset(sx, sy))
-                        drawCircle(
-                            color = if (slot < state.step) brass.copy(alpha = 0.95f * nodeAlpha) else inkMuted.copy(alpha = 0.45f * nodeAlpha),
-                            radius = 4.4f,
-                            center = Offset(sx, sy),
-                            style = Stroke(width = if (slot < state.step) 1.3f else 1.0f),
-                        )
+                        if (owner != null) {
+                            val houseColor = PowerGridTokens.playerColor(owner.colorHex).copy(alpha = nodeAlpha)
+                            val houseShadow = Color.Black.copy(alpha = 0.28f * nodeAlpha)
+                            val hw = 5.4f
+                            val hh = 5.2f
+                            val roofY = sy - hh * 0.85f
+                            val eaveY = sy - hh * 0.10f
+                            val baseY = sy + hh * 0.75f
+                            val shadowPath = Path().apply {
+                                moveTo(sx + 1f, roofY + 1f)
+                                lineTo(sx + hw + 1f, eaveY + 1f)
+                                lineTo(sx + hw * 0.82f + 1f, baseY + 1f)
+                                lineTo(sx - hw * 0.82f + 1f, baseY + 1f)
+                                lineTo(sx - hw + 1f, eaveY + 1f)
+                                close()
+                            }
+                            drawPath(shadowPath, color = houseShadow)
+                            val housePath = Path().apply {
+                                moveTo(sx, roofY)
+                                lineTo(sx + hw, eaveY)
+                                lineTo(sx + hw * 0.82f, baseY)
+                                lineTo(sx - hw * 0.82f, baseY)
+                                lineTo(sx - hw, eaveY)
+                                close()
+                            }
+                            drawPath(housePath, color = houseColor)
+                            drawPath(housePath, color = ink.copy(alpha = 0.65f * nodeAlpha), style = Stroke(width = 0.9f))
+                            drawLine(
+                                color = Color.White.copy(alpha = 0.55f * nodeAlpha),
+                                start = Offset(sx - hw * 0.45f, eaveY),
+                                end = Offset(sx, roofY + 0.8f),
+                                strokeWidth = 1.0f,
+                                cap = StrokeCap.Round,
+                            )
+                        } else {
+                            drawCircle(porcelainShadow.copy(alpha = nodeAlpha), radius = 4.3f, center = Offset(sx, sy))
+                            drawCircle(
+                                color = if (slot < state.step) brass.copy(alpha = 0.95f * nodeAlpha) else inkMuted.copy(alpha = 0.42f * nodeAlpha),
+                                radius = 4.3f,
+                                center = Offset(sx, sy),
+                                style = Stroke(width = if (slot < state.step) 1.3f else 0.9f),
+                            )
+                        }
                     }
                     if (full) drawCircle(red.copy(alpha = nodeAlpha), radius = 3.8f, center = Offset(center.x + NODE_RADIUS * 0.78f, center.y - NODE_RADIUS * 0.78f))
 
@@ -816,37 +869,46 @@ fun PowerGridGermanyBoardCanvas(
                     }
                 }
 
-                // Decorative title cartouche (localized)
+                // Decorative title cartouche (localized, positioned in open water/margin per map)
+                val cartX = if (state.map == PowerGridMap.USA) 696f else 18f
+                val cartY = 16f
+                val cartW = 286f
+                val cartH = 78f
                 drawRoundRect(
                     color = Color.Black.copy(alpha = 0.18f),
-                    topLeft = Offset(21f, 20f),
-                    size = Size(282f, 76f),
+                    topLeft = Offset(cartX + 3f, cartY + 4f),
+                    size = Size(cartW, cartH),
                     cornerRadius = CornerRadius(14f, 14f),
                 )
                 drawRoundRect(
                     color = porcelain.copy(alpha = 0.98f),
-                    topLeft = Offset(18f, 16f),
-                    size = Size(282f, 76f),
+                    topLeft = Offset(cartX, cartY),
+                    size = Size(cartW, cartH),
                     cornerRadius = CornerRadius(14f, 14f),
                 )
                 drawRoundRect(
                     color = copperDeep.copy(alpha = 0.85f),
-                    topLeft = Offset(18f, 16f),
-                    size = Size(282f, 76f),
+                    topLeft = Offset(cartX, cartY),
+                    size = Size(cartW, cartH),
                     cornerRadius = CornerRadius(14f, 14f),
                     style = Stroke(width = 2.4f),
                 )
                 drawRoundRect(
                     color = brass.copy(alpha = 0.55f),
-                    topLeft = Offset(23f, 21f),
-                    size = Size(272f, 66f),
+                    topLeft = Offset(cartX + 5f, cartY + 5f),
+                    size = Size(cartW - 10f, cartH - 10f),
                     cornerRadius = CornerRadius(10f, 10f),
                     style = Stroke(width = 1f),
                 )
                 // Lightning emblem
                 val bolt = Path().apply {
-                    moveTo(44f, 30f); lineTo(32f, 54f); lineTo(42f, 54f); lineTo(35f, 78f)
-                    lineTo(55f, 50f); lineTo(44f, 50f); close()
+                    moveTo(cartX + 26f, cartY + 14f)
+                    lineTo(cartX + 14f, cartY + 38f)
+                    lineTo(cartX + 24f, cartY + 38f)
+                    lineTo(cartX + 17f, cartY + 62f)
+                    lineTo(cartX + 37f, cartY + 34f)
+                    lineTo(cartX + 26f, cartY + 34f)
+                    close()
                 }
                 drawPath(bolt, color = copper)
                 val titleSmallPaint = Paint().apply {
@@ -860,27 +922,47 @@ fun PowerGridGermanyBoardCanvas(
                 val titleBigPaint = Paint().apply {
                     isAntiAlias = true
                     color = ink.toArgb()
-                    textSize = 30f
+                    textSize = 29f
                     typeface = typefaces.display
                     textAlign = Paint.Align.LEFT
                 }
                 val titleSubPaint = Paint().apply {
                     isAntiAlias = true
                     color = inkMuted.toArgb()
-                    textSize = 9.5f
+                    textSize = 9.2f
                     typeface = typefaces.bodyBold
                     textAlign = Paint.Align.LEFT
                 }
-                native.drawText(strings.appTitle.uppercase(), 68f, 36f, titleSmallPaint)
-                native.drawText(strings.map(state.map), 68f, 66f, titleBigPaint)
-                native.drawText(
-                    strings.t("42 CITIES · 6 REGIONS · BASE GAME", "۴۲ شهر · ۶ منطقه · بازی پایه"),
-                    68f,
-                    82f,
-                    titleSubPaint,
-                )
+                val subtitleLine = when (state.map) {
+                    PowerGridMap.USA -> strings.t(
+                        "42 CITIES · ABUNDANT COAL (+4 SLOTS)",
+                        "۴۲ شهر · زغال فراوان (+۴ جایگاه)",
+                    )
+                    PowerGridMap.GERMANY -> if (state.step >= 3) {
+                        strings.t(
+                            "42 CITIES · NUCLEAR PHASE-OUT ACTIVE",
+                            "۴۲ شهر · خروج هسته‌ای فعال",
+                        )
+                    } else {
+                        strings.t(
+                            "42 CITIES · STEP 3 NUCLEAR PHASE-OUT",
+                            "۴۲ شهر · خروج هسته‌ای در مرحله ۳",
+                        )
+                    }
+                    else -> strings.t("42 CITIES · 6 REGIONS · BASE GAME", "۴۲ شهر · ۶ منطقه · بازی پایه")
+                }
+                native.drawText(strings.appTitle.uppercase(), cartX + 50f, cartY + 20f, titleSmallPaint)
+                native.drawText(strings.map(state.map), cartX + 50f, cartY + 50f, titleBigPaint)
+                native.drawText(subtitleLine, cartX + 50f, cartY + 67f, titleSubPaint)
 
                 native.restore()
+            }
+        }
+
+        // Integrated on-board Resource Market track embedded directly inside the board container
+        if (onBoardBottomContent != null) {
+            Box(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                onBoardBottomContent()
             }
         }
 

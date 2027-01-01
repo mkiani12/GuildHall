@@ -48,65 +48,64 @@ object PowerGridGermanyMap {
     // XML region colour groups mapped to the six board regions:
     // #0055ff -> North, #ff55ff -> West, #000000 -> Northeast,
     // #ffff00 -> Central, #55aa00 -> Southwest, #55aaff -> South.
-    // Region anchors are the centroids of each region's seven cities.
     private val regions: List<PowerGridRegion> = listOf(
-        PowerGridRegion(index = 0, nameEn = "North", nameFa = "شمال", networkId = 0, x = 0.377f, y = 0.215f),
-        PowerGridRegion(index = 1, nameEn = "West", nameFa = "غرب", networkId = 0, x = 0.172f, y = 0.455f),
-        PowerGridRegion(index = 2, nameEn = "Northeast", nameFa = "شمال شرق", networkId = 0, x = 0.783f, y = 0.212f),
-        PowerGridRegion(index = 3, nameEn = "Central", nameFa = "مرکز", networkId = 0, x = 0.524f, y = 0.537f),
-        PowerGridRegion(index = 4, nameEn = "Southwest", nameFa = "جنوب غرب", networkId = 0, x = 0.195f, y = 0.685f),
-        PowerGridRegion(index = 5, nameEn = "South", nameFa = "جنوب", networkId = 0, x = 0.333f, y = 0.859f),
+        PowerGridRegion(index = 0, nameEn = "North", nameFa = "شمال", networkId = 0, x = 0.435f, y = 0.210f),
+        PowerGridRegion(index = 1, nameEn = "West", nameFa = "غرب", networkId = 0, x = 0.340f, y = 0.455f),
+        PowerGridRegion(index = 2, nameEn = "Northeast", nameFa = "شمال شرق", networkId = 0, x = 0.640f, y = 0.245f),
+        PowerGridRegion(index = 3, nameEn = "Central", nameFa = "مرکز", networkId = 0, x = 0.560f, y = 0.550f),
+        PowerGridRegion(index = 4, nameEn = "Southwest", nameFa = "جنوب غرب", networkId = 0, x = 0.350f, y = 0.665f),
+        PowerGridRegion(index = 5, nameEn = "South", nameFa = "جنوب", networkId = 0, x = 0.520f, y = 0.825f),
     )
 
     private val citySeeds: List<CitySeed> = listOf(
-        // Region 0 — North (XML #0055ff)
-        CitySeed("flensburg", "Flensburg", 0, 0.479f, 0.079f),
-        CitySeed("cuxhaven", "Cuxhaven", 0, 0.353f, 0.153f),
-        CitySeed("wilhelmshaven", "Wilhelmshaven", 0, 0.239f, 0.163f),
-        CitySeed("kiel", "Kiel", 0, 0.464f, 0.181f),
-        CitySeed("bremen", "Bremen", 0, 0.325f, 0.286f),
-        CitySeed("hamburg", "Hamburg", 0, 0.441f, 0.289f),
-        CitySeed("hannover", "Hannover", 0, 0.339f, 0.354f),
-        // Region 1 — West (XML #ff55ff)
-        CitySeed("muenster", "Münster", 1, 0.166f, 0.420f),
-        CitySeed("duisburg", "Duisburg", 1, 0.065f, 0.452f),
-        CitySeed("osnabrueck", "Osnabrück", 1, 0.205f, 0.310f),
-        CitySeed("kassel", "Kassel", 1, 0.299f, 0.455f),
-        CitySeed("essen", "Essen", 1, 0.129f, 0.491f),
-        CitySeed("duesseldorf", "Düsseldorf", 1, 0.107f, 0.563f),
-        CitySeed("dortmund", "Dortmund", 1, 0.230f, 0.496f),
-        // Region 2 — Northeast (XML #000000)
-        CitySeed("rostock", "Rostock", 2, 0.711f, 0.060f),
-        CitySeed("luebeck", "Lübeck", 2, 0.600f, 0.132f),
-        CitySeed("torgelow", "Torgelow", 2, 0.888f, 0.131f),
-        CitySeed("schwerin", "Schwerin", 2, 0.689f, 0.190f),
-        CitySeed("berlin", "Berlin", 2, 0.886f, 0.282f),
-        CitySeed("frankfurt_oder", "Frankfurt/Oder", 2, 0.940f, 0.407f),
-        CitySeed("magdeburg", "Magdeburg", 2, 0.767f, 0.282f),
-        // Region 3 — Central (XML #ffff00)
-        CitySeed("dresden", "Dresden", 3, 0.904f, 0.545f),
-        CitySeed("fulda", "Fulda", 3, 0.383f, 0.584f),
-        CitySeed("halle", "Halle", 3, 0.519f, 0.408f),
-        CitySeed("erfurt", "Erfurt", 3, 0.434f, 0.423f),
-        CitySeed("nuernberg", "Nürnberg", 3, 0.476f, 0.628f),
-        CitySeed("wuerzburg", "Würzburg", 3, 0.415f, 0.680f),
-        CitySeed("leipzig", "Leipzig", 3, 0.539f, 0.492f),
-        // Region 4 — Southwest (XML #55aa00; Mannheim completes the seventh city)
-        CitySeed("frankfurt", "Frankfurt", 4, 0.298f, 0.625f),
-        CitySeed("aachen", "Aachen", 4, 0.060f, 0.646f),
-        CitySeed("wiesbaden", "Wiesbaden", 4, 0.235f, 0.649f),
-        CitySeed("mannheim", "Mannheim", 4, 0.295f, 0.730f),
-        CitySeed("koeln", "Köln", 4, 0.152f, 0.646f),
-        CitySeed("saarbruecken", "Saarbrücken", 4, 0.208f, 0.759f),
-        CitySeed("trier", "Trier", 4, 0.115f, 0.741f),
-        // Region 5 — South (XML #55aaff)
-        CitySeed("regensburg", "Regensburg", 5, 0.420f, 0.780f),
-        CitySeed("freiburg", "Freiburg", 5, 0.158f, 0.880f),
-        CitySeed("passau", "Passau", 5, 0.493f, 0.782f),
-        CitySeed("stuttgart", "Stuttgart", 5, 0.252f, 0.841f),
-        CitySeed("augsburg", "Augsburg", 5, 0.342f, 0.889f),
-        CitySeed("muenchen", "München", 5, 0.436f, 0.898f),
-        CitySeed("konstanz", "Konstanz", 5, 0.228f, 0.940f),
+        // Region 0 — North (Sky Blue)
+        CitySeed("flensburg", "Flensburg", 0, 0.445f, 0.068f),
+        CitySeed("cuxhaven", "Cuxhaven", 0, 0.405f, 0.145f),
+        CitySeed("wilhelmshaven", "Wilhelmshaven", 0, 0.342f, 0.205f),
+        CitySeed("kiel", "Kiel", 0, 0.495f, 0.132f),
+        CitySeed("bremen", "Bremen", 0, 0.402f, 0.248f),
+        CitySeed("hamburg", "Hamburg", 0, 0.482f, 0.222f),
+        CitySeed("hannover", "Hannover", 0, 0.455f, 0.345f),
+        // Region 1 — West (Terracotta-Rose)
+        CitySeed("muenster", "Münster", 1, 0.335f, 0.382f),
+        CitySeed("duisburg", "Duisburg", 1, 0.265f, 0.460f),
+        CitySeed("osnabrueck", "Osnabrück", 1, 0.370f, 0.318f),
+        CitySeed("kassel", "Kassel", 1, 0.452f, 0.488f),
+        CitySeed("essen", "Essen", 1, 0.315f, 0.448f),
+        CitySeed("duesseldorf", "Düsseldorf", 1, 0.278f, 0.530f),
+        CitySeed("dortmund", "Dortmund", 1, 0.365f, 0.462f),
+        // Region 2 — Northeast (Slate-Teal)
+        CitySeed("rostock", "Rostock", 2, 0.620f, 0.125f),
+        CitySeed("luebeck", "Lübeck", 2, 0.542f, 0.168f),
+        CitySeed("torgelow", "Torgelow", 2, 0.695f, 0.180f),
+        CitySeed("schwerin", "Schwerin", 2, 0.585f, 0.225f),
+        CitySeed("berlin", "Berlin", 2, 0.675f, 0.315f),
+        CitySeed("frankfurt_oder", "Frankfurt/Oder", 2, 0.728f, 0.372f),
+        CitySeed("magdeburg", "Magdeburg", 2, 0.585f, 0.358f),
+        // Region 3 — Central (Golden Ochre)
+        CitySeed("dresden", "Dresden", 3, 0.718f, 0.515f),
+        CitySeed("fulda", "Fulda", 3, 0.465f, 0.578f),
+        CitySeed("halle", "Halle", 3, 0.602f, 0.440f),
+        CitySeed("erfurt", "Erfurt", 3, 0.532f, 0.505f),
+        CitySeed("nuernberg", "Nürnberg", 3, 0.572f, 0.678f),
+        CitySeed("wuerzburg", "Würzburg", 3, 0.488f, 0.665f),
+        CitySeed("leipzig", "Leipzig", 3, 0.642f, 0.495f),
+        // Region 4 — Southwest (Sage Green)
+        CitySeed("frankfurt", "Frankfurt", 4, 0.432f, 0.620f),
+        CitySeed("aachen", "Aachen", 4, 0.258f, 0.605f),
+        CitySeed("wiesbaden", "Wiesbaden", 4, 0.375f, 0.635f),
+        CitySeed("mannheim", "Mannheim", 4, 0.395f, 0.715f),
+        CitySeed("koeln", "Köln", 4, 0.320f, 0.588f),
+        CitySeed("saarbruecken", "Saarbrücken", 4, 0.325f, 0.768f),
+        CitySeed("trier", "Trier", 4, 0.285f, 0.700f),
+        // Region 5 — South (Alpine Cobalt)
+        CitySeed("regensburg", "Regensburg", 5, 0.622f, 0.745f),
+        CitySeed("freiburg", "Freiburg", 5, 0.365f, 0.858f),
+        CitySeed("passau", "Passau", 5, 0.682f, 0.785f),
+        CitySeed("stuttgart", "Stuttgart", 5, 0.445f, 0.782f),
+        CitySeed("augsburg", "Augsburg", 5, 0.538f, 0.840f),
+        CitySeed("muenchen", "München", 5, 0.605f, 0.862f),
+        CitySeed("konstanz", "Konstanz", 5, 0.442f, 0.905f),
     )
 
     private val cityByKey: Map<String, PowerGridCity> = citySeeds.associate { seed ->
@@ -234,7 +233,10 @@ object PowerGridGermanyMap {
         map = PowerGridMap.GERMANY,
         regions = regions,
         cities = cityList,
-        rules = PowerGridMapRules(maxConnectionCost = MAX_CONNECTION_COST),
+        rules = PowerGridMapRules(
+            maxConnectionCost = MAX_CONNECTION_COST,
+            uraniumStep3PhaseOut = true,
+        ),
         edges = edgeList,
     )
 

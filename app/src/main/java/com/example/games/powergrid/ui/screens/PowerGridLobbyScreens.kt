@@ -149,6 +149,12 @@ fun PowerGridSettingsSheetContent(
             onClick = { onSelectMap(PowerGridMap.GERMANY) },
             testTag = "powergrid_map_${PowerGridMap.GERMANY.id}",
         )
+        PowerGridChoiceChip(
+            label = strings.map(PowerGridMap.USA),
+            selected = uiState.selectedMap == PowerGridMap.USA,
+            onClick = { onSelectMap(PowerGridMap.USA) },
+            testTag = "powergrid_map_${PowerGridMap.USA.id}",
+        )
     }
     Surface(
         shape = RoundedCornerShape(12.dp),

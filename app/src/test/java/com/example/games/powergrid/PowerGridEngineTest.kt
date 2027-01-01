@@ -71,8 +71,8 @@ class PowerGridEngineTest {
         PowerGridMap.entries.forEach { map ->
             val graph = PowerGridMapGraph.forMap(map)
             val spec = graph.spec
-            val expectedCities = if (map == PowerGridMap.GERMANY) 42 else 20
-            val expectedRegions = if (map == PowerGridMap.GERMANY) 6 else 5
+            val expectedCities = if (map == PowerGridMap.GERMANY || map == PowerGridMap.USA) 42 else 20
+            val expectedRegions = if (map == PowerGridMap.GERMANY || map == PowerGridMap.USA) 6 else 5
             assertEquals("${map.id} city count", expectedCities, graph.cities.size)
             assertEquals("${map.id} region count", expectedRegions, spec.regions.size)
             assertEquals("${map.id} unique city ids", expectedCities, graph.cityById.size)
@@ -115,9 +115,11 @@ class PowerGridEngineTest {
         assertEquals(1, state.step)
         assertEquals(PowerGridPhase.AUCTION, state.phase)
         assertEquals(4, state.turnOrder.distinct().size)
-        assertEquals(3, state.resourceSlots[PowerGridResource.COAL]?.get(1))
+        assertEquals(4, state.resourceSlots[PowerGridResource.COAL]?.get(1))
         assertEquals(3, state.resourceSlots[PowerGridResource.OIL]?.get(3))
         assertEquals(3, state.resourceSlots[PowerGridResource.GARBAGE]?.get(7))
+        val germanyState = create(PowerGridMap.GERMANY, emptySet(), count = 4)
+        assertEquals(3, germanyState.resourceSlots[PowerGridResource.COAL]?.get(1))
         assertEquals(1, state.resourceSlots[PowerGridResource.URANIUM]?.get(14))
         assertTrue(state.plantDeck.contains(PowerGridPlant.STEP3_CARD_ID))
     }
@@ -172,15 +174,16 @@ class PowerGridEngineTest {
         assertEquals(PowerGridPhase.BUILD_NETWORK, state.phase)
         val builderId = state.currentPhasePlayerId()!!
         val builder = state.playerById(builderId)!!
-        val firstOption = PowerGridNetwork.buildOption(state, builder, "usa_0", false)
+        val firstCityId = PowerGridNetwork.legalBuildOptions(state, builder).first().cityId
+        val firstOption = PowerGridNetwork.buildOption(state, builder, firstCityId, false)
         assertTrue(firstOption.legal)
         assertEquals(10, firstOption.cost)
         val moneyBeforeBuild = builder.money
-        val built = PowerGridEngine.applyAction(state, PowerGridAction.BuildCity(builderId, "usa_0"))
+        val built = PowerGridEngine.applyAction(state, PowerGridAction.BuildCity(builderId, firstCityId))
         assertTrue(built.error, built.ok)
         state = built.state
         val updatedBuilder = state.playerById(builderId)!!
-        assertEquals(setOf("usa_0"), updatedBuilder.cities)
+        assertEquals(setOf(firstCityId), updatedBuilder.cities)
         assertEquals(moneyBeforeBuild - 10, updatedBuilder.money)
         val secondOptions = PowerGridNetwork.legalBuildOptions(state, updatedBuilder)
         assertTrue(secondOptions.isNotEmpty())

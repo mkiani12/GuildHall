@@ -34,11 +34,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.WifiOff
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,6 +76,7 @@ import com.example.core.ui.GameImmersiveFullscreenEffect
 import com.example.core.ui.HostLeaveOrTerminateDialog
 import com.example.core.ui.LeaveTableConfirmDialog
 import com.example.games.powergrid.data.PowerGridPlantCatalog
+import com.example.games.powergrid.debug.PowerGridDebug
 import com.example.games.powergrid.engine.PowerGridBotAi
 import com.example.games.powergrid.engine.PowerGridBuildOption
 import com.example.games.powergrid.engine.PowerGridDisconnectSupport
@@ -88,6 +91,7 @@ import com.example.games.powergrid.ui.components.PowerGridBoardCanvas
 import com.example.games.powergrid.ui.components.PowerGridGermanyBoardCanvas
 import com.example.games.powergrid.ui.components.PowerGridBuildPanel
 import com.example.games.powergrid.ui.components.PowerGridBureaucracyPanel
+import com.example.games.powergrid.ui.components.PowerGridDebugPanelDialog
 import com.example.games.powergrid.ui.components.PowerGridEndGameDialog
 import com.example.games.powergrid.ui.components.PowerGridFabledBanner
 import com.example.games.powergrid.ui.components.PowerGridFuelDialog
@@ -96,12 +100,12 @@ import com.example.games.powergrid.ui.components.PowerGridLogDialog
 import com.example.games.powergrid.ui.components.PowerGridLogPanel
 import com.example.games.powergrid.ui.components.PowerGridMapLegendPanel
 import com.example.games.powergrid.ui.components.PowerGridNetworkSummary
+import com.example.games.powergrid.ui.components.PowerGridOnBoardResourceTrack
 import com.example.games.powergrid.ui.components.PowerGridOperatingNotePanel
 import com.example.games.powergrid.ui.components.PowerGridOwnPlantsPanel
 import com.example.games.powergrid.ui.components.PowerGridPanelSurface
 import com.example.games.powergrid.ui.components.PowerGridPlantMarketRow
 import com.example.games.powergrid.ui.components.PowerGridPlayerStrip
-import com.example.games.powergrid.ui.components.PowerGridResourceStrip
 import com.example.games.powergrid.ui.components.PowerGridRulesDialog
 import com.example.games.powergrid.ui.components.PowerGridSectionLabel
 import com.example.games.powergrid.ui.theme.PowerGridTokens
@@ -182,6 +186,18 @@ fun PowerGridMatchScreen(
     var showLeaveConfirm by remember { mutableStateOf(false) }
     var showFuelDialog by remember { mutableStateOf(false) }
     var showEndDialog by remember { mutableStateOf(isGameOver) }
+    var showDebugPanel by remember { mutableStateOf(false) }
+    var debugInitialTab by remember { mutableStateOf("STATE") }
+    val debugTabRequest by PowerGridDebug.panelTabRequest.collectAsStateWithLifecycle()
+    val debugIssues by PowerGridDebug.issues.collectAsStateWithLifecycle()
+    LaunchedEffect(debugTabRequest) {
+        val requested = debugTabRequest ?: return@LaunchedEffect
+        if (PowerGridDebug.isDebugBuild) {
+            debugInitialTab = requested
+            showDebugPanel = true
+        }
+        PowerGridDebug.clearPanelRequest()
+    }
     var selectedPlantId by remember { mutableStateOf<String?>(null) }
     var selectedCityId by remember { mutableStateOf<String?>(null) }
     var startNewNetwork by remember { mutableStateOf(false) }
@@ -356,12 +372,87 @@ fun PowerGridMatchScreen(
                             testTag = "powergrid_chat_btn",
                         )
                     }
+                    if (PowerGridDebug.isDebugBuild) {
+                        GuildTopHudIconButton(
+                            icon = Icons.Default.BugReport,
+                            contentDescription = strings.t("Debug Console", "کنسول دیباگ"),
+                            onClick = {
+                                haptics.cardTap()
+                                PowerGridDebug.setEnabled(true)
+                                debugInitialTab = "STATE"
+                                showDebugPanel = true
+                            },
+                            badgeText = if (debugIssues.isNotEmpty()) "${debugIssues.size}" else null,
+                            testTag = "powergrid_debug_btn",
+                        )
+                    }
                     GuildTopHudMenuButton(
                         onClick = {
                             haptics.cardTap()
                             showMenu = true
                         },
                     )
+                }
+            }
+
+            if (PowerGridDebug.isDebugBuild && (uiState.debugAutoplayRunning || uiState.debugAutoplayStatus != null)) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .testTag("powergrid_debug_autoplay_banner"),
+                    shape = RoundedCornerShape(12.dp),
+                    color = PowerGridTokens.uiSurfaceAlt,
+                    border = BorderStroke(
+                        1.dp,
+                        if (uiState.debugAutoplayRunning) PowerGridTokens.GridGreenBright else PowerGridTokens.accentGold.copy(alpha = 0.65f),
+                    ),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (uiState.debugAutoplayRunning) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = PowerGridTokens.GridGreenBright,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.BugReport,
+                                contentDescription = null,
+                                tint = PowerGridTokens.accentGold,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Text(
+                            text = uiState.debugAutoplayStatus ?: strings.t("Debug Autoplay", "اجرای خودکار دیباگ"),
+                            color = PowerGridTokens.uiTextPrimary,
+                            fontFamily = PowerGridTokens.monoFont(),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (uiState.debugAutoplayRunning) {
+                            OutlinedButton(
+                                onClick = { viewModel.stopDebugAutoplay() },
+                                border = BorderStroke(1.dp, PowerGridTokens.dangerText),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("powergrid_debug_banner_stop_btn"),
+                            ) {
+                                Text(
+                                    text = strings.t("Stop", "توقف"),
+                                    color = PowerGridTokens.dangerText,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Black,
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -513,7 +604,31 @@ fun PowerGridMatchScreen(
                             } else {
                                 null
                             }
-                        if (state.map == PowerGridMap.GERMANY) {
+                        val embeddedResourceTrack: @Composable () -> Unit = {
+                            PowerGridOnBoardResourceTrack(
+                                state = state,
+                                strings = strings,
+                                activePlayer = activePlayer,
+                                canControlFuelBuy = state.phase == PowerGridPhase.BUY_RESOURCES && canControl && activePlayer != null,
+                                onConfirmPurchase = { purchases, marketChoice ->
+                                    if (activePlayer != null) {
+                                        viewModel.performAction(
+                                            PowerGridAction.BuyResources(
+                                                playerId = activePlayer.id,
+                                                purchases = purchases,
+                                                marketChoice = marketChoice,
+                                            ),
+                                        )
+                                    }
+                                },
+                                onSkipBuy = {
+                                    if (activePlayer != null) {
+                                        viewModel.performAction(PowerGridAction.SkipBuy(activePlayer.id))
+                                    }
+                                },
+                            )
+                        }
+                        if (state.map == PowerGridMap.GERMANY || state.map == PowerGridMap.USA) {
                             PowerGridGermanyBoardCanvas(
                                 state = state,
                                 strings = strings,
@@ -522,17 +637,21 @@ fun PowerGridMatchScreen(
                                 previewOption = previewOption,
                                 animationsEnabled = motionEnabled,
                                 onCityClick = cityClickHandler,
+                                onBoardBottomContent = embeddedResourceTrack,
                             )
                         } else {
-                            PowerGridBoardCanvas(
-                                state = state,
-                                strings = strings,
-                                viewerPlayerId = viewerId,
-                                selectedCityId = selectedCityId,
-                                previewOption = previewOption,
-                                animationsEnabled = motionEnabled,
-                                onCityClick = cityClickHandler,
-                            )
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                PowerGridBoardCanvas(
+                                    state = state,
+                                    strings = strings,
+                                    viewerPlayerId = viewerId,
+                                    selectedCityId = selectedCityId,
+                                    previewOption = previewOption,
+                                    animationsEnabled = motionEnabled,
+                                    onCityClick = cityClickHandler,
+                                )
+                                embeddedResourceTrack()
+                            }
                         }
                     }
                     // Quick-action build dock adjacent to the map so the confirm button and the
@@ -677,7 +796,6 @@ fun PowerGridMatchScreen(
                     }
                 }
                 val controlsBlock: @Composable () -> Unit = {
-                    PowerGridResourceStrip(state = state, strings = strings)
                     PowerGridOperatingNotePanel(state = state, strings = strings)
                     when (state.phase) {
                         PowerGridPhase.AUCTION -> {
@@ -1056,6 +1174,15 @@ fun PowerGridMatchScreen(
             playerName = uiState.handoffPlayerName!!,
             strings = strings,
             onContinue = viewModel::dismissHandoff,
+        )
+    }
+
+    if (PowerGridDebug.isDebugBuild && showDebugPanel) {
+        PowerGridDebugPanelDialog(
+            uiState = uiState,
+            viewModel = viewModel,
+            initialTab = debugInitialTab,
+            onClose = { showDebugPanel = false },
         )
     }
 }

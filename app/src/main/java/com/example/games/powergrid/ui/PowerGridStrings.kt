@@ -147,7 +147,7 @@ class PowerGridStrings(val isPersian: Boolean) {
         }
         else -> t("Mixed bots", "ربات‌های ترکیبی")
     }
-    val mapCountLabel: String get() = t("Germany board · 10 modules", "نقشه آلمان · ۱۰ ماژول")
+    val mapCountLabel: String get() = t("Germany & USA boards · 10 modules", "نقشه‌های آلمان و آمریکا · ۱۰ ماژول")
     val playerSeat: String get() = t("Seat", "صندلی")
     val botSeat: String get() = t("Bot", "ربات")
     val humanSeat: String get() = t("Human", "انسانی")
@@ -181,7 +181,7 @@ class PowerGridStrings(val isPersian: Boolean) {
     val roundOneMustBuy: String get() = t("Round 1: every engineer must buy a plant.", "دور ۱: هر مهندس باید یک نیروگاه بخرد.")
     val noAuctionActive: String get() = t("No auction active", "مزایده فعالی نیست")
     val fuelMarketTitle: String get() = t("Fuel Market", "بازار سوخت")
-    val fuelMarketHint: String get() = t("Buy fuel for your plants, then confirm. Unused fuel stays stored for later rounds.", "برای نیروگاه‌ها سوخت بخرید و تأیید کنید. سوخت استفاده‌نشده برای دورهای بعد می‌ماند.")
+    val fuelMarketHint: String get() = t("Tap fuel directly on the board track or expand it for full steppers.", "مستقیماً روی نوار سوخت تخته بزنید یا نمای کامل آن را باز کنید.")
     val buyFuelLabel: String get() = t("Buy Fuel", "خرید سوخت")
     val skipLabel: String get() = t("Skip", "رد شدن")
     val confirmLabel: String get() = t("Confirm", "تأیید")
@@ -230,7 +230,7 @@ class PowerGridStrings(val isPersian: Boolean) {
     val fitMapLabel: String get() = t("Fit Map", "نمایش کامل نقشه")
     val zoomHintLabel: String get() = t("Pinch to zoom · drag to pan · double-tap to fit", "برای بزرگ‌نمایی دو انگشتی بکشید · برای جابه‌جایی بکشید · دوبار بزنید تا کامل شود")
     val cityInspectorLabel: String get() = t("City Inspector", "بازرس شهر")
-    val germanyFocusNote: String get() = t("Official 42-city Germany board with 6 regions and 10 optional expansion modules.", "نقشه رسمی ۴۲ شهر آلمان با ۶ منطقه و ۱۰ ماژول اختیاری.")
+    val germanyFocusNote: String get() = t("Illustrated 42-city Germany (Step-3 Nuclear Phase-Out) & USA (Abundant Coal) tabletop boards with 10 optional expansion modules.", "تخته‌های مصور ۴۲ شهر آلمان (خروج هسته‌ای در مرحله ۳) و آمریکا (زغال‌سنگ فراوان) با ۱۰ ماژول اختیاری.")
     val legendCity: String get() = t("City node · houses show ownership", "گره شهر · خانه‌ها مالکیت را نشان می‌دهند")
     val legendEdge: String get() = t("Connection cost in Elektro", "هزینه اتصال به الکترو")
     val legendPath: String get() = t("Highlighted path = cheapest route", "مسیر روشن = ارزان‌ترین مسیر")

@@ -3,6 +3,7 @@ package com.example.games.powergrid.engine
 import com.example.games.powergrid.data.PowerGridMapCatalog
 import com.example.games.powergrid.model.PowerGridFabledCard
 import com.example.games.powergrid.model.PowerGridMap
+import com.example.games.powergrid.model.PowerGridMapRules
 import com.example.games.powergrid.model.PowerGridModule
 import com.example.games.powergrid.model.PowerGridResource
 import com.example.games.powergrid.model.PowerGridRules
@@ -10,6 +11,20 @@ import kotlin.math.max
 
 /** Deterministic resource-market slot arithmetic (price -> available units). */
 object PowerGridMarket {
+    /** Per-price slot capacity, accounting for map-specific reserves (e.g. USA low-price coal). */
+    fun slotCapacity(
+        resource: PowerGridResource,
+        price: Int,
+        rules: PowerGridMapRules = PowerGridMapRules(),
+    ): Int {
+        val base = PowerGridRules.maxFuelPerPriceSlot(resource)
+        return if (resource == PowerGridResource.COAL && price in 1..4 && rules.coalExtraLowSlotCapacity > 0) {
+            base + rules.coalExtraLowSlotCapacity
+        } else {
+            base
+        }
+    }
+
     fun initialResourceSlots(
         map: PowerGridMap,
         modules: Set<PowerGridModule>,
@@ -29,11 +44,11 @@ object PowerGridMarket {
         fun addCheap(resource: PowerGridResource, count: Int) {
             if (count <= 0) return
             val maxPrice = PowerGridRules.maxFuelPriceSlots(resource)
-            val perSlot = PowerGridRules.maxFuelPerPriceSlot(resource)
             val mapSlots = slots.getValue(resource).toMutableMap()
             var remaining = count
             for (price in 1..maxPrice) {
                 if (remaining <= 0) break
+                val perSlot = slotCapacity(resource, price, rules)
                 val current = mapSlots[price] ?: 0
                 if (current < perSlot) {
                     val add = minOf(remaining, perSlot - current)
@@ -86,7 +101,8 @@ object PowerGridMarket {
     ): Map<PowerGridResource, Int> {
         val rules = PowerGridMapCatalog.specFor(map).rules
         val safePlayers = playerCount.coerceIn(2, 6)
-        val base = when (step.coerceIn(1, 3)) {
+        val clampedStep = step.coerceIn(1, 3)
+        val base = when (clampedStep) {
             1 -> mapOf(
                 PowerGridResource.COAL to safePlayers,
                 PowerGridResource.OIL to max(1, safePlayers - 1),
@@ -109,7 +125,10 @@ object PowerGridMarket {
         if (rules.resourceScarcity) {
             PowerGridResource.entries.forEach { base[it] = max(0, (base[it] ?: 0) - 1) }
         }
-        if (step >= 2 && rules.uraniumStep2Bonus > 0) {
+        if (clampedStep in 1..2 && rules.coalEarlyReplenishBonus > 0) {
+            base[PowerGridResource.COAL] = (base[PowerGridResource.COAL] ?: 0) + rules.coalEarlyReplenishBonus
+        }
+        if (clampedStep >= 2 && rules.uraniumStep2Bonus > 0) {
             base[PowerGridResource.URANIUM] = (base[PowerGridResource.URANIUM] ?: 0) + rules.uraniumStep2Bonus
         }
         fabledCard?.let { card ->
@@ -118,6 +137,10 @@ object PowerGridMarket {
             base[PowerGridResource.GARBAGE] = max(0, (base[PowerGridResource.GARBAGE] ?: 0) + card.garbageReplenishDelta)
             base[PowerGridResource.URANIUM] = max(0, (base[PowerGridResource.URANIUM] ?: 0) + card.uraniumReplenishDelta)
         }
+        // Germany Energiewende / Nuclear Phase-Out: once Step 3 starts, uranium stops refilling.
+        if (rules.uraniumStep3PhaseOut && clampedStep >= 3) {
+            base[PowerGridResource.URANIUM] = 0
+        }
         return base
     }
 
@@ -125,16 +148,17 @@ object PowerGridMarket {
     fun replenish(
         slots: Map<PowerGridResource, Map<Int, Int>>,
         counts: Map<PowerGridResource, Int>,
+        rules: PowerGridMapRules = PowerGridMapRules(),
     ): Map<PowerGridResource, Map<Int, Int>> {
         val result = slots.mapValues { (_, value) -> value.toMutableMap() }.toMutableMap()
         for ((resource, amount) in counts) {
             if (amount <= 0) continue
             val maxPrice = PowerGridRules.maxFuelPriceSlots(resource)
-            val perSlot = PowerGridRules.maxFuelPerPriceSlot(resource)
             val mapSlots = result.getOrPut(resource) { mutableMapOf() }
             var remaining = amount
             for (price in maxPrice downTo 1) {
                 if (remaining <= 0) break
+                val perSlot = slotCapacity(resource, price, rules)
                 val current = mapSlots[price] ?: 0
                 if (current < perSlot) {
                     val add = minOf(remaining, perSlot - current)

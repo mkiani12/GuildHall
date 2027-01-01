@@ -282,12 +282,11 @@ object PowerGridMapCatalog {
         quebec, baden,
     ).associateBy { it.map }
 
-    fun specFor(map: PowerGridMap): PowerGridMapSpec =
-        if (map == PowerGridMap.GERMANY) {
-            PowerGridGermanyMap.spec()
-        } else {
-            specs[map] ?: error("Missing Power Grid map spec: $map")
-        }
+    fun specFor(map: PowerGridMap): PowerGridMapSpec = when (map) {
+        PowerGridMap.GERMANY -> PowerGridGermanyMap.spec()
+        PowerGridMap.USA -> PowerGridUsaMap.spec()
+        else -> specs[map] ?: error("Missing Power Grid map spec: $map")
+    }
 
     fun mapsInPack(pack: PowerGridMapPack): List<PowerGridMap> =
         PowerGridMap.entries.filter { it.pack == pack }

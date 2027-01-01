@@ -1272,6 +1272,13 @@ private fun OnlineWaitingRoomCard(
 
             if (room.gameId == GameCatalog.POWERGRID_ID) {
                 val pgStrings = remember(strings.isPersian) { PowerGridStrings(strings.isPersian) }
+                val selectedMap = (room.rawBoardState["mapId"] as? String)
+                    ?.let { raw ->
+                        PowerGridMap.entries.firstOrNull {
+                            it.id.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true)
+                        }
+                    }
+                    ?: PowerGridMap.GERMANY
                 val selectedModuleNames = (room.rawBoardState["modules"] as? List<*>)
                     ?.mapNotNull { it as? String }
                     ?.toSet()
@@ -1298,13 +1305,35 @@ private fun OnlineWaitingRoomCard(
                         )
                         Text(
                             text = if (strings.isPersian) {
-                                "نقشه آلمان · ۲ تا ۶ مهندس · ماژول‌ها هنگام شروع میزبان اعمال می‌شوند"
+                                "نقشه ${pgStrings.map(selectedMap)} · ۲ تا ۶ مهندس · تنظیمات هنگام شروع میزبان اعمال می‌شوند"
                             } else {
-                                "Germany board · 2–6 engineers · modules apply when the host launches"
+                                "${pgStrings.map(selectedMap)} board · 2–6 engineers · options apply when the host launches"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(PowerGridMap.GERMANY, PowerGridMap.USA).forEach { boardMap ->
+                                FilterChip(
+                                    selected = selectedMap == boardMap,
+                                    enabled = editable,
+                                    onClick = {
+                                        onUpdatePowerGridOnlineOptions(
+                                            buildMap<String, Any> {
+                                                put("mapId", boardMap.id)
+                                                put("modules", selectedModules.map { it.name })
+                                                if (selectedFabled != null) put("fabledCardId", selectedFabled)
+                                            },
+                                        )
+                                    },
+                                    label = { Text(pgStrings.map(boardMap), fontSize = 10.sp, maxLines = 1) },
+                                    modifier = Modifier.testTag("online_powergrid_map_${boardMap.id}"),
+                                )
+                            }
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1323,7 +1352,7 @@ private fun OnlineWaitingRoomCard(
                                         }
                                         onUpdatePowerGridOnlineOptions(
                                             buildMap<String, Any> {
-                                                put("mapId", PowerGridMap.GERMANY.id)
+                                                put("mapId", selectedMap.id)
                                                 put("modules", next.map { it.name })
                                                 if (nextFabled != null) put("fabledCardId", nextFabled)
                                             },
@@ -1347,7 +1376,7 @@ private fun OnlineWaitingRoomCard(
                                         onClick = {
                                             onUpdatePowerGridOnlineOptions(
                                                 mapOf(
-                                                    "mapId" to PowerGridMap.GERMANY.id,
+                                                    "mapId" to selectedMap.id,
                                                     "modules" to selectedModules.map { it.name },
                                                     "fabledCardId" to card.id,
                                                 ),

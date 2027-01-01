@@ -578,12 +578,7 @@ object PowerGridEngine {
             pendingStep3 = workspace.pendingStep3,
         )
         val withStepLog = if (prevStep < 3 && updated.step >= 3) {
-            appendLog(
-                updated,
-                "Step 3 begins: third city slots open (20 Elektro) and market shifts to 6 plants.",
-                "مرحله ۳ آغاز شد: جایگاه سوم شهرها باز شد (۲۰ الکترو) و بازار ۶ نیروگاهی شد.",
-                PowerGridLogTone.STEP,
-            )
+            appendStep3Log(updated)
         } else {
             updated
         }
@@ -739,12 +734,7 @@ object PowerGridEngine {
             PowerGridLogTone.BUILD,
         )
         if (state.step < 3 && workspace.step >= 3) {
-            logged = appendLog(
-                logged,
-                "Step 3 begins: third city slots open (20 Elektro) and market shifts to 6 plants.",
-                "مرحله ۳ آغاز شد: جایگاه سوم شهرها باز شد (۲۰ الکترو) و بازار ۶ نیروگاهی شد.",
-                PowerGridLogTone.STEP,
-            )
+            logged = appendStep3Log(logged)
         }
         return ok(logged, "${option.cityName} connected for ${option.cost} Elektro.")
     }
@@ -796,12 +786,7 @@ object PowerGridEngine {
                 pendingStep3 = workspace.pendingStep3,
             )
             current = if (nextStep >= 3) {
-                appendLog(
-                    current,
-                    "Step 3 begins: third city slots open (20 Elektro) and market shifts to 6 plants.",
-                    "مرحله ۳ آغاز شد: جایگاه سوم شهرها باز شد (۲۰ الکترو) و بازار ۶ نیروگاهی شد.",
-                    PowerGridLogTone.STEP,
-                )
+                appendStep3Log(current)
             } else {
                 appendLog(
                     current,
@@ -866,8 +851,9 @@ object PowerGridEngine {
 
     private fun endBureaucracy(state: PowerGridMatchState): PowerGridActionResult {
         val fabled = activeFabledCard(state)
+        val mapRules = PowerGridMapCatalog.specFor(state.map).rules
         val counts = PowerGridMarket.replenishCounts(state.map, state.players.size, state.step, fabled)
-        var current = state.copy(resourceSlots = PowerGridMarket.replenish(state.resourceSlots, counts))
+        var current = state.copy(resourceSlots = PowerGridMarket.replenish(state.resourceSlots, counts, mapRules))
         if (PowerGridModule.STEUEREINTREIBER in state.modules && state.round == 4) {
             val richest = current.players.maxByOrNull { it.money }
             if (richest != null && richest.money > 0) {
@@ -913,12 +899,7 @@ object PowerGridEngine {
             pendingStep3 = workspace.pendingStep3,
         )
         if (stepBeforeRefresh < 3 && workspace.step >= 3) {
-            nextRound = appendLog(
-                nextRound,
-                "Step 3 begins: third city slots open (20 Elektro) and market shifts to 6 plants.",
-                "مرحله ۳ آغاز شد: جایگاه سوم شهرها باز شد (۲۰ الکترو) و بازار ۶ نیروگاهی شد.",
-                PowerGridLogTone.STEP,
-            )
+            nextRound = appendStep3Log(nextRound)
         }
         val logged = appendLog(
             nextRound,
@@ -1050,6 +1031,26 @@ object PowerGridEngine {
             seed = state.seed,
             shuffleNonce = state.actionCounter,
         )
+
+    private fun appendStep3Log(state: PowerGridMatchState): PowerGridMatchState {
+        val base = appendLog(
+            state,
+            "Step 3 begins: third city slots open (20 Elektro) and market shifts to 6 plants.",
+            "مرحله ۳ آغاز شد: جایگاه سوم شهرها باز شد (۲۰ الکترو) و بازار ۶ نیروگاهی شد.",
+            PowerGridLogTone.STEP,
+        )
+        val rules = PowerGridMapCatalog.specFor(state.map).rules
+        return if (rules.uraniumStep3PhaseOut) {
+            appendLog(
+                base,
+                "Nuclear Phase-Out active: uranium replenishment has halted for the rest of the match.",
+                "خروج از هسته‌ای فعال شد: شارژ اورانیوم تا پایان بازی متوقف شد.",
+                PowerGridLogTone.STEP,
+            )
+        } else {
+            base
+        }
+    }
 
     private fun appendLog(
         state: PowerGridMatchState,

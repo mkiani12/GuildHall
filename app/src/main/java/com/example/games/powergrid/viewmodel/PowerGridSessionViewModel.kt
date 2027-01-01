@@ -20,8 +20,11 @@ import com.example.core.registry.GuildPlayMode
 import com.example.core.storage.ActiveMatchPersistenceStore
 import com.example.core.storage.SavedLocalMatchRecord
 import com.example.core.storage.SavedLocalMatchSummary
+import com.example.BuildConfig
 import com.example.core.theme.PowerGridPalette
 import com.example.games.powergrid.data.PowerGridMapCatalog
+import com.example.games.powergrid.debug.PowerGridDebug
+import com.example.games.powergrid.debug.PowerGridDebugCategory
 import com.example.games.powergrid.engine.PowerGridBotAi
 import com.example.games.powergrid.engine.PowerGridDisconnectSupport
 import com.example.games.powergrid.engine.PowerGridEngine
@@ -102,6 +105,8 @@ data class PowerGridUiState(
     val activeOnlineHostUid: String? = null,
     val disconnectedRecords: Map<String, PowerGridDisconnectSupport.DisconnectRecord> = emptyMap(),
     val savedLocalMatch: SavedLocalMatchSummary? = null,
+    val debugAutoplayRunning: Boolean = false,
+    val debugAutoplayStatus: String? = null,
 ) {
     val isOnline: Boolean get() = playMode == GuildPlayMode.ONLINE
     val isNearby: Boolean get() = playMode == GuildPlayMode.NEARBY_LOCAL
@@ -134,6 +139,7 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
 
     private var soundManager: GuildSoundManager? = null
     private var botJob: Job? = null
+    private var debugAutoplayJob: Job? = null
     private var persistJob: Job? = null
     private var disconnectTickerJob: Job? = null
     private var onlineActionsJob: Job? = null
@@ -359,6 +365,7 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
         }
         detachOnlineRuntime()
         botJob?.cancel()
+        debugAutoplayJob?.cancel()
         currentStateRevision = decoded.revision
         humanPlayerIds.clear()
         humanPlayerIds.addAll(decoded.state.players.filter { !it.isBot }.map { it.id })
@@ -404,6 +411,7 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
 
     fun startPassAndPlayMatch() {
         botJob?.cancel()
+        debugAutoplayJob?.cancel()
         detachOnlineRuntime()
         if (nearbyState.value.role == NearbyRole.HOST) nearbyManager.updateHostMatchStatus(false)
         if (nearbyState.value.role != NearbyRole.IDLE) nearbyManager.stopAll()
@@ -452,6 +460,8 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
                 matchState = match,
                 handoffPlayerName = startHandoff,
                 isBotThinking = false,
+                debugAutoplayRunning = false,
+                debugAutoplayStatus = null,
                 lastError = null,
                 lastMessage = null,
                 nearbyRoster = emptyList(),
@@ -460,6 +470,11 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
                 activeOnlineHostUid = null,
             )
         }
+        PowerGridDebug.log(
+            PowerGridDebugCategory.ENGINE,
+            "startPassAndPlay map=${match.map.id} players=${match.players.size} modules=${match.modules.joinToString(",")}",
+            PowerGridDebug.stateSummary(match),
+        )
         persistLocalMatch(match)
         scheduleBotTurnsIfNeeded()
     }
@@ -468,6 +483,7 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
 
     fun leaveMatch(clearSavedLocal: Boolean = false) {
         botJob?.cancel()
+        debugAutoplayJob?.cancel()
         disconnectTickerJob?.cancel()
         disconnectTickerJob = null
         if (_uiState.value.isNearby) {
@@ -498,6 +514,8 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
                 matchState = null,
                 handoffPlayerName = null,
                 isBotThinking = false,
+                debugAutoplayRunning = false,
+                debugAutoplayStatus = null,
                 lastError = null,
                 lastMessage = null,
                 nearbyRoster = emptyList(),
@@ -590,6 +608,12 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
         val actorId = PowerGridBotAi.currentActorId(current)
         if (senderId != null && actorId != senderId) return
         val result = PowerGridEngine.applyAction(current, action)
+        PowerGridDebug.logAction(
+            stateBefore = current,
+            action = action,
+            result = result,
+            source = if (senderId == null) "human" else "remote:$senderId",
+        )
         if (!result.ok) {
             if (senderId == null) postError(result.error ?: "Invalid action.")
             return
@@ -664,17 +688,24 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
                 val liveActorId = PowerGridBotAi.currentActorId(turnState) ?: break
                 val liveActor = turnState.playerById(liveActorId) ?: break
                 if (!liveActor.isBot) break
-                val primaryAction = PowerGridSmartBotEngine.chooseAction(turnState)
-                var result = primaryAction?.let { PowerGridEngine.applyAction(turnState, it) }
+                var chosenAction = PowerGridSmartBotEngine.chooseAction(turnState)
+                var result = chosenAction?.let { PowerGridEngine.applyAction(turnState, it) }
                 if (result == null || !result.ok) {
                     val fallback = safeFallbackBotAction(turnState, liveActor)
                     if (fallback != null) {
+                        chosenAction = fallback
                         result = PowerGridEngine.applyAction(turnState, fallback)
                     }
                     if (result == null || !result.ok) {
+                        if (chosenAction != null && result != null) {
+                            PowerGridDebug.logAction(turnState, chosenAction, result, "bot_error")
+                        }
                         postError(result?.error ?: "Bot action rejected.")
                         break
                     }
+                }
+                if (chosenAction != null) {
+                    PowerGridDebug.logAction(turnState, chosenAction, result, "bot")
                 }
                 commitAuthoritativeState(result.state, _uiState.value, result.message, scheduleBots = false)
                 if (result.state.phase == PowerGridPhase.GAME_OVER) break
@@ -708,6 +739,7 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
     /** Loads a deterministic state for Robolectric screenshots and emulator design review. */
     fun debugLoadState(state: PowerGridMatchState) {
         botJob?.cancel()
+        debugAutoplayJob?.cancel()
         detachOnlineRuntime()
         currentStateRevision = 0
         humanPlayerIds.clear()
@@ -719,6 +751,8 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
                 matchState = state,
                 handoffPlayerName = null,
                 isBotThinking = false,
+                debugAutoplayRunning = false,
+                debugAutoplayStatus = null,
                 lastError = null,
                 lastMessage = null,
                 selectedMap = state.map,
@@ -730,6 +764,184 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
                 activeOnlineHostUid = null,
             )
         }
+        PowerGridDebug.log(
+            PowerGridDebugCategory.SCENARIO,
+            "debugLoadState map=${state.map.id} R${state.round} S${state.step} ${state.phase.name}",
+            PowerGridDebug.stateSummary(state),
+        )
+        PowerGridDebug.checkInvariants(state, "debugLoadState")
+    }
+
+    /** Runs invariant validation against the live Power Grid match state. */
+    fun debugCheckInvariants(): List<String> {
+        if (!BuildConfig.DEBUG) return emptyList()
+        val state = _uiState.value.matchState ?: return emptyList()
+        return PowerGridDebug.checkInvariants(state, "manual")
+    }
+
+    /** Stops any running debug autoplay coroutine. */
+    fun stopDebugAutoplay() {
+        debugAutoplayJob?.cancel()
+        debugAutoplayJob = null
+        _uiState.update { it.copy(debugAutoplayRunning = false, debugAutoplayStatus = null) }
+    }
+
+    /** Executes exactly one smart-bot action (for human or bot seat) in debug mode. */
+    fun debugStepSingleAction() {
+        if (!BuildConfig.DEBUG) return
+        stopDebugAutoplay()
+        botJob?.cancel()
+        val executed = executeSingleDebugBotAction()
+        if (!executed) {
+            _uiState.update { it.copy(debugAutoplayStatus = "No further actions available") }
+        }
+    }
+
+    /** Autoplays smart-bot decisions until the current Power Grid phase finishes. */
+    fun debugAdvancePhase() {
+        if (!BuildConfig.DEBUG) return
+        val initial = _uiState.value.matchState ?: return
+        if (initial.phase == PowerGridPhase.GAME_OVER) return
+        val startPhase = initial.phase
+        launchDebugAutoplay(
+            label = "Advancing past ${startPhase.name}…",
+            maxSteps = 90,
+            stopPredicate = { st -> st.phase != startPhase || st.phase == PowerGridPhase.GAME_OVER },
+        )
+    }
+
+    /** Autoplays smart-bot decisions until the next round begins (or game over). */
+    fun debugAdvanceRound() {
+        if (!BuildConfig.DEBUG) return
+        val initial = _uiState.value.matchState ?: return
+        if (initial.phase == PowerGridPhase.GAME_OVER) return
+        val startRound = initial.round
+        launchDebugAutoplay(
+            label = "Advancing through Round $startRound…",
+            maxSteps = 220,
+            stopPredicate = { st -> st.round > startRound || st.phase == PowerGridPhase.GAME_OVER },
+        )
+    }
+
+    /** Plays the current match from its current state all the way to GAME_OVER with debug invariants enabled. */
+    fun debugRunFullMatchToFinish() {
+        if (!BuildConfig.DEBUG) return
+        val initial = _uiState.value.matchState ?: return
+        if (initial.phase == PowerGridPhase.GAME_OVER) return
+        PowerGridDebug.setEnabled(true)
+        PowerGridDebug.log(
+            PowerGridDebugCategory.BOT,
+            "Starting full debug playthrough on ${initial.map.id} from R${initial.round} S${initial.step}",
+            PowerGridDebug.stateSummary(initial),
+        )
+        launchDebugAutoplay(
+            label = "Playing ${initial.map.titleEn} to finish…",
+            maxSteps = 2000,
+            stopPredicate = { st -> st.phase == PowerGridPhase.GAME_OVER },
+        )
+    }
+
+    private fun launchDebugAutoplay(
+        label: String,
+        maxSteps: Int,
+        stopPredicate: (PowerGridMatchState) -> Boolean,
+    ) {
+        debugAutoplayJob?.cancel()
+        botJob?.cancel()
+        _uiState.update {
+            it.copy(
+                handoffPlayerName = null,
+                isBotThinking = false,
+                debugAutoplayRunning = true,
+                debugAutoplayStatus = label,
+            )
+        }
+        debugAutoplayJob = viewModelScope.launch {
+            var steps = 0
+            var lastCheckedRound = _uiState.value.matchState?.round ?: 1
+            try {
+                while (steps < maxSteps) {
+                    val cur = _uiState.value.matchState ?: break
+                    if (cur.phase == PowerGridPhase.GAME_OVER) break
+                    if (steps > 0 && stopPredicate(cur)) break
+                    val ok = executeSingleDebugBotAction()
+                    if (!ok) break
+                    steps++
+                    val after = _uiState.value.matchState ?: break
+                    if (after.round != lastCheckedRound || after.phase == PowerGridPhase.GAME_OVER) {
+                        lastCheckedRound = after.round
+                        PowerGridDebug.checkInvariants(after, "autoplay_R${after.round}_S${after.step}")
+                    }
+                    if (steps % 8 == 0 || after.phase == PowerGridPhase.GAME_OVER) {
+                        _uiState.update {
+                            it.copy(
+                                debugAutoplayStatus = "R${after.round} S${after.step} ${after.phase.name} · $steps actions",
+                            )
+                        }
+                        delay(12L)
+                    }
+                    if (stopPredicate(after)) break
+                }
+                val finalState = _uiState.value.matchState
+                val summary = if (finalState != null) {
+                    if (finalState.phase == PowerGridPhase.GAME_OVER) {
+                        val winner = finalState.finalScores.firstOrNull()?.playerName ?: "Winner"
+                        "Finished in R${finalState.round} ($steps actions) · Winner: $winner"
+                    } else {
+                        "Reached R${finalState.round} S${finalState.step} ${finalState.phase.name} ($steps actions)"
+                    }
+                } else {
+                    "Autoplay stopped"
+                }
+                PowerGridDebug.log(
+                    PowerGridDebugCategory.BOT,
+                    summary,
+                    finalState?.let { PowerGridDebug.stateSummary(it) }.orEmpty(),
+                )
+                _uiState.update {
+                    it.copy(
+                        debugAutoplayRunning = false,
+                        debugAutoplayStatus = summary,
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                PowerGridDebug.reportIssue("AUTOPLAY_EXCEPTION", "Autoplay exception: ${t.message}")
+                _uiState.update {
+                    it.copy(
+                        debugAutoplayRunning = false,
+                        debugAutoplayStatus = "Autoplay error: ${t.message}",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun executeSingleDebugBotAction(): Boolean {
+        val current = _uiState.value.matchState ?: return false
+        if (current.phase == PowerGridPhase.GAME_OVER) return false
+        val actorId = PowerGridBotAi.currentActorId(current) ?: return false
+        val actor = current.playerById(actorId) ?: return false
+        var action = PowerGridSmartBotEngine.chooseAction(current)
+        var result = action?.let { PowerGridEngine.applyAction(current, it) }
+        if (result == null || !result.ok) {
+            val fallback = safeFallbackBotAction(current, actor)
+            if (fallback != null) {
+                action = fallback
+                result = PowerGridEngine.applyAction(current, fallback)
+            }
+        }
+        if (action == null || result == null || !result.ok) {
+            if (action != null && result != null) {
+                PowerGridDebug.logAction(current, action, result, "debug_autoplay_error")
+            }
+            postError(result?.error ?: "Debug autoplay could not find legal move.")
+            return false
+        }
+        PowerGridDebug.logAction(current, action, result, "debug_autoplay")
+        commitAuthoritativeState(result.state, _uiState.value, result.message, scheduleBots = false)
+        return true
     }
 
     fun dismissHandoff() {
@@ -1759,6 +1971,7 @@ class PowerGridSessionViewModel(application: Application) : AndroidViewModel(app
 
     override fun onCleared() {
         botJob?.cancel()
+        debugAutoplayJob?.cancel()
         persistJob?.cancel()
         disconnectTickerJob?.cancel()
         detachOnlineRuntime()
