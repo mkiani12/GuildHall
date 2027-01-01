@@ -6,13 +6,13 @@ import com.example.games.chinatown.model.GameMode
 import com.example.games.chinatown.model.LobbySeat
 import com.example.games.deadofwinter.data.DowBoard
 import com.example.games.deadofwinter.data.DowContent
-import com.example.games.deadofwinter.data.DowSet
 import com.example.games.deadofwinter.engine.DowEngine
 import com.example.games.deadofwinter.model.DowAction
 import com.example.games.deadofwinter.model.DowActionTypes
 import com.example.games.deadofwinter.model.DowGameSettings
 import com.example.games.deadofwinter.model.DowGameState
 import com.example.games.deadofwinter.model.DowPlayEffect
+import com.example.games.deadofwinter.model.DowSet
 import com.example.games.deadofwinter.viewmodel.DowSessionViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
